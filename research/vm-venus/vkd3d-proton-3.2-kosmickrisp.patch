@@ -1,0 +1,28 @@
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+index 53da50d..e578c41 100644
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -2594,8 +2594,9 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+ 
+     if (!physical_device_info->xfb_properties.transformFeedbackQueries)
+     {
+-        ERR("Lacking support for transform feedback.\n");
+-        return E_INVALIDARG;
++        /* Medium research patch (Path B, KosmicKrisp has no transform feedback): continue
++         * without stream output instead of failing device creation. */
++        WARN("Lacking support for transform feedback, stream output will not work.\n");
+     }
+ 
+     single_storage_texel =
+@@ -2609,8 +2610,9 @@ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+ 
+     if (!single_storage_texel || !single_uniform_texel)
+     {
+-        ERR("Lacking support for single texel alignment.\n");
+-        return E_INVALIDARG;
++        /* Medium research patch: KosmicKrisp needs 16-byte texel buffer offsets. Typed buffer
++         * views at unaligned element offsets may read wrong data. */
++        WARN("Lacking support for single texel alignment, unaligned typed buffer views may misbehave.\n");
+     }
+ 
+     /* Disable unused Vulkan features. The following features need to remain enabled

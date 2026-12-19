@@ -3,6 +3,10 @@
 Host-level micro-benchmarks that run without Wine/FEX. `./run.sh` builds them (arm64 only),
 runs all three and writes a new `results/<date>_micro.csv` (never overwrites).
 
+`./run-vm.sh` (Path B) runs `cpu_kernels` and `vk_roundtrip` on the host, in the VM as arm64 and as
+x86-64 under FEX, plus the D3D12 draw test under Wine, into `results/<date>_pathb.csv`. Results and
+caveats: `research/vm-venus/README.md`, section Measurements.
+
 | Binary | Question |
 |---|---|
 | `tso_cost` | What does FEX's software TSO cost per load+store pair? Compares plain LDR/STR, LDAPR/STLR (LRCPC), LDAR/STLR, and barrier-based (DMB) code. |

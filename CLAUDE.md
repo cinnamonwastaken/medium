@@ -96,7 +96,7 @@ Each needs a small test in `research/` with the result recorded below.
 | V5 | KosmicKrisp is Vulkan 1.4 conformant and needs Metal 4, macOS 26, M3+ | Khronos/LunarG/Mesa docs (reliable) | ? |
 | V6 | vkd3d-proton runs on KosmicKrisp well enough for D3D12 titles | Unknown | ? |
 | V7 | Cost of software TSO in FEX on M-series, per game | Unknown, measure it | **Host bound only:** LDAPR/STLR cost 1.06× (L1) to 1.74× (DRAM) vs plain on a load/store-only kernel; DMB fallback 5–169× (`bench/micro`, M5). Per-game cost still open. |
-| B1 | A libkrun Linux guest sees the Mac GPU via Venus without an Apple account | Spike | **PASS (enumeration):** Fedora 45 in krunkit 1.3.2, 4 KiB pages, `Virtio-GPU Venus (Apple M5)`, Vulkan 1.3 via MoltenVK; no geometryShader, transform_feedback, mutable_descriptor_type (`research/vm-venus`). GPU submit + readback PASS with MoltenVK and KosmicKrisp hosts. **DXVK cannot start** (no geometryShader on either; KosmicKrisp also lacks fillModeNonSolid). With current virglrenderer + patched libkrun/krunkit (`research/vm-venus/host`): Vulkan 1.4 in the guest, **all vkd3d-proton hard requirements present**, submit PASS; **x86-64 Vulkan under FEX (thunk) PASS** on KosmicKrisp. **x86-64 Windows D3D12 exe under Wine 11.23 (x86, FEX) with Wine's d3d12/vkd3d: PASS** (render-target clear + readback). vkd3d-proton fails (needs transform feedback), DXVK too (geometry shaders). |
+| B1 | A libkrun Linux guest sees the Mac GPU via Venus without an Apple account | Spike | **PASS (enumeration):** Fedora 45 in krunkit 1.3.2, 4 KiB pages, `Virtio-GPU Venus (Apple M5)`, Vulkan 1.3 via MoltenVK; no geometryShader, transform_feedback, mutable_descriptor_type (`research/vm-venus`). GPU submit + readback PASS with MoltenVK and KosmicKrisp hosts. **DXVK cannot start** (no geometryShader on either; KosmicKrisp also lacks fillModeNonSolid). With current virglrenderer + patched libkrun/krunkit (`research/vm-venus/host`): Vulkan 1.4 in the guest, **all vkd3d-proton hard requirements present**, submit PASS; **x86-64 Vulkan under FEX (thunk) PASS** on KosmicKrisp. **x86-64 Windows D3D12 exe under Wine 11.23 (x86, FEX) with Wine's d3d12/vkd3d: PASS** (render-target clear + readback). **vkd3d-proton 3.2 with a local patch (stream output + texel alignment optional): PASS** (clear and HLSL draw), but max feature level 11_1: KosmicKrisp has no sparse residency (FL 12_0), no transform feedback, no geometry shaders. DXVK still blocked (geometry shaders, fillModeNonSolid). |
 
 ## Performance levers (in expected order of payoff)
 
@@ -246,3 +246,9 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
 - 2026-12-19: Owner chose to publish: repo cinnamonwastaken/medium is public under the MIT license (`LICENSE`;
   upstream licenses in `THIRD_PARTY.md`). Source only, no runtime binaries; RUNTIME_GITHUB_REPO stays empty.
   Commits use the GitHub noreply address.
+- 2026-12-19: Path B, vkd3d-proton: a local patch (`research/vm-venus/vkd3d-proton-3.2-kosmickrisp.patch`, not for
+  upstream; vkd3d-proton's AGENTS.md forbids agent contact with upstream) makes stream output and single-texel
+  alignment optional. vkd3d-proton then renders on KosmicKrisp through Venus, but only at feature level 11_1: FL 12_0
+  needs sparse residency, which KosmicKrisp lacks. First Path B numbers (`bench/micro/run-vm.sh`, two runs): Venus adds
+  ~30 µs to the fastest Vulkan submit (min 107 → ~137 µs, medians equal); no CPU tax from the VM; FEX matches native on
+  ALU code and reaches 0.68-0.83× on scalar memory traffic (TSO emulation).
