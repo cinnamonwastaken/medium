@@ -1,0 +1,19 @@
+# Defaults every game profile starts from. Per-game files override keys.
+# Env names are FEX/Wine/DXMT options; their effect is unverified (CLAUDE.md, V2/V4/V7).
+
+[fex]
+tso = "relaxed"       # FEX default. full | relaxed (VectorTSO + MemcpySetTSO off) | off
+multiblock = true
+
+[graphics]
+d3d11 = "dxmt"        # dxmt | wined3d
+d3d12 = "vkd3d"       # vkd3d
+vulkan_driver = "auto" # auto (KosmicKrisp on M3+, else MoltenVK) | kosmickrisp | moltenvk
+metal_hud = false
+metalfx_upscaling = false
+
+[wine]
+msync = true
+windows_version = "win10"
+retina = false
+fps_limit = 0          # 0 = no limit; on battery Medium caps at 60 or half the panel rate

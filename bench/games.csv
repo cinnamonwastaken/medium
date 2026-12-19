@@ -1,0 +1,11 @@
+slot,api,bits,profile,title,notes
+1,D3D9,32,cpu,TBD,
+2,D3D11,64,gpu,TBD,
+3,D3D11,32,cpu,TBD,strategy/sim
+4,D3D12,64,gpu,TBD,modern AAA
+5,D3D12,64,mt,TBD,heavy multithreading
+6,Vulkan,64,gpu,TBD,
+7,D3D11,64,mt,TBD,
+8,D3D9,32,gpu,TBD,
+9,D3D12,64,cpu,TBD,
+10,D3D11,64,stutter,TBD,shader-heavy

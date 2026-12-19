@@ -1,0 +1,13 @@
+diff --git a/src/context.rs b/src/context.rs
+index eed1a6e..9886485 100644
+--- a/src/context.rs
++++ b/src/context.rs
+@@ -171,7 +171,7 @@ impl TryFrom<Args> for KrunContext {
+         }
+ 
+         // Temporarily enable GPU by default
+-        let virgl_flags = VIRGLRENDERER_VENUS | VIRGLRENDERER_NO_VIRGL;
++        let virgl_flags = VIRGLRENDERER_VENUS | VIRGLRENDERER_NO_VIRGL | 2 | (1 << 8) | (1 << 9); // Medium spike: THREAD_SYNC + ASYNC_FENCE_CB (libkrun never polls) + RENDER_SERVER, both needed with virglrenderer >= 1.x
+         let sys = sysinfo::System::new_all();
+         // Limit RAM + VRAM to 64 GB (36 bit IPA address limit) minus 2 GB (start address plus rounding).
+         let rounded_mem = ((args.memory as u64) / 1024 + 1) * 1024;

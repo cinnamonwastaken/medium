@@ -1,0 +1,24 @@
+--- a/src/devices/src/virtio/gpu/virtio_gpu.rs	2026-12-19 21:08:09
++++ b/src/devices/src/virtio/gpu/virtio_gpu.rs	2026-12-19 21:08:17
+@@ -25,7 +25,7 @@
+ use rutabaga_gfx::RUTABAGA_MEM_HANDLE_TYPE_DMABUF;
+ #[cfg(all(not(feature = "virgl_resource_map2"), target_os = "linux"))]
+ use rutabaga_gfx::RUTABAGA_MEM_HANDLE_TYPE_OPAQUE_FD;
+-#[cfg(all(feature = "virgl_resource_map2", target_os = "linux"))]
++#[cfg(any(target_os = "macos", all(feature = "virgl_resource_map2", target_os = "linux")))]
+ use rutabaga_gfx::RUTABAGA_MEM_HANDLE_TYPE_SHM;
+ use rutabaga_gfx::{
+     ResourceCreate3D, ResourceCreateBlob, Rutabaga, RutabagaBuilder, RutabagaChannel,
+@@ -934,7 +934,11 @@
+         let map_ptr = self.rutabaga.map_ptr(resource_id).map_err(|_| ErrUnspec)?;
+ 
+         if let Ok(export) = self.rutabaga.export_blob(resource_id) {
+-            if export.handle_type == RUTABAGA_MEM_HANDLE_TYPE_APPLE {
++            // Medium spike: upstream virglrenderer exports macOS Venus blobs as SHM fds; map_ptr()
++            // already returned a host mapping of it, so it is mapped into the guest the same way.
++            if export.handle_type == RUTABAGA_MEM_HANDLE_TYPE_APPLE
++                || export.handle_type == RUTABAGA_MEM_HANDLE_TYPE_SHM
++            {
+                 let guest_addr = checked_blob_map_addr(
+                     shm_region.guest_addr,
+                     offset,

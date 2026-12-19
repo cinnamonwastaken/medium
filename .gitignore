@@ -1,0 +1,12 @@
+build/
+launcher/.build/
+research/*/build/
+.DS_Store
+ci/wine-signing/build/
+ci/wine-signing/MediumWine.xcodeproj/
+ci/wine-signing/MediumWine.entitlements
+*.xcbuilddata
+xcuserdata/
+*.mobileprovision
+*.p12
+id_ed25519*

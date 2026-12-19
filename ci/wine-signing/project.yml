@@ -1,0 +1,23 @@
+# Throwaway app that only exists so Xcode creates a signing certificate and a provisioning profile
+# for Wine's loader (wine.app) with the cross-architecture entitlement. Never shipped.
+#   DEVELOPMENT_TEAM=<team id> xcodegen generate && xcodebuild -project MediumWine.xcodeproj \
+#     -scheme MediumWine -allowProvisioningUpdates build
+name: MediumWine
+options:
+  deploymentTarget: { macOS: "27.0" }
+targets:
+  MediumWine:
+    type: application
+    platform: macOS
+    sources: [Sources]
+    entitlements:
+      path: MediumWine.entitlements
+      properties:
+        com.apple.developer.cross-architecture-support: true
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: app.medium.wine
+      DEVELOPMENT_TEAM: ${DEVELOPMENT_TEAM}
+      CODE_SIGN_STYLE: Automatic
+      CODE_SIGN_IDENTITY: Apple Development
+      GENERATE_INFOPLIST_FILE: YES
+      ARCHS: arm64

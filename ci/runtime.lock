@@ -1,0 +1,35 @@
+# Pinned upstream versions for ci/build-runtime.sh. Sourced by bash.
+# Bump a version here, run the script, run the benchmark set before shipping it.
+# Checked against the upstream tag lists on 2026-12-18.
+
+RUNTIME_VERSION="2026.12.1"          # version of the Medium runtime package itself
+RUNTIME_MIN_MACOS="27.0"
+
+# GitHub repository whose release "runtime" holds the package (ci/publish-runtime.sh).
+# ci/build-app.sh builds the app's download address from it.
+RUNTIME_GITHUB_REPO=""                                     # e.g. "owner/medium"
+
+# Toolchain: llvm-mingw builds every PE side (ARM64EC, ARM64, i386) with one clang.
+LLVM_MINGW_TAG="20261215"
+LLVM_MINGW_ASSET="llvm-mingw-20261215-ucrt-macos-universal.tar.xz"
+LLVM_MINGW_SHA256=""                 # fill in after the first verified download
+
+WINE_REPO="https://gitlab.winehq.org/wine/wine.git"
+WINE_TAG="wine-12.0-rc3"             # native arm64 macOS since 11.23
+
+FEX_REPO="https://github.com/FEX-Emu/FEX.git"
+FEX_TAG="FEX-2612.1"
+
+DXMT_REPO="https://github.com/3Shain/dxmt.git"
+DXMT_TAG="v0.81"                     # release notes: "ARM64 support" (V4, unverified)
+
+VKD3D_REPO="https://github.com/HansKristian-Work/vkd3d-proton.git"
+VKD3D_TAG="v3.2"
+
+MESA_REPO="https://gitlab.freedesktop.org/mesa/mesa.git"
+MESA_TAG="mesa-26.3.2"               # KosmicKrisp (Vulkan on Metal, M3+)
+
+# MoltenVK ships an official prebuilt; we keep only its arm64 slice (hard rule 1).
+MOLTENVK_TAG="v1.4.2"
+MOLTENVK_URL="https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-macos.tar"
+MOLTENVK_SHA256="f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e"   # GitHub asset digest
