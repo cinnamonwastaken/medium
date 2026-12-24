@@ -16,6 +16,24 @@ namespace Medium;
 /// </summary>
 public static class Shots
 {
+    /// <summary>When the covers were drawn, and for how long: written on the drawing thread, read by `bench`.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentQueue<(long At, long Took)> frames = new();
+    public static void Frame(long start) => frames.Enqueue((start, System.Diagnostics.Stopwatch.GetTimestamp() - start));
+    private static async Task Bench(string name, Func<Task> act)
+    {
+        frames.Clear();
+        var cpu = Environment.CpuUsage.TotalTime;
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await act();
+        var seconds = watch.Elapsed.TotalSeconds; var used = (Environment.CpuUsage.TotalTime - cpu).TotalSeconds;
+        var all = frames.ToArray();
+        double Ms(long t) => t * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+        var gaps = all.Zip(all.Skip(1), (a, b) => Ms(b.At - a.At)).Order().ToArray();
+        if (gaps.Length < 2) { Console.WriteLine(FormattableString.Invariant($"{name}: {all.Length} frames in {seconds:0.0} s, cpu {used / seconds:P0}")); return; }
+        double At(double p) => gaps[(int)((gaps.Length - 1) * p)];
+        Console.WriteLine(FormattableString.Invariant($"{name}: {all.Length / seconds:0.0} fps, gap median {At(0.5):0.0} p95 {At(0.95):0.0} p99 {At(0.99):0.0} worst {gaps[^1]:0.0} ms, over 20 ms {gaps.Count(g => g > 20)} of {gaps.Length}, draw median {Ms(all.Select(f => f.Took).Order().ElementAt(all.Length / 2)):0.00} ms, cpu {used / seconds:P0}"));
+    }
+
     public static bool Wanted(string[] args) => args is ["--shots", _, _];
     public static int Run(string[] args)
     {
@@ -69,6 +87,43 @@ public static class Shots
                 case "games": foreach (var g in Library.Now.Games) Console.WriteLine($"{g.Store} {g.Id} installed {g.Installed} {g.Minutes} min {g.Exe}"); break;
                 case "play": Launcher.Now.Changed += () => Console.WriteLine($"{DateTime.Now:HH:mm:ss} running {Launcher.Now.Running?.Id ?? "nothing"} starting {Launcher.Now.Starting}"); w.Play(Library.Now[rest]!); break;
                 case "flow": { Visual? v = w.Home.Flow; while (v is not null and not MainWindow) { Console.WriteLine($"{v.GetType().Name} {v.Bounds} visible {v.IsVisible} opacity {v.Opacity}"); v = v.GetVisualParent(); } Console.WriteLine($"{w.Home.Flow.Games.Count} games, {w.Home.Flow.CoverHeight} high"); break; }
+                // Frame times of the covers in a real window: onscreen, wait 6000, bench.
+                case "onscreen": w.SystemDecorations = SystemDecorations.Full; w.Position = new(0, 0); w.WindowState = WindowState.Maximized; w.Activate(); break;
+                case "bench":
+                {
+                    var flow = w.Home.Flow;
+                    Console.WriteLine($"window {w.ClientSize}, scaling {w.RenderScaling}, {flow.Games.Count} games, active {w.IsActive}");
+                    async Task Steps(int by, int times, int pause) { for (var n = 0; n < times; n++) { flow.Step(by); await Task.Delay(pause); } }
+                    await Bench("first look", async () => { await Steps(1, 12, 110); await Steps(-1, 12, 110); });
+                    await Bench("fast", async () => { await Steps(1, 12, 110); await Steps(-1, 12, 110); });
+                    await Bench("one by one", async () => { await Steps(1, 4, 800); await Steps(-1, 4, 800); });
+                    await Task.Delay(1800);
+                    await Bench("resting", () => Task.Delay(3000));
+                    break;
+                }
+                // Drags the covers with a made-up mouse and lets go over the left ones: that must never lead back.
+                case "swipe":
+                {
+                    var flow = w.Home.Flow; var mouse = new Pointer(77, PointerType.Mouse, true);
+                    PointerPointProperties Held(bool down) => new(down ? RawInputModifiers.LeftMouseButton : RawInputModifiers.None, down ? PointerUpdateKind.LeftButtonPressed : PointerUpdateKind.LeftButtonReleased);
+                    Point P(double x) => flow.TranslatePoint(new(x, flow.Top + flow.CoverHeight / 2), w)!.Value;
+                    int Where() => flow.Games.ToList().IndexOf(flow.Current!);
+                    var before = Where(); var page = w.Page; double from = w.ClientSize.Width * 0.62, to = w.ClientSize.Width * 0.2; ulong at = 1000;
+                    flow.RaiseEvent(new PointerPressedEventArgs(flow, mouse, w, P(from), at, Held(true), KeyModifiers.None));
+                    for (var n = 1; n <= 20; n++) { at += 13; flow.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, flow, mouse, w, P(from + (to - from) * n / 20), at, Held(true), KeyModifiers.None)); await Task.Delay(13); }
+                    var held = Where();
+                    flow.RaiseEvent(new PointerReleasedEventArgs(flow, mouse, w, P(to), at + 5, Held(false), KeyModifiers.None, MouseButton.Left));
+                    Console.WriteLine($"swipe: from {before}, under the hand {held}, after letting go {Where()}, same page {w.Page == page}: {(Where() >= held && held > before && w.Page == page ? "ok" : "WRONG")}");
+                    await Task.Delay(900);
+                    before = Where();
+                    flow.RaiseEvent(new PointerWheelEventArgs(flow, mouse, w, P(from), at += 2000, Held(false), KeyModifiers.None, new Vector(0, 1)));
+                    Console.WriteLine($"wheel: {before} to {Where()}: {(Where() == before - 1 ? "ok" : "WRONG")}");
+                    break;
+                }
+                case "minimize": w.WindowState = WindowState.Minimized; break;
+                case "front": w.ComeForward(); break;
+                case "picture": w.SetBigPicture(rest == "on"); break;
+                case "state": Console.WriteLine($"{rest}: {w.WindowState}"); break;
                 case "wait": await Task.Delay(int.Parse(rest)); break;
                 case "set": { var s = rest.Split(' '); var f = typeof(Settings).GetProperty(s[0])!; f.SetValue(Settings.Now, f.PropertyType.IsEnum ? Enum.Parse(f.PropertyType, s[1]) : Convert.ChangeType(s[1], f.PropertyType, System.Globalization.CultureInfo.InvariantCulture)); if (s[0] == "Language") { Text.Use(s[1]); SteamShop.Forget(); Offers.Forget(); } Settings.Save(); break; }
                 case "shot":

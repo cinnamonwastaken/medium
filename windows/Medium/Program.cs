@@ -8,9 +8,12 @@ using Avalonia.Threading;
 
 namespace Medium;
 
-public static class Program
+public static partial class Program
 {
     private const string Pipe = "medium-launcher-window";
+
+    [System.Runtime.InteropServices.LibraryImport("user32.dll")] [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool AllowSetForegroundWindow(int process);
 
     [STAThread]
     public static int Main(string[] args)
@@ -22,6 +25,9 @@ public static class Program
         using var one = new Mutex(true, "Local\\MediumLauncher", out var first);
         if (!first)
         {
+            const int any = -1;
+            // Only the program the user has just started may hand the front to another.
+            if (OperatingSystem.IsWindows()) AllowSetForegroundWindow(any);
             try { using var p = new NamedPipeClientStream(".", Pipe, PipeDirection.Out, PipeOptions.CurrentUserOnly); p.Connect(800); p.WriteByte(1); } catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { }
             return 0;
         }
@@ -38,6 +44,8 @@ public static class Program
             // MEDIUM_SOFTWARE=1 is the way out for a graphics driver that shows a black window.
             RenderingMode = Environment.GetEnvironmentVariable("MEDIUM_SOFTWARE")?.Trim() == "1" ? [Win32RenderingMode.Software] : [Win32RenderingMode.AngleEgl, Win32RenderingMode.Software]
         })
+        // Avalonia keeps 28 MB of pictures on the graphics chip. The covers of a large window need more: they were sent anew for every frame.
+        .With(new SkiaOptions { MaxGpuResourceSizeBytes = 384L << 20 })
         .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
         .With(new FontManagerOptions { DefaultFamilyName = "avares://Medium/Assets/Fonts#Medium Text" });
 

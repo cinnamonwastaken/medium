@@ -17,7 +17,7 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 
 > [!WARNING]
 > **Test versions.** On the Mac one game was played in earnest so far, other parts are tried only with stand-ins.
-> The Windows edition has **not run on a real Windows PC yet**. Details: [Windows status](windows/docs/status.md) and the
+> The Windows edition has run on **one real Windows PC so far**. Details: [Windows status](windows/docs/status.md) and the
 > decision log in [`CLAUDE.md`](CLAUDE.md).
 
 ## Your computer will warn you, and why

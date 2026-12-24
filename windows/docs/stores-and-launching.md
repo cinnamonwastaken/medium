@@ -98,7 +98,7 @@ use *Manage devices* in the Steam app.
 | Part | Source | Remark |
 |---|---|---|
 | Discover, search, game pages | Steam's public store data | official shop, unofficial interface |
-| Currently free | Steam; Epic Games and GOG through CheapShark | kept for an hour |
+| Currently free | Steam; Epic Games and GOG through CheapShark | kept for an hour; for a minute if a store did not answer |
 | Wishlist | Steam's with a connected account, otherwise Medium's own | |
 | Buying and claiming | the store's page in your browser | Medium never handles payments |
 

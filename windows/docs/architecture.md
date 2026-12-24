@@ -3,7 +3,7 @@
 ← [Medium for Windows](../README.md)
 
 C# on .NET 10 with [Avalonia](https://avaloniaui.net) for the window and SkiaSharp for the covers. No XAML: pages are
-ordinary classes. About 4,500 lines, 50 tests.
+ordinary classes. About 4,500 lines, 57 tests.
 
 ## The parts
 

@@ -62,7 +62,7 @@ public sealed class LibraryPage : Page
     public LibraryPage()
     {
         var lib = Library.Now;
-        var kinds = new List<(string, string)> { ("all", L("Alle", "All")), ("installed", L("Installiert", "Installed")), ("hearts", L("Favoriten", "Favorites")) };
+        var kinds = new List<(string, string)> { ("all", L("Alle", "All")), ("installed", L("Installiert", "Installed")), ("hearts", L("Favoriten", "Favorites")), ("new", L("Noch nie gespielt", "Never Played")) };
         kinds.AddRange(lib.Games.Select(g => g.Store).Distinct().Order().Select(s => (s.ToString(), s.Title())));
         if (kinds.All(k => k.Item1 != filter)) filter = "all";
         var title = Kit.Row(14, Kit.Title(L("Bibliothek", "Library")), count.With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(0, 0, 0, 6); }));
@@ -81,11 +81,13 @@ public sealed class LibraryPage : Page
     private void Fill()
     {
         var lib = Library.Now;
-        var some = lib.Games.Where(g => filter switch { "all" => true, "installed" => g.Installed, "hearts" => lib.IsFavorite(g), _ => g.Store.ToString() == filter });
+        var some = lib.Games.Where(g => filter switch { "all" => true, "installed" => g.Installed, "hearts" => lib.IsFavorite(g), "new" => g is { Minutes: 0, LastPlayed: null }, _ => g.Store.ToString() == filter });
         var all = (order switch { "name" => some.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase), "time" => some.OrderByDescending(g => g.Minutes), _ => some.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenByDescending(g => g.Installed) }).ToList();
         count.Text = all.Count == 1 ? L("1 Spiel", "1 game") : L($"{all.Count} Spiele", $"{all.Count} games");
         none.IsVisible = all.Count == 0;
         none.Text = filter == "hearts" ? L("Tippe bei einem Spiel auf das Herz, dann steht es hier.", "Press the heart on a game and it shows up here.") : L("Hier ist noch nichts.", "Nothing here yet.");
+        var chosen = KeyCursor.Current is { Game: { } c } t && grid.Children.Contains(t) ? c.Id : null;
         grid.Show(all);
+        if (chosen is not null) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && grid.Children.OfType<Tap>().FirstOrDefault(x => x.Game?.Id == chosen) is { } same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 }

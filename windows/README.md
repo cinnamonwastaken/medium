@@ -7,10 +7,8 @@ It is a program of its own beside [Medium for the Mac](../README.md). The Mac ed
 one doesn't have to, Windows does that itself.
 
 > [!WARNING]
-> **This version has never run on a real Windows PC.** It was built and tested on a Mac: with 50 automatic tests, with
-> pictures of every page, and in Wine, where it had to draw with the processor instead of the graphics chip.
+> **Tested on one real Windows PC so far** (Windows 11, NVIDIA graphics), besides the automatic tests.
 > What is proven and what isn't stands in [docs/status.md](docs/status.md).
-
 > [!IMPORTANT]
 > `Medium.exe` has no paid certificate. Windows therefore says **"Windows protected your PC"** at the first start:
 > *More info* → *Run anyway*. Some virus scanners also distrust unknown single-file programs.
@@ -61,7 +59,7 @@ mindmap
 
 | Keyboard | Controller | Does |
 |---|---|---|
-| arrows, WASD | stick, D-pad | move |
+| arrows, WASD, mouse wheel on Home | stick, D-pad | move |
 | Enter, Space | A | play, select |
 | Esc, Backspace, Alt ← | B | back |
 | Tab, Shift Tab | LB / RB | next, previous page |

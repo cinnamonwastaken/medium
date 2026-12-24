@@ -14,7 +14,7 @@ public static class Offers
 
     public static async Task<Found> Free()
     {
-        if (kept is { } k && DateTime.UtcNow - k.At < TimeSpan.FromHours(1)) return k.Value;
+        if (kept is { } k && DateTime.UtcNow - k.At < Keep(k.Value)) return k.Value;
         var steam = Steam();
         var others = Web.Json("https://www.cheapshark.com/api/1.0/deals?storeID=7,25&upperPrice=0&onSale=1&pageSize=60", 10);
         await Task.WhenAll(steam, others).ConfigureAwait(false);
@@ -26,6 +26,8 @@ public static class Offers
         if (missing.Count < 3) kept = (DateTime.UtcNow, found);
         return found;
     }
+    /// <summary>With a store missing Medium soon asks again.</summary>
+    public static TimeSpan Keep(Found f) => f.Missing.Count == 0 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1);
     public static void Forget() => kept = null;
 
     private static async Task<List<Offer>?> Steam()

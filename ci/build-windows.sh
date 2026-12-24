@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Medium for Windows: tests, one exe, a read-me and the licences, packed for sharing.
 #   ci/build-windows.sh          → build/dist/Medium-Windows.zip and build/dist/Medium for Windows/
-# Runs on a Mac, on Linux and in Git Bash on Windows; needs the .NET SDK 10 or later, nothing else.
+# Runs on a Mac, on Linux and in Git Bash on Windows; needs the .NET SDK 10 or later and Python 3.
 # MEDIUM_OFFLINE=1 takes every package from the local NuGet cache and never asks the network.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -9,6 +9,7 @@ OUT="$ROOT/build/dist"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_ROLL_FORWARD=Major
+python3 -c "" 2>/dev/null || { echo "Python 3 is missing" >&2; exit 1; }
 command -v dotnet >/dev/null || { echo "the .NET SDK is missing: https://dotnet.microsoft.com/download" >&2; exit 1; }
 SOURCE=()
 if [ "${MEDIUM_OFFLINE:-}" = 1 ]; then mkdir "$WORK/empty"; SOURCE=(--source "$WORK/empty"); fi
@@ -24,9 +25,9 @@ EXE="$WORK/out/Medium.exe"
 
 # The exe is compressed, so what it says about this computer is looked for in Medium's own part before that.
 DLL="$ROOT/windows/Medium/obj/Release/net10.0/win-x64/Medium.dll"
-python3 - "$EXE" "$DLL" "$HOME" "$(git -C "$ROOT" config user.email || true)" <<'PY'
+python3 - "$EXE" "$DLL" "$HOME" "$(git -C "$ROOT" config user.email || true)" "${USERPROFILE:-}" <<'PY'
 import struct, sys
-exe, dll, home, mail = sys.argv[1:]
+exe, dll, home, mail, windows = sys.argv[1:]
 data = open(exe, "rb").read()
 pe = struct.unpack_from("<I", data, 0x3C)[0]
 assert data[:2] == b"MZ" and data[pe:pe + 4] == b"PE\0\0", "not a Windows program"
@@ -35,7 +36,7 @@ subsystem, = struct.unpack_from("<H", data, pe + 24 + 68)
 assert machine == 0x8664, "not x86-64"
 assert subsystem == 2, "would open a console window"
 for name, part in ((exe, data), (dll, open(dll, "rb").read())):
-    for word in filter(None, (home, mail)):
+    for word in filter(None, (home, mail, windows, windows.replace("\\", "/"))):
         for kind in ("utf-8", "utf-16-le"):
             assert word.encode(kind) not in part, f"{name} contains a personal detail of this computer"
     assert b"--shots" not in part and "--shots".encode("utf-16-le") not in part, "the test tool is inside"

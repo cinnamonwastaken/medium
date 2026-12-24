@@ -41,6 +41,8 @@ public sealed class ShopPage : Page
                 body.Children.Remove(wait); any = true;
                 body.Children.Add(new Shelf(title, found.Take(24).Select(i => Tiles.Wide(i, which == SteamShop.List.Top ? 340 : 268))));
             }
+            await Alike();
+            if (mine != part) return;
             if (!any) ((TextBlock)wait).Text = L("Steam antwortet gerade nicht. Schau später noch einmal vorbei.", "Steam is not answering right now. Try again later.");
             return;
         }
@@ -55,6 +57,18 @@ public sealed class ShopPage : Page
         if (body.Children.Count == 0) body.Children.Add(Note(free.Missing.Count == 3 ? L("Keiner der Shops antwortet gerade.", "None of the stores is answering right now.") : L("Gerade verschenkt niemand etwas.", "Nobody is giving anything away right now.")));
         else if (free.Missing.Count > 0) body.Children.Add(Note(L("Keine Antwort von: ", "No answer from: ") + string.Join(", ", free.Missing.Select(s => s.Title()))));
         if (free.Now.Any(o => o.Store != Store.Steam)) body.Children.Add(Note(L("Angebote von Epic Games und GOG: CheapShark", "Epic Games and GOG offers: CheapShark")));
+    }
+
+    /// <summary>What the user plays most says what they like; only Steam's public tags are used.</summary>
+    private async Task Alike()
+    {
+        foreach (var g in Library.Now.Games.Where(g => g.SteamId is not null && g.Minutes > 0).OrderByDescending(g => g.Minutes).Take(3).ToList())
+        {
+            if (await SteamShop.One(g.SteamId!.Value) is not [{ Tags.Length: > 1 } me] || await SteamShop.Tagged([.. me.Tags.Take(2)]) is not { } like) continue;
+            if (part != "discover") return;
+            var fresh = like.Where(i => Library.Now.Steam(i.Id) is null && i.Id != g.SteamId).Take(16).ToList();
+            if (fresh.Count > 4) body.Children.Add(new Shelf(L($"Weil du {g.Name} spielst", $"Because you play {g.Name}"), fresh.Select(i => Tiles.Wide(i))));
+        }
     }
 
     public static Tap Gift(Offer o)

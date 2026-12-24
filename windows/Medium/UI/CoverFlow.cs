@@ -21,6 +21,13 @@ public sealed class Sheet(Rect bounds, IReadOnlyList<Sheet.Item> items) : ICusto
     public void Dispose() { }
     public void Render(ImmediateDrawingContext context)
     {
+#if DEBUG
+        var start = System.Diagnostics.Stopwatch.GetTimestamp();
+        try { Draw(context); } finally { Shots.Frame(start); }
+    }
+    private void Draw(ImmediateDrawingContext context)
+    {
+#endif
         if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature) return;
         using var lease = feature.Lease();
         var c = lease.SkCanvas;
@@ -131,7 +138,7 @@ public sealed class CoverFlow : Control
         var reach = (int)(Bounds.Width / 2 / Pitch) + 2;
         for (var d = 0; d <= reach; d++)
             foreach (var i in d == 0 ? new[] { target } : [target + d, target - d])
-                if (i >= 0 && i < games.Count && Cases.Ready(games[i]) is null) _ = Cases.Load(games[i]).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => { InvalidateVisual(); }));
+                if (i >= 0 && i < games.Count && Cases.Wanting(games[i])) _ = Cases.Load(games[i]).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => { InvalidateVisual(); }));
         if (Interlocked.Exchange(ref previewing, 1) == 0) _ = Previews();
     }
     private int previewing;
@@ -288,10 +295,11 @@ public sealed class CoverFlow : Control
     {
         base.OnPointerReleased(e);
         if (press is null) return;
-        press = null; e.Pointer.Capture(null); e.Handled = true;
-        if (dragging)
+        // Letting go of the pointer reports a lost capture at once: by then the drag must be over, or it would end as a click.
+        var pulled = dragging;
+        dragging = false; press = null; e.Pointer.Capture(null); e.Handled = true;
+        if (pulled)
         {
-            dragging = false;
             if (e.Timestamp - lastTime > 80) velocity = 0;
             velocity = Math.Clamp(velocity, -60, 60);
             Go(Math.Clamp((int)Math.Round(position + velocity * 0.25), 0, games.Count - 1));
@@ -302,15 +310,19 @@ public sealed class CoverFlow : Control
     }
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { base.OnPointerCaptureLost(e); if (dragging) { dragging = false; press = null; Go(target); } }
     private double wheel;
-    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    private ulong wheelTime;
+    /// <summary>One notch, one game. A touchpad sends parts of a notch: they add up.</summary>
+    public void Wheel(PointerWheelEventArgs e)
     {
-        base.OnPointerWheelChanged(e);
-        var x = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? e.Delta.Y : e.Delta.X;
-        if (Math.Abs(x) <= Math.Abs(e.Delta.Y) && !e.KeyModifiers.HasFlag(KeyModifiers.Shift)) return;
-        wheel += x; e.Handled = true;
-        if (Math.Abs(wheel) >= 0.6) { Step(wheel > 0 ? -1 : 1); wheel = 0; }
+        e.Handled = true;
+        if (dragging) return;
+        var by = Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y) ? e.Delta.X : e.Delta.Y;
+        if (e.Timestamp - wheelTime > 300 || by * wheel < 0) wheel = 0;
+        wheelTime = e.Timestamp; wheel += by;
+        var steps = (int)Math.Truncate(wheel + Math.Sign(wheel) * 0.001);
+        if (steps == 0) return;
+        wheel -= steps; Step(-steps);
     }
-
     /// <summary>Front to back: the first cover under the pointer.</summary>
     public int? At(Point p)
     {
@@ -328,7 +340,7 @@ public sealed class CoverFlow : Control
 /// <summary>One case with its disc, standing on a game's page.</summary>
 public sealed class CaseView : Control
 {
-    private readonly Game game;
+    private Game game;
     private Handover? from;
     private double way = 1, slide, slideVelocity, turn;
     private bool running;
@@ -337,9 +349,15 @@ public sealed class CaseView : Control
     {
         game = g; this.from = from; Height = height; Width = height * 2 / 3; ClipToBounds = false;
         if (from is not null) { way = 0; turn = from.Turn; if (from.DiscOut) slide = 1; }
-        _ = Cases.Load(g).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(InvalidateVisual));
-        if (Settings.Now.Case != CaseStyle.Cartridge) _ = Cases.LoadDisc(g).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(Wake));
+        Fetch();
     }
+    private void Fetch()
+    {
+        _ = Cases.Load(game).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(InvalidateVisual));
+        if (Settings.Now.Case != CaseStyle.Cartridge) _ = Cases.LoadDisc(game).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(Wake));
+    }
+    /// <summary>The same game with news, e.g. a picture the user has just chosen.</summary>
+    public void Show(Game g) { var other = Cases.Key(g) != Cases.Key(game); game = g; if (other) { Fetch(); InvalidateVisual(); } }
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); Wake(); }
     public void Wake() { if (running || !this.IsAttachedToVisualTree()) return; running = true; Clock.Run(Tick); }
     private bool Tick(double dt)

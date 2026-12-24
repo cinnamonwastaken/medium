@@ -10,7 +10,7 @@ ci/build-windows.sh
 
 ```mermaid
 flowchart LR
-    T["50 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
+    T["57 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
     C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Windows.zip"]
     C -- anything wrong --> X["stops, nothing<br/>is packed"]
 ```
@@ -53,6 +53,19 @@ settings look
 wait 800
 shot settings
 ```
+
+Frame times of the covers in a real window, on Windows. Build in Release with `-p:DefineConstants=DEBUG` (which puts the script
+tool in) and set `MEDIUM_HOME` to a folder of its own:
+
+```
+onscreen
+ready
+wait 4500
+bench
+swipe
+```
+
+`swipe` also checks that a drag and the wheel lead where they should.
 
 ## Assets
 

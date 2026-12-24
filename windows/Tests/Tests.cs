@@ -8,11 +8,16 @@ using SkiaSharp;
 
 namespace Medium.Tests;
 
+internal static class Start
+{
+    /// <summary>Before any test: none may touch the real folder of the Medium on this computer.</summary>
+    [System.Runtime.CompilerServices.ModuleInitializer] internal static void Home() => Environment.SetEnvironmentVariable("MEDIUM_HOME", Path.Combine(Path.GetTempPath(), "medium-test-home"));
+}
+
 /// <summary>A folder of its own for each test, gone afterwards.</summary>
 public abstract class InFolder : IDisposable
 {
     protected string Dir { get; } = Directory.CreateTempSubdirectory("medium-test-").FullName;
-    static InFolder() => Environment.SetEnvironmentVariable("MEDIUM_HOME", Path.Combine(Path.GetTempPath(), "medium-test-home"));
     protected string Put(string path, string text) { var p = Path.Combine(Dir, path); Directory.CreateDirectory(Path.GetDirectoryName(p)!); File.WriteAllText(p, text); return p; }
     public void Dispose() { Directory.Delete(Dir, true); GC.SuppressFinalize(this); }
 }
@@ -237,8 +242,44 @@ public class PadTests
         Assert.Equal([PadButton.A], pressed);
         for (var i = 0; i < 40; i++) p.Take(0, 30000, 2000, 0, t.AddMilliseconds(16 * i));
         Assert.All(moved, m => Assert.Equal(Way.Right, m)); Assert.InRange(moved.Count, 3, 5);
-        moved.Clear(); p.Take(0, short.MinValue, short.MinValue, 0, t); p.Take(0, 6000, 6000, 0, t);
+        p.Take(0, 0, 0, 0, t.AddSeconds(1)); moved.Clear(); p.Take(0, short.MinValue, short.MinValue, 0, t.AddSeconds(2)); p.Take(0, 6000, 6000, 0, t.AddSeconds(2));
         Assert.Single(moved);   // the full way is no overflow, and a worn stick's drift is no movement
+    }
+}
+
+public class StickTests
+{
+    private readonly Pad pad = new();
+    private readonly List<Way> moved = [];
+    private DateTime now = new(2026, 1, 1);
+    public StickTests() => pad.Moved += moved.Add;
+    private void At(params (int X, int Y)[] all) { foreach (var (x, y) in all) pad.Take(0, (short)x, (short)y, 0, now = now.AddMilliseconds(16)); }
+
+    [Fact] public void A_stick_springing_back_is_one_step() { At((30000, 0), (12000, 0), (-17000, 0), (-9000, 0), (0, 0)); Assert.Equal([Way.Right], moved); }
+    [Fact] public void Trembling_at_the_edge_is_one_step() { At((16500, 0), (15500, 0), (16500, 0), (14000, 0), (17000, 0)); Assert.Equal([Way.Right], moved); }
+    [Fact] public void A_slanted_push_keeps_its_direction() { At((20000, 19000), (19000, 20000), (20000, 19000)); Assert.Equal([Way.Right], moved); }
+    [Fact] public void The_other_way_on_purpose_counts() { At((30000, 0), (0, 0)); now = now.AddMilliseconds(100); At((-30000, 0)); Assert.Equal([Way.Right, Way.Left], moved); }
+}
+
+public class KeepingTests : InFolder
+{
+    [Fact] public void A_damaged_file_is_set_aside_before_it_is_replaced()
+    {
+        var p = Put("library.json", "{ damaged");
+        Assert.Null(Paths.Load<Library.Notes>(p));
+        Paths.Save(p, new Library.Notes { Favorites = ["a"] });
+        Assert.Equal("{ damaged", File.ReadAllText(p + ".bad")); Assert.Equal(["a"], Paths.Load<Library.Notes>(p)!.Favorites);
+    }
+    [Fact] public void A_locked_file_is_not_overwritten()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        var p = Put("library.json", """{"Favorites":["mine"]}""");
+        using (File.Open(p, FileMode.Open, FileAccess.Read, FileShare.None)) { Assert.Null(Paths.Load<Library.Notes>(p)); Paths.Save(p, new Library.Notes()); }
+        Assert.Equal(["mine"], Paths.Load<Library.Notes>(p)!.Favorites);
+    }
+    [Fact] public void With_a_store_missing_free_games_are_asked_for_again_soon()
+    {
+        Assert.Equal(TimeSpan.FromHours(1), Offers.Keep(new([], []))); Assert.Equal(TimeSpan.FromMinutes(1), Offers.Keep(new([], [Store.Epic])));
     }
 }
 

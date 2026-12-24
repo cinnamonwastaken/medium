@@ -64,6 +64,10 @@ public sealed class MainWindow : Window
     public Page? Page => page;
     public HomePage Home => home;
     private bool padUsed;
+    /// <summary>How the user left the window, apart from minimized and Big Picture.</summary>
+    private WindowState settled;
+    /// <summary>Lies over everything while a controller is used: what is below would show its own mouse pointer.</summary>
+    private readonly Panel shield = new() { Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.None), IsVisible = false };
     private Point? mouse;
 
     public MainWindow()
@@ -84,7 +88,7 @@ public sealed class MainWindow : Window
         hints.VerticalAlignment = VerticalAlignment.Bottom; hints.IsHitTestVisible = false;
         stage.Children.Add(pages); stage.Children.Add(bar); stage.Children.Add(hints); stage.Children.Add(over);
         zoom.Child = stage;
-        whole.Children.Add(backdrop); whole.Children.Add(zoom);
+        whole.Children.Add(backdrop); whole.Children.Add(zoom); whole.Children.Add(shield);
         Content = whole;
 
         KeyCursor.Areas = () => over.Children.LastOrDefault(c => c is Dialog) is { } d ? [d] : page is null ? [] : [page, bar];
@@ -95,13 +99,13 @@ public sealed class MainWindow : Window
         {
             // A resting mouse no longer lights things up when the page moves below it.
             var p = e.GetPosition(this);
-            if (mouse is { } m && (Math.Abs(p.X - m.X) > 2 || Math.Abs(p.Y - m.Y) > 2)) { KeyCursor.Mouse(); if (padUsed) { padUsed = false; PaintHints(); } Cursor = Cursor.Default; }
+            if (mouse is { } m && (Math.Abs(p.X - m.X) > 2 || Math.Abs(p.Y - m.Y) > 2)) { KeyCursor.Mouse(); if (padUsed) { padUsed = false; PaintHints(); } shield.IsVisible = false; }
             mouse = p;
         }, RoutingStrategies.Tunnel, true);
         AddHandler(PointerPressedEvent, (_, e) => { if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed) { GoBack(); e.Handled = true; } }, RoutingStrategies.Tunnel);
 
         Pad.Pressed += PadPressed;
-        Pad.Moved += w => { padUsed = true; Cursor = new Cursor(StandardCursorType.None); KeyCursor.Move(w); };
+        Pad.Moved += w => { padUsed = true; shield.IsVisible = true; KeyCursor.Move(w); };
         Pad.Scrolled += y => { if (Visuals().OfType<Scroller>().FirstOrDefault(s => !s.Sideways) is { } s) s.Go(s.Aim + y * 26); };
         Pad.Changed += () => { PaintBar(); PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !BigPicture && IsActive) SetBigPicture(true); };
 
@@ -156,18 +160,17 @@ public sealed class MainWindow : Window
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
-        if (!BigPicture)
-        {
-            Settings.Now.Maximized = WindowState == WindowState.Maximized;
-            if (WindowState == WindowState.Normal) { Settings.Now.Width = ClientSize.Width; Settings.Now.Height = ClientSize.Height; }
-        }
+        Settings.Now.Maximized = settled == WindowState.Maximized;
+        if (!BigPicture && WindowState == WindowState.Normal) { Settings.Now.Width = ClientSize.Width; Settings.Now.Height = ClientSize.Height; }
         Settings.Save(false);
+        global::Medium.Launcher.Now.Settle();
     }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs c)
     {
         base.OnPropertyChanged(c);
         // Maximised, Windows lets the window stick out over the screen's edges.
         if (c.Property == OffScreenMarginProperty) zoom.Margin = OffScreenMargin;
+        if (c.Property == WindowStateProperty && !BigPicture && WindowState is WindowState.Normal or WindowState.Maximized) settled = WindowState;
         if (c.Property == WindowStateProperty) { PaintBar(); if (WindowState == WindowState.Minimized) page?.WindowActive(false); }
         if (c.Property == ClientSizeProperty)
         {
@@ -176,7 +179,7 @@ public sealed class MainWindow : Window
             Dispatcher.UIThread.Post(() => page?.InvalidateMeasure(), DispatcherPriority.Background);
         }
     }
-    public void ComeForward() { if (WindowState == WindowState.Minimized) WindowState = BigPicture ? WindowState.FullScreen : WindowState.Normal; Activate(); }
+    public void ComeForward() { if (WindowState == WindowState.Minimized) WindowState = BigPicture ? WindowState.FullScreen : settled; Activate(); }
 
     // MARK: Pages
 
@@ -198,7 +201,7 @@ public sealed class MainWindow : Window
         way.Clear();
         if (name != "home") way.Add(home);
         Page next = name switch { "library" => new LibraryPage(), "shop" => new ShopPage(), "wishes" => new WishPage(), _ => home };
-        if (page is GamePage && name == "home") home.Flow.Take(null);
+        if (name == "home") home.Flow.Take(null);   // its case may have gone to a page further back
         Turn(next, true);
     }
     public bool GoBack()
@@ -341,7 +344,7 @@ public sealed class MainWindow : Window
     {
         if (on == BigPicture) return;
         BigPicture = on;
-        WindowState = on ? WindowState.FullScreen : Settings.Now.Maximized ? WindowState.Maximized : WindowState.Normal;
+        WindowState = on ? WindowState.FullScreen : settled;
         Zoom(); PaintBar(); PaintHints();
     }
     private void Zoom()

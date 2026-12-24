@@ -29,20 +29,16 @@ public static class Tiles
     public static TextBlock Old(string price) => Kit.T(price, 12, FontWeight.Medium, 0.5).With(t => t.TextDecorations = TextDecorations.Strikethrough);
 }
 
-/// <summary>The games themselves: covers with their discs, one name, one white button. Shelves follow below.</summary>
+/// <summary>The games themselves and nothing else: covers with their discs, one name, one white button.</summary>
 public sealed class HomePage : Page
 {
     public CoverFlow Flow { get; } = new();
     private readonly Tap covers;
     private readonly Panel hero = new();
     private readonly List<Tap> arrows = [];
-    private readonly StackPanel shelves = Kit.Col(30);
     private readonly TextBlock name = Kit.Title("", 42), line = Kit.T("", 14.5, FontWeight.Medium, 0.62);
     private readonly StackPanel buttons = Kit.Row(12);
-    private readonly Scroller list;
     private Tap? white;
-    private bool shopLoaded;
-    private string signature = "";
 
     public override string Tab => "home";
     public override Game? Subject => Flow.Current;
@@ -69,24 +65,22 @@ public sealed class HomePage : Page
             hero.Children.Add(Kit.IconButton(icon, by < 0 ? L("Vorheriges", "Previous") : L("Nächstes", "Next"), () => Flow.Step(by), Look.Soft, 40).With(t => { t.HorizontalAlignment = side; t.Margin = new(16, 0, 16, 60); t.KeyStop = false; t.ZIndex = 3; t.Opacity = 0; arrows.Add(t); }));
         hero.Background = Brushes.Transparent;
         hero.PointerEntered += (_, _) => Arrows(true); hero.PointerExited += (_, _) => Arrows(false);
-        shelves.Margin = new(0, 0, 0, 60);
-        list = new Scroller(Kit.Col(0, hero, shelves));
-        Children.Add(list);
+        hero.PointerWheelChanged += (_, e) => Flow.Wheel(e);
+        Children.Add(hero);
         Library.Now.Changed += Fill;
         Launcher.Now.Changed += Words;
         Fill();
     }
     /// <summary>A setting made this page anew.</summary>
     public void Retire() { Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Flow.Active = false; }
-    public override void Came() { Flow.Active = true; Words(); if (!shopLoaded) _ = LoadShop(); }
+    public override void Came() { Flow.Active = true; Words(); }
     public override void Left() { Flow.Active = false; }
     public override void WindowActive(bool yes) { Flow.WindowActive = yes; if (yes) Flow.Wake(); }
 
     protected override Size MeasureOverride(Size size)
     {
-        hero.Height = Math.Max(480, size.Height - 26);
         // Name, line and button need 205; the reflection may run in behind them.
-        Flow.Fit(Math.Clamp((hero.Height - 205 - 66) * 0.86, 220, 640), 82);
+        Flow.Fit(Math.Clamp((size.Height - 205 - 66) * 0.86, 220, 640), 82);
         return base.MeasureOverride(size);
     }
 
@@ -95,8 +89,6 @@ public sealed class HomePage : Page
         var lib = Library.Now;
         var recent = lib.Recent();
         if (!recent.SequenceEqual(Flow.Games)) Flow.Show(recent);
-        var now = string.Join("|", lib.Games.Select(g => g.Id + g.Installed)) + string.Join("|", lib.Mine.Favorites);
-        if (now != signature) { signature = now; Shelves(); }
         Words(); MainWindow.Now.Behind();
     }
 
@@ -148,35 +140,5 @@ public sealed class HomePage : Page
     {
         var (word, icon) = PlayWord(g);
         return Kit.Button(word, icon, Look.White, () => { if (g is { Installed: false, Progress: not null, Store: Store.Steam }) Opener.Open("steam://open/downloads"); else MainWindow.Now.Play(g); }, size);
-    }
-
-    private void Shelves()
-    {
-        var lib = Library.Now;
-        var shop = shelves.Children.OfType<Shelf>().Where(s => s.Tag is "shop").ToList();
-        shelves.Children.Clear();
-        void Add(string title, IEnumerable<Game> games) { var some = games.Take(24).ToList(); if (some.Count > 0) shelves.Children.Add(new Shelf(title, some.Select(g => Tiles.Cover(g)))); }
-        Add(L("Favoriten", "Favorites"), lib.Mine.Favorites.Select(id => lib[id]).OfType<Game>());
-        var stores = lib.Games.Where(g => g.Installed).GroupBy(g => g.Store).OrderBy(g => g.Key).ToList();
-        if (stores.Count > 1) foreach (var s in stores) Add(s.Key.Title(), s.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue));
-        Add(L("Noch nie gespielt", "Never played"), lib.Games.Where(g => g is { Minutes: 0, LastPlayed: null }).OrderByDescending(g => g.Installed));
-        foreach (var s in shop) shelves.Children.Add(s);
-    }
-
-    private async Task LoadShop()
-    {
-        shopLoaded = true;
-        var free = Offers.Free();
-        // What the user plays most says what they like; only Steam's public tags are used.
-        var most = Library.Now.Games.Where(g => g.SteamId is not null && g.Minutes > 0).OrderByDescending(g => g.Minutes).Take(3).ToList();
-        foreach (var g in most)
-        {
-            if (await SteamShop.One(g.SteamId!.Value) is not [{ Tags.Length: > 1 } me] || await SteamShop.Tagged([.. me.Tags.Take(2)]) is not { } like) continue;
-            var fresh = like.Where(i => Library.Now.Steam(i.Id) is null && i.Id != g.SteamId).Take(16).ToList();
-            if (fresh.Count > 4) shelves.Children.Add(new Shelf(L($"Weil du {g.Name} spielst", $"Because you play {g.Name}"), fresh.Select(i => Tiles.Wide(i))) { Tag = "shop" });
-        }
-        var gifts = (await free).Now;
-        if (gifts.Count > 0) shelves.Children.Add(new Shelf(L("Gerade kostenlos", "Currently Free"), gifts.Select(o => ShopPage.Gift(o))) { Tag = "shop" });
-        if (most.Count == 0 && await SteamShop.Of(SteamShop.List.Top) is { } top) shelves.Children.Add(new Shelf(L("Beliebt bei Steam", "Popular on Steam"), top.Take(20).Select(i => Tiles.Wide(i))) { Tag = "shop" });
     }
 }

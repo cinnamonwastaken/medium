@@ -67,11 +67,25 @@ public static class Paths
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("save", e.Message); }
     }
-    public static void Save<T>(string path, T value) => Save(path, JsonSerializer.SerializeToUtf8Bytes(value, Json.Options));
+    /// <summary>Files that exist but could not be read. They hold what the user did, so they are set aside before anything takes their place.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> unread = new();
+    public static void Save<T>(string path, T value)
+    {
+        if (unread.ContainsKey(path))
+        {
+            try { if (System.IO.File.Exists(path)) System.IO.File.Copy(path, path + ".bad", true); unread.TryRemove(path, out _); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("save", $"{Path.GetFileName(path)} is left alone: {e.Message}"); return; }
+        }
+        Save(path, JsonSerializer.SerializeToUtf8Bytes(value, Json.Options));
+    }
     public static T? Load<T>(string path) where T : class
     {
-        try { return System.IO.File.Exists(path) ? JsonSerializer.Deserialize<T>(System.IO.File.ReadAllBytes(path), Json.Options) : null; }
-        catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { Log.Write("load", $"{Path.GetFileName(path)}: {e.Message}"); return null; }
+        for (var again = 0; ; again++)
+        {
+            try { return System.IO.File.Exists(path) ? JsonSerializer.Deserialize<T>(System.IO.File.ReadAllBytes(path), Json.Options) : null; }
+            catch (IOException) when (again < 4) { Thread.Sleep(50); }   // a virus scanner or a backup lets go again soon
+            catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException) { unread[path] = true; Log.Write("load", $"{Path.GetFileName(path)}: {e.Message}"); return null; }
+        }
     }
 }
 
@@ -153,7 +167,7 @@ public static partial class Secrets
     public static string? Read(string key)
     {
         try { return OperatingSystem.IsWindows() && Has(key) && Turn(File.ReadAllBytes(Name(key)), false) is { } open ? System.Text.Encoding.UTF8.GetString(open) : null; }
-        catch (IOException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct Blob { public int Size; public IntPtr Data; }

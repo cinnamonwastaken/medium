@@ -44,7 +44,7 @@ public sealed class Backdrop : Panel
         var style = Settings.Now.Backdrop;
         strength = style == BackdropStyle.Picture ? strength : 0;
         if (Math.Abs(strength - sceneNow) > 0.01) { double from = scene.Opacity, to = strength; sceneNow = strength; Clock.Glide(0.35, t => scene.Opacity = from + (to - from) * t); }
-        if (style == BackdropStyle.Black) { foreach (var i in soft) i.Opacity = 0; shown = ""; return; }
+        if (style == BackdropStyle.Black) { fade++; fading = false; waiting = null; foreach (var i in soft) i.Opacity = 0; foreach (var i in wide) i.Opacity = 0; shown = ""; return; }
         if (g is null)
         {
             if (soft.All(i => i.Source is null)) { using var calm = Plain(new SKColor(92, 74, 150)); soft[0].Source = Pictures.ToAvalonia(calm); soft[0].Opacity = 1; }
@@ -55,6 +55,9 @@ public sealed class Backdrop : Panel
         shown = key;
         if (made[key] is not { } m)
         {
+            // Games that only fly past need no picture.
+            await Task.Delay(120);
+            if (key != shown) return;
             m = await Task.Run(async () =>
             {
                 if (await Pictures.First(await Pictures.Hero(g).ConfigureAwait(false), 1600).ConfigureAwait(false) is not { } found) return null;
@@ -69,12 +72,34 @@ public sealed class Backdrop : Panel
         }
         if (key != shown) return;   // the user has moved on
         Tint = m.Tint ?? Color.FromRgb(58, 58, 68);
+        if (fading) waiting = m; else Fade(m);
+    }
+    private int fade;
+    private bool fading;
+    private Made? waiting;
+    /// <summary>A fade always ends before the next begins, only faster if one waits: cut short, the dark ground would show.</summary>
+    private void Fade(Made m)
+    {
         side = 1 - side;
         Image a = soft[side], b = soft[1 - side], c = wide[side], d = wide[1 - side];
+        a.Opacity = c.Opacity = 0;
         a.Source = m.Soft; c.Source = m.Wide;
         // The new one comes in above the old one, so nothing dark shows in between.
         a.ZIndex = 1; b.ZIndex = 0; c.ZIndex = 1; d.ZIndex = 0; scene.ZIndex = 2; dark.ZIndex = 3;
-        Clock.Glide(0.55, t => { if (shown == key) { a.Opacity = t; c.Opacity = t; } }, () => { if (shown == key) { b.Opacity = 0; d.Opacity = 0; } });
+        var mine = ++fade; double t = 0;
+        fading = true;
+        if (!Step(0)) return;
+        Clock.Run(Step);
+        bool Step(double dt)
+        {
+            if (mine != fade) return false;
+            t = Clock.Moves ? Math.Min(1, t + dt / (waiting is null ? 0.55 : 0.18)) : 1;
+            a.Opacity = c.Opacity = 1 - Math.Pow(1 - t, 3);
+            if (t < 1) return true;
+            b.Opacity = d.Opacity = 0; fading = false;
+            if (waiting is { } next) { waiting = null; Fade(next); }
+            return false;
+        }
     }
     private static SKBitmap Plain(SKColor tint)
     {

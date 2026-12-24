@@ -536,3 +536,4 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
   from CheapShark, which allows it, in dollars and without end dates; itch.io is gone from the shop. This replaces the entry above on Currently Free. Steam's terms don't clearly allow commercial use:
   before money is earned with Medium, Valve has to agree in writing. CheapShark's one condition is that people reach deals through its links: the price part has such a link, keep it.
   `ci/banner.py` draws the pictures in `docs/` itself: no game art, no logos in the repository.
+- 2026-12-24: Medium for Windows 1.0.1, first run on a real Windows PC (Windows 11, RTX 3060 Ti, 74 Hz). Covers 38-42 fps before, 75 after: Avalonia's 28 MB limit for pictures on the graphics chip was too small (MaxGpuResourceSizeBytes). Home shows only games (owner's wish): free games and recommendations are in the Shop. Numbers: `windows/docs/status.md`.

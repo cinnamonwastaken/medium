@@ -37,7 +37,13 @@ public static class Clock
     {
         var dt = last == TimeSpan.Zero ? 1 / 60.0 : Math.Clamp((now - last).TotalSeconds, 0, 0.05);
         last = now;
-        foreach (var s in live.ToArray()) if (!s(dt)) live.Remove(s);
+        foreach (var s in live.ToArray())
+        {
+            bool more;
+            // One broken movement must not stop all the others for good.
+            try { more = s(dt); } catch (Exception e) { Log.Write("clock", e.ToString()); more = false; }
+            if (!more) live.Remove(s);
+        }
         if (live.Count > 0) Ask(); else asked = false;
     }
 

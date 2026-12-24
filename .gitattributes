@@ -1,0 +1,2 @@
+# Git for Windows would give the scripts line ends that bash cannot read.
+*.sh text eol=lf

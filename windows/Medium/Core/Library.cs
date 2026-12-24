@@ -149,6 +149,7 @@ public sealed partial class Launcher
     public string? Play(Game g)
     {
         if (Running?.Id == g.Id) return null;
+        Process? fresh = null;
         if (g.Store is Store.Steam or Store.Epic)
         {
             if (g.Link is null || !Opener.Open(g.Link)) return Text.L($"{g.Store.Title()} ließ sich nicht öffnen. Ist es installiert?", $"{g.Store.Title()} could not be opened. Is it installed?");
@@ -158,16 +159,26 @@ public sealed partial class Launcher
             if (g.Exe is null || !File.Exists(g.Exe)) return Text.L("Das Programm ist nicht mehr da. Vielleicht wurde es verschoben oder gelöscht.", "The program is gone. Maybe it was moved or deleted.");
             try
             {
-                process = Process.Start(new ProcessStartInfo(g.Exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(g.Exe) ?? "" });
+                fresh = Process.Start(new ProcessStartInfo(g.Exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(g.Exe) ?? "" });
             }
             catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return ""; }   // the user said no to Windows' question
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("play", e.Message); return Text.L("Windows konnte das Spiel nicht starten: ", "Windows could not start the game: ") + e.Message; }
         }
+        Settle();   // the game before this one keeps its time
+        process?.Dispose(); process = fresh;
         Running = g; Starting = true; since = DateTime.Now;
         Changed?.Invoke();
         watch?.Cancel();
         _ = Watch(g, (watch = new()).Token);
         return null;
+    }
+
+    /// <summary>Writes down how long the running game has been played. Steam counts its own.</summary>
+    public void Settle()
+    {
+        if (Running is not { } g || Starting || g.Store == Store.Steam) return;
+        var time = DateTime.Now - since; since = DateTime.Now;
+        Library.Now.CountPlay(g.Id, time);
     }
 
     public static void Install(Game g) { if (g.SteamId is { } id && g.Store == Store.Steam) Opener.Open($"steam://install/{id}"); else if (g.Link is not null) Opener.Open(g.Link); }
@@ -190,7 +201,7 @@ public sealed partial class Launcher
             }
         }
         catch (OperationCanceledException) { return; }
-        if (!Starting && g.Store != Store.Steam) Library.Now.CountPlay(g.Id, DateTime.Now - since);
+        Settle();
         process?.Dispose(); process = null;
         Running = null; Starting = false;
         Changed?.Invoke();

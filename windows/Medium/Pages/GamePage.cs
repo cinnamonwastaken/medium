@@ -41,12 +41,14 @@ public sealed class GamePage : Page
     public override void Came() { Library.Now.Changed += Refresh; Launcher.Now.Changed += Paint; }
     public override void Left() { Library.Now.Changed -= Refresh; Launcher.Now.Changed -= Paint; }
     public override void WindowActive(bool yes) { if (Case is null) return; Case.WindowActive = yes; if (yes) Case.Wake(); }
-    private void Refresh() { game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Paint(); }
+    private void Refresh() { game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Case?.Show(game); Paint(); }
 
     private void Paint()
     {
         var lib = Library.Now;
+        var chosen = KeyCursor.Current is { } now ? buttons.Children.IndexOf(now) : -1;
         buttons.Children.Clear();
+        if (chosen >= 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && buttons.Children.ElementAtOrDefault(chosen) is Tap same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
         if (game.Owned)
         {
             white = HomePage.PlayButton(game, 15);

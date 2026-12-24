@@ -211,6 +211,7 @@ public sealed class SteamSignIn : Dialog
                 if (now == SteamAccount.State.Approved)
                 {
                     state.Text = L("Verbunden. Deine Spiele kommen …", "Connected. Your games are coming…");
+                    Settings.Save();
                     await Library.Now.Refresh(true);
                     if (open) Close();
                     return;

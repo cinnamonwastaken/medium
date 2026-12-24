@@ -37,32 +37,64 @@ public sealed partial class Pad
 
     private bool Read(uint n, out State s)
     {
+        s = default;
+        if (none) return false;
         try { return (older ? Get9(n, out s) : Get14(n, out s)) == 0; }
-        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { s = default; if (older) timer.Stop(); older = true; return false; }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { if (older) none = true; older = true; return false; }
     }
+    private bool none, searching;
 
-    private void Look()
+    private async void Look()
     {
-        if (!front) return;
-        var found = Read(player, out var s);
-        for (uint n = 0; !found && n < 4; n++) if (Read(n, out s)) { player = n; found = true; }
+        if (!front || searching) return;
+        State s = default;
+        var found = Connected && Read(player, out s);
+        if (!found)
+        {
+            // Asking for a controller that is not there is slow in Windows: not on the window's thread.
+            searching = true;
+            var hit = await Task.Run(() => { for (uint n = 0; n < 4; n++) if (Read(n, out var x)) return ((uint, State)?)(n, x); return null; });
+            searching = false;
+            if (!front) return;
+            if (hit is { } h) { (player, s) = h; found = true; }
+        }
+        var pace = found ? TimeSpan.FromMilliseconds(16) : TimeSpan.FromSeconds(2);
+        if (timer.Interval != pace) timer.Interval = pace;
         if (found != Connected)
         {
             Connected = found; before = 0xFFFF;   // a button held while plugging in is no press
-            timer.Interval = found ? TimeSpan.FromMilliseconds(16) : TimeSpan.FromSeconds(2);   // looking for a missing one is slow in Windows
             Changed?.Invoke();
         }
         if (found) Take(s.Buttons, s.LX, s.LY, s.RY, DateTime.UtcNow);
     }
 
+    private Way? stick, let;
+    private DateTime letAt;
+    /// <summary>Where the stick points. It has to come back further than it went to count again, a slanted push keeps its
+    /// direction, and springing back past the middle is no push the other way.</summary>
+    private Way? Stick(int x, int y, DateTime time)
+    {
+        int across = Math.Abs(x), along = Math.Abs(y);
+        if (Math.Max(across, along) <= (stick is null ? 16000 : 10000))
+        {
+            if (stick is not null) { let = stick; letAt = time; }
+            return stick = null;
+        }
+        var sideways = stick switch { Way.Left or Way.Right => along <= across * 1.3, Way.Up or Way.Down => across > along * 1.3, _ => across > along };
+        var way = sideways ? x > 0 ? Way.Right : Way.Left : y > 0 ? Way.Up : Way.Down;
+        if (Against(stick, way)) { let = stick; letAt = time; return stick = null; }
+        if (stick is null && time - letAt < TimeSpan.FromMilliseconds(80) && Against(let, way)) return null;
+        return stick = way;
+    }
+    private static bool Against(Way? a, Way b) => (a, b) is (Way.Left, Way.Right) or (Way.Right, Way.Left) or (Way.Up, Way.Down) or (Way.Down, Way.Up);
     /// <summary>One look at the controller; also what the tests feed.</summary>
     public void Take(ushort now, short x, short y, short scroll, DateTime time)
     {
         foreach (var (bit, b) in buttons) if ((now & bit) != 0 && (before & bit) == 0) Pressed?.Invoke(b);
         before = now;
         Way? way = (now & 1) != 0 ? Way.Up : (now & 2) != 0 ? Way.Down : (now & 4) != 0 ? Way.Left : (now & 8) != 0 ? Way.Right : null;
-        const int dead = 16000;
-        if (way is null && Math.Max(Math.Abs((int)x), Math.Abs((int)y)) > dead) way = Math.Abs((int)x) > Math.Abs((int)y) ? x > 0 ? Way.Right : Way.Left : y > 0 ? Way.Up : Way.Down;
+        var pushed = Stick(x, y, time);
+        way ??= pushed;
         if (way is null) held = null;
         else if (way != held) { held = way; next = time.AddMilliseconds(380); Moved?.Invoke(way.Value); }
         else if (time >= next) { next = time.AddMilliseconds(105); Moved?.Invoke(way.Value); }

@@ -40,6 +40,11 @@ stateDiagram-v2
     OnGamePage --> Turning: back, disc returns behind its cover
 ```
 
+## Mouse on Home
+
+One notch of the wheel is one game; a touchpad's parts of a notch add up. A drag carries the covers along and lets them roll
+on. A press without a drag chooses the cover under the pointer, or opens the one in the middle.
+
 ## Arrow keys and controller
 
 `KeyCursor` looks for the control that lies in the pressed direction. Up and down keep their column. Whatever is chosen
@@ -64,7 +69,7 @@ These come from the Mac edition and hold here too:
 - The games' art gives the colours. No coloured boxes, no flat black dialogs.
 - One white thing at a time. No outlines or rings around what is chosen.
 - Icons white, black on white panels.
-- Home shows games: no greeting, no numbers.
+- Home shows games and nothing else: no greeting, no numbers, no shelves. Free games and recommendations are in the Shop, "Never Played" is a filter of the Library.
 - Discs carry art only, no names.
 - Motion everywhere, and all of it can be switched off (Settings → Look → Motion). Windows' own setting "Animation effects" is **not** read.
 

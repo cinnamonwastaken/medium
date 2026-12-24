@@ -44,7 +44,7 @@ public static class SteamAccount
             Secrets.Write("steam-access", access);
             Settings.Now.SteamId = Subject(access) ?? "";
             Settings.Now.SteamAccount = r.At("account_name").Str() ?? "";
-            Settings.Save();
+            Settings.Save(false);   // not on the window's thread here: the dialog tells the pages
             return (State.Approved, null);
         }
         if (r.At("new_challenge_url").Str() is { Length: > 0 } fresh) return (State.NewCode, fresh);
@@ -70,6 +70,13 @@ public static class SteamAccount
         {
             if (Secrets.Read("steam-access") is { } a && Expiry(a) > DateTime.UtcNow.AddMinutes(5)) return a;
             if (Secrets.Read("steam-refresh") is not { } refresh || Subject(refresh) is not { } id) return null;
+            if (Expiry(refresh) is var end && end != DateTime.MinValue && end < DateTime.UtcNow)
+            {
+                // Run out for good: only a new sign-in helps, so Medium offers one instead of claiming to be connected.
+                Log.Write("steam", "the sign-in has run out");
+                Secrets.Write("steam-refresh", null); Secrets.Write("steam-access", null);
+                return null;
+            }
             var (r, _) = await Call("GenerateAccessTokenForApp", new() { ["refresh_token"] = refresh, ["steamid"] = id }).ConfigureAwait(false);
             var token = r.At("access_token").Str() ?? await Renew(refresh, id).ConfigureAwait(false);
             if (token is not null) Secrets.Write("steam-access", token);
