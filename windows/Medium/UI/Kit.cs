@@ -23,6 +23,10 @@ public static class Clock
     private static bool asked;
     private static TimeSpan last;
     public static TopLevel? Window { get; set; }
+#if DEBUG
+    /// <summary>For pictures of a movement: time stands still, except for these seconds.</summary>
+    public static double? Held { get; set; }
+#endif
     /// <summary>Movement the user wants to see.</summary>
     public static bool Moves => Settings.Now.Motion;
 
@@ -37,6 +41,10 @@ public static class Clock
     {
         var dt = last == TimeSpan.Zero ? 1 / 60.0 : Math.Clamp((now - last).TotalSeconds, 0, 0.05);
         last = now;
+#if DEBUG
+        Shots.Beat();
+        if (Held is { } h) { dt = Math.Min(h, 1 / 75.0); Held = h - dt; }
+#endif
         foreach (var s in live.ToArray())
         {
             bool more;
@@ -97,6 +105,14 @@ public static class Kit
         g.Children.Add(words); g.Children.Add(right);
         return g;
     }
+    /// <summary>New content comes up softly instead of standing there at once.</summary>
+    public static T Appear<T>(this T c, double seconds = 0.32, double way = 16) where T : Control
+    {
+        if (!Clock.Moves) return c;
+        var move = new TranslateTransform(0, way); c.RenderTransform = move;
+        Clock.Glide(seconds, t => { c.Opacity = t; move.Y = way * (1 - t); }, () => { if (c.RenderTransform == move) c.RenderTransform = null; });
+        return c;
+    }
     public static T With<T>(this T c, Action<T> change) { change(c); return c; }
     public static T Margin<T>(this T c, double left, double top = 0, double right = 0, double bottom = 0) where T : Layoutable { c.Margin = new(left, top, right, bottom); return c; }
 
@@ -146,10 +162,20 @@ public static class Kit
         return t;
     }
 
+    /// <summary>A text field without a frame, in Medium's letters.</summary>
+    public static TextBox Field(string hint, double size)
+    {
+        var f = new TextBox { Watermark = hint, FontSize = size, FontWeight = FontWeight.SemiBold, FontFamily = Body, BorderThickness = new(0), Background = Brushes.Transparent, Foreground = Brushes.White, CaretBrush = Brushes.White, VerticalContentAlignment = VerticalAlignment.Center, Padding = new(0), MinHeight = size * 1.7 };
+        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver" }) f.Resources[key] = Brushes.Transparent;
+        f.Resources["TextControlForegroundFocused"] = f.Resources["TextControlForegroundPointerOver"] = Brushes.White;
+        f.Resources["TextControlPlaceholderForegroundFocused"] = f.Resources["TextControlPlaceholderForegroundPointerOver"] = f.Resources["TextControlPlaceholderForeground"] = White(0.45);
+        return f;
+    }
+
     /// <summary>One of a few choices, side by side.</summary>
     public static Border Choice<V>(IReadOnlyList<(V Value, string Name)> all, V now, Action<V> choose)
     {
-        var row = Row(0);
+        var row = new WrapPanel();
         foreach (var (value, name) in all)
         {
             var t = new Tap(T(name, 13, FontWeight.SemiBold).With(x => x.HorizontalAlignment = HorizontalAlignment.Center), Look.Bare, null) { Height = 30, Corner = 8, Inset = new(13, 0), On = Equals(value, now) };
@@ -224,7 +250,7 @@ public sealed partial class Icon : Control
     }
 }
 
-public enum Look { White, Soft, Bare, Picture }
+public enum Look { White, Soft, Bare, Picture, Pill }
 
 /// <summary>
 /// Everything that can be pressed. Chosen with keys or a controller, a white panel slides under it and its words turn
@@ -244,6 +270,8 @@ public class Tap : Panel
     public bool KeyStop { get; set; } = true;
     public bool KeepsColors { get; set; }
     public Game? Game { get; set; }
+    /// <summary>The part that counts for the arrow keys, if it is not the whole control.</summary>
+    public Func<Rect>? Spot { get; set; }
     public double Corner { set => plate.CornerRadius = new(value); }
     public Thickness Inset { set => body.Padding = value; }
     public bool On { get => on; set { on = value; Paint(); } }
@@ -258,11 +286,22 @@ public class Tap : Panel
         Children.Add(plate); Children.Add(body);
         plate.Transitions = [new BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(140) }];
         RenderTransformOrigin = RelativePoint.Center;
-        if (look is Look.Picture or Look.White) { RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)"); Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(180), Easing = new CubicEaseOut() }]; }
+        if (look is Look.Picture or Look.White or Look.Pill) { RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)"); Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(180), Easing = new CubicEaseOut() }]; }
         Focusable = false;
         Paint();
     }
     public Control Content => body.Child!;
+
+    protected override Avalonia.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+    /// <summary>What screen readers see: a button with a name.</summary>
+    private sealed class Peer(Tap t) : Avalonia.Automation.Peers.ControlAutomationPeer(t), Avalonia.Automation.Provider.IInvokeProvider
+    {
+        protected override Avalonia.Automation.Peers.AutomationControlType GetAutomationControlTypeCore() => Avalonia.Automation.Peers.AutomationControlType.Button;
+        protected override bool IsControlElementCore() => true;
+        protected override bool IsContentElementCore() => true;
+        protected override string? GetNameCore() => Avalonia.Automation.AutomationProperties.GetName(t) ?? t.Game?.Name ?? string.Join(", ", t.GetVisualDescendants().OfType<TextBlock>().Select(b => b.Text));
+        public void Invoke() => t.Press?.Invoke();
+    }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); KeyCursor.Changed += Paint; Paint(); }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { base.OnDetachedFromVisualTree(e); KeyCursor.Changed -= Paint; hover = down = false; if (chosen) KeyCursor.Lost(this); }
@@ -290,6 +329,7 @@ public class Tap : Panel
             Look.White when KeyCursor.Active && !chosen && KeyCursor.Current is { LeavesWhite: false } => (0.16, false),
             Look.White => (down ? 0.85 : 1, true),
             Look.Picture => (0, false),
+            Look.Pill => (on ? down ? 0.85 : 1 : down ? 0.3 : bright || chosen ? 0.24 : 0.12, on),
             _ when chosen => (1, true),
             Look.Soft => (down ? 0.3 : bright ? 0.22 : on ? 0.28 : 0.13, false),
             _ => (down ? 0.2 : on ? 0.2 : bright ? 0.11 : 0, false)
@@ -297,7 +337,8 @@ public class Tap : Panel
         plate.Background = Kit.White(KeepsColors && chosen ? 0.28 : fill);
         TextElement.SetForeground(this, ink && !KeepsColors ? Brushes.Black : Brushes.White);
         if (Look is Look.Picture && Steers is null) RenderTransform = Scale(chosen ? 1.07 : bright ? 1.03 : 1);
-        if (Look is Look.White) RenderTransform = Scale(chosen ? 1.06 : 1);
+        if (Look is Look.White or Look.Pill) RenderTransform = Scale(chosen ? 1.06 : 1);
+        if (Look is Look.Pill) ZIndex = chosen ? 1 : 0;
         if (Look is Look.Picture) ZIndex = chosen || bright ? 1 : 0;
     }
     private static Avalonia.Media.Transformation.TransformOperations Scale(double s) => Avalonia.Media.Transformation.TransformOperations.Parse(FormattableString.Invariant($"scale({s})"));
@@ -305,9 +346,7 @@ public class Tap : Panel
     /// <summary>The panel comes over from the control chosen before.</summary>
     public void SlideFrom(Tap other)
     {
-        if (Look is Look.Picture or Look.White || other.Look is Look.Picture || TopLevel.GetTopLevel(this) is not { } top) return;
-        if (other.TranslatePoint(default, top) is not { } a || this.TranslatePoint(default, top) is not { } b || Bounds.Width < 1) return;
-        var way = a - b;
+        if (Look is Look.Picture or Look.White or Look.Pill || other.Look is Look.Picture or Look.Pill || Bounds.Width < 1 || other.TranslatePoint(default, this) is not { } way) return;
         if (Math.Abs(way.X) > 420 || Math.Abs(way.Y) > 260) return;
         double sx = other.Bounds.Width / Bounds.Width, sy = other.Bounds.Height / Bounds.Height;
         plate.RenderTransformOrigin = RelativePoint.TopLeft;
@@ -327,6 +366,8 @@ public static class KeyCursor
     /// <summary>Areas from the front to the back: the page, then the bar. A pop-up stands alone.</summary>
     public static Func<IReadOnlyList<Visual>> Areas { get; set; } = () => [];
     public static Func<Tap?> First { get; set; } = () => null;
+    /// <summary>Nothing lies that way: the page may know a place.</summary>
+    public static Action<Way> Nowhere { get; set; } = _ => { };
     private static double? column;
 
     public static void Lost(Tap t) { if (Current == t) { t.Chosen = false; Current = null; Changed?.Invoke(); } }
@@ -345,7 +386,9 @@ public static class KeyCursor
 
     private static IEnumerable<(Tap Tap, Rect At)> In(Visual area, Visual top) => area.GetVisualDescendants().OfType<Tap>()
         .Where(t => t.KeyStop && t.IsEffectivelyVisible && t.IsEffectivelyEnabled && t.Bounds.Width > 0)
-        .Select(t => (t, t.TranslatePoint(default, top) is { } p ? new Rect(p, t.Bounds.Size) : default)).Where(t => t.Item2.Width > 0);
+        .Select(t => (t, Place(t, top) ?? default)).Where(t => t.Item2.Width > 0);
+    /// <summary>In the window's own measure, also when Big Picture enlarges everything.</summary>
+    private static Rect? Place(Tap t, Visual top) => t.TransformToVisual(top) is { } m ? (t.Spot?.Invoke() ?? new Rect(t.Bounds.Size)).TransformToAABB(m) : null;
 
     public static void Move(Way way)
     {
@@ -360,8 +403,7 @@ public static class KeyCursor
         }
         if (Current is not { } now) return;
         if (now.Steers?.Invoke(way) == true) { Changed?.Invoke(); return; }
-        if (now.TranslatePoint(default, top) is not { } p) return;
-        var from = new Rect(p, now.Bounds.Size);
+        if (Place(now, top) is not { } from) return;
         var home = areas.Select((a, i) => (a, i)).FirstOrDefault(a => a.a.IsVisualAncestorOf(now)).i;
         var upright = way is Way.Up or Way.Down;
         if (!upright) column = null; else column ??= from.Center.X;
@@ -374,6 +416,7 @@ public static class KeyCursor
             var best = Best(from, way, all, upright ? column!.Value : from.Center.Y);
             if (best is not null) { Choose(best); return; }
         }
+        Nowhere(way);
     }
 
     /// <summary>The nearest one that way. What lies straight ahead beats what is near but off to the side.</summary>
@@ -436,10 +479,14 @@ public sealed class Scroller : ScrollViewer
         if (Sideways) return;
         var foot = MainWindow.Now?.BigPicture == true && Offset.Y < Most - 2;
         if (Offset.Y < 2 && !foot || Bounds.Height < 200) { OpacityMask = null; return; }
+        var now = (Offset.Y < 2, foot, Bounds.Height);
+        if (OpacityMask is not null && now == melted) return;   // the same again: no new layer for every step
+        melted = now;
         double from = 44 / Bounds.Height, to = 84 / Bounds.Height, end = 1 - 50 / Bounds.Height;
         var top = Offset.Y < 2 ? Colors.Black : Colors.Transparent;
         OpacityMask = Backdrop.Down((top, 0), (top, from), (Colors.Black, to), (Colors.Black, end), (foot ? Colors.Transparent : Colors.Black, 1));
     }
+    private (bool, bool, double) melted;
     private void Wheel(object? sender, PointerWheelEventArgs e)
     {
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);

@@ -12,10 +12,10 @@ public static class Web
 {
     private static readonly HttpClient client = Make(true);
     private static readonly HttpClient plain = Make(false);
-    private static readonly SemaphoreSlim room = new(8);
+    private static readonly SemaphoreSlim room = new(8), gallery = new(8);   // slow pictures must not hold up everything else
     private static HttpClient Make(bool follow)
     {
-        var c = new HttpClient(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = follow, AutomaticDecompression = DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(10), ConnectTimeout = TimeSpan.FromSeconds(10) }) { Timeout = TimeSpan.FromSeconds(25) };
+        var c = new HttpClient(new SocketsHttpHandler { UseCookies = false, AllowAutoRedirect = follow, AutomaticDecompression = DecompressionMethods.All, PooledConnectionLifetime = TimeSpan.FromMinutes(10), ConnectTimeout = TimeSpan.FromSeconds(10) }) { Timeout = TimeSpan.FromSeconds(25), MaxResponseContentBufferSize = 32 << 20 };
         c.DefaultRequestHeaders.UserAgent.ParseAdd("Medium/1.0 (Windows)");
         return c;
     }
@@ -24,19 +24,26 @@ public static class Web
     public static bool Https(string? address) => address is not null && Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https";
 
     /// <summary>null = no answer.</summary>
-    public static async Task<byte[]?> Get(string address, int seconds = 20, CancellationToken stop = default)
+    public static async Task<byte[]?> Get(string address, int seconds = 20, CancellationToken stop = default) => (await Ask(address, seconds, room, stop).ConfigureAwait(false)).Data;
+    /// <summary>`Missing`: the server says there is no such picture, so asking again soon is no use.</summary>
+    public static async Task<(byte[]? Data, bool Missing)> Picture(string address)
     {
-        if (!Https(address)) return null;
-        await room.WaitAsync(stop).ConfigureAwait(false);
+        var (data, status) = await Ask(address, 25, gallery, default).ConfigureAwait(false);
+        return (data, status is HttpStatusCode.NotFound or HttpStatusCode.Forbidden or HttpStatusCode.Gone);
+    }
+    private static async Task<(byte[]? Data, HttpStatusCode? Status)> Ask(string address, int seconds, SemaphoreSlim places, CancellationToken stop)
+    {
+        if (!Https(address)) return default;
+        await places.WaitAsync(stop).ConfigureAwait(false);
         try
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
             limit.CancelAfter(TimeSpan.FromSeconds(seconds));
             using var r = await client.GetAsync(address, limit.Token).ConfigureAwait(false);
-            return r.IsSuccessStatusCode ? await r.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false) : null;
+            return (r.IsSuccessStatusCode ? await r.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false) : null, r.StatusCode);
         }
-        catch (Exception e) when (e is HttpRequestException or IOException || e is OperationCanceledException && !stop.IsCancellationRequested) { return null; }
-        finally { room.Release(); }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException || e is OperationCanceledException && !stop.IsCancellationRequested) { return default; }
+        finally { places.Release(); }
     }
     public static async Task<JsonNode?> Json(string address, int seconds = 20, CancellationToken stop = default) => Medium.Json.Parse(await Get(address, seconds, stop).ConfigureAwait(false));
 
@@ -49,7 +56,7 @@ public static class Web
             var r = await plain.SendAsync(q).ConfigureAwait(false);
             return (r.StatusCode, Medium.Json.Parse(await r.Content.ReadAsByteArrayAsync().ConfigureAwait(false)), r);
         }
-        catch (Exception e) when (e is HttpRequestException or IOException or OperationCanceledException) { return (null, null, null); }
+        catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException or OperationCanceledException) { return (null, null, null); }
     }
     public static string Query(string address, params (string, string)[] items) =>
         address + "?" + string.Join("&", items.Select(i => $"{i.Item1}={Uri.EscapeDataString(i.Item2)}"));
@@ -72,7 +79,11 @@ public sealed record ShopItem
     public string Summary { get; init; } = "";
     public string Developer { get; init; } = "";
     public bool Shown { get; init; }
+    /// <summary>What players call the game, the most used word first, and how often.</summary>
     public int[] Tags { get; init; } = [];
+    public double[] Weights { get; init; } = [];
+    /// <summary>Steam's numbers for playing alone, together, against each other.</summary>
+    public int[] Players { get; init; } = [];
     public string? Header { get; init; }
     public string PriceText => Price?.Text ?? (Free ? Text.L("Kostenlos", "Free") : Soon ? Text.L("Erscheint bald", "Coming soon") : "");
     public Game Game => new() { Id = $"steam:{Id}", Name = Name, Store = Store.Steam, SteamId = Id, Owned = false, Link = $"steam://rungameid/{Id}" };
@@ -93,6 +104,7 @@ public static partial class SteamShop
     {
         if (kept.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < TimeSpan.FromMinutes(30)) return (T)hit.Value;
         var fresh = await ask().ConfigureAwait(false);
+        if (kept.Count > 300) foreach (var (old, _) in kept.Where(k => DateTime.UtcNow - k.Value.At > TimeSpan.FromMinutes(30)).ToList()) kept.TryRemove(old, out _);
         if (fresh is not null) kept[key] = (DateTime.UtcNow, fresh);
         return fresh ?? (hit.Value as T);
     }
@@ -139,7 +151,8 @@ public static partial class SteamShop
         {
             var root = await Web.Json(Web.Query("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/",
                 ("input_json", $"{{\"ids\":[{string.Join(",", part.Select(i => $"{{\"appid\":{i}}}"))}],{Common}}}"))).ConfigureAwait(false);
-            if (root is null) return all.Count == 0 && ids.Length > 0 ? null : Sorted();
+            // Steam also says "not now" with an empty answer.
+            if (root.At("response", "store_items") is not JsonArray) return all.Count == 0 && ids.Length > 0 ? null : Sorted();
             SteamArt.Remember(root);
             all.AddRange(Parse(root));
         }
@@ -154,7 +167,7 @@ public static partial class SteamShop
         var must = string.Join(",", tags.Select(t => $"{{\"tagids\":[\"{t}\"]}}"));
         var root = await Web.Json(Web.Query("https://api.steampowered.com/IStoreQueryService/Query/v1/",
             ("input_json", $"{{\"query\":{{\"start\":0,\"count\":50,\"sort\":12,\"filters\":{{\"released_only\":true,\"type_filters\":{{\"include_games\":true}},\"tagids_must_match\":[{must}]}}}},{Common}}}"))).ConfigureAwait(false);
-        if (root is null) return null;
+        if (root.At("response", "store_items") is not JsonArray) return null;
         SteamArt.Remember(root);
         return Parse(root).Where(i => i.Shown).ToArray();
     });
@@ -178,6 +191,7 @@ public static partial class SteamShop
             var review = r.At("reviews", "summary_filtered");
             // 3 and 4: Steam's "adult only" kinds. They are never shown without being asked for.
             var adult = r.At("content_descriptorids").List().Any(d => d.Int() is 3 or 4);
+            var words = r.At("tags").List().Select(t => (Id: (int)(t.At("tagid").Int() ?? 0), Weight: t.At("weight").Num() ?? 1)).Where(t => t.Id > 0).OrderByDescending(t => t.Weight).ToArray();
             found.Add(new ShopItem
             {
                 Id = (int)id, Name = name, Price = price, Free = r.At("is_free").Yes(), Soon = r.At("release", "is_coming_soon").Yes(),
@@ -185,7 +199,8 @@ public static partial class SteamShop
                 Positive = (int)(review.At("percent_positive").Int() ?? 0), Reviews = review.At("review_count").Int() ?? 0,
                 Summary = WebUtility.HtmlDecode(r.At("basic_info", "short_description").Str() ?? ""), Developer = r.At("basic_info", "developers").List().FirstOrDefault().At("name").Str() ?? "",
                 Shown = (r.At("type").Int() ?? 0) == 0 && !adult && (r.At("platforms", "windows") is not { } w || w.Yes()),
-                Tags = [.. r.At("tagids").List().Select(t => (int)(t.Int() ?? 0)).Where(t => t > 0)],
+                Tags = words.Length > 0 ? [.. words.Select(t => t.Id)] : [.. r.At("tagids").List().Select(t => (int)(t.Int() ?? 0)).Where(t => t > 0)],
+                Weights = [.. words.Select(t => t.Weight)], Players = [.. r.At("categories", "supported_player_categoryids").List().Select(t => (int)(t.Int() ?? 0))],
                 Header = SteamArt.Address(r, "header")
             });
         }
@@ -215,14 +230,17 @@ public static partial class SteamShop
     [GeneratedRegex(@"\s+")] private static partial Regex Space();
     public static NewsItem[]? ParseNews(JsonNode? root, int id) => root.At("appnews", "newsitems") is not JsonArray list ? null
         : [.. list.List().Where(i => i.At("gid").Str() is not null && i.At("title").Str() is { Length: > 0 }).Select(i => new NewsItem(i.At("gid").Str()!, i.At("title").Str()!.Trim(), Time(i.At("date").Int()) ?? DateTime.MinValue,
-            i.At("tags").List().Any(t => t.Str() == "patchnotes"), Space().Replace(WebUtility.HtmlDecode(Bracket().Replace(i.At("contents").Str() ?? "", " ")), " ").Trim(),
+            i.At("tags").List().Any(t => t.Str() == "patchnotes"), Space().Replace(WebUtility.HtmlDecode(Bracket().Replace(Short(i.At("contents").Str() ?? ""), " ")), " ").Trim(),
             $"https://store.steampowered.com/news/app/{id}/view/{i.At("gid").Str()}")).OrderByDescending(n => n.Date)];
+
+    /// <summary>The page shows a few lines: whole posts would only cost time.</summary>
+    private static string Short(string s) => s.Length > 8000 ? s[..8000] : s;
 
     /// <summary>The game of another store on Steam, only with an equal name: a near miss would show a stranger's picture.</summary>
     public static async Task<int?> Twin(string name)
     {
         var root = await Web.Json(Web.Query("https://store.steampowered.com/api/storesearch/", ("term", name), ("l", "english"), ("cc", "US")), 12).ConfigureAwait(false);
-        if (root is null) return null;
+        if (root.At("items") is not JsonArray) return null;
         var plain = Text.Plain(name);
         return (int)(root.At("items").List().FirstOrDefault(i => Text.Plain(i.At("name").Str() ?? "") == plain && plain != "").At("id").Int() ?? 0);
     }
@@ -293,14 +311,19 @@ public static class SteamArt
             lock (waiting) { batch = new(waiting); waiting.Clear(); }
             foreach (var part in batch.Keys.Chunk(50))
             {
-                var root = await Web.Json(Web.Query("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/",
-                    ("input_json", $"{{\"ids\":[{string.Join(",", part.Select(i => $"{{\"appid\":{i}}}"))}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}"))).ConfigureAwait(false);
-                if (root is not null)
+                try
                 {
-                    Remember(root);
-                    foreach (var i in part) known.TryAdd(i, new(null, null, null, DateTime.UtcNow));
+                    var root = await Web.Json(Web.Query("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/",
+                        ("input_json", $"{{\"ids\":[{string.Join(",", part.Select(i => $"{{\"appid\":{i}}}"))}],\"context\":{{\"language\":\"english\",\"country_code\":\"US\"}},\"data_request\":{{\"include_assets\":true}}}}"))).ConfigureAwait(false);
+                    if (root.At("response", "store_items") is JsonArray)
+                    {
+                        Remember(root);
+                        // Steam does not list these: what is known stays, and is not asked for again at once.
+                        foreach (var i in part) if (!known.TryGetValue(i, out var k) || DateTime.UtcNow - k.At >= TimeSpan.FromDays(7)) known[i] = new(k?.Hero, k?.Header, k?.Portrait, DateTime.UtcNow);
+                    }
                 }
-                foreach (var i in part) batch[i].TrySetResult();
+                catch (Exception e) { Log.Write("art", e.GetType().Name); }
+                finally { foreach (var i in part) batch[i].TrySetResult(); }   // nobody may wait for ever
             }
         });
         await mine.Task.ConfigureAwait(false);

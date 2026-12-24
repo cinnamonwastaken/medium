@@ -16,7 +16,7 @@ public sealed class Backdrop : Panel
     private string shown = "";
     private double sceneNow;
     private static readonly Recently<Made> made = new(48 << 20);
-    private sealed record Made(Bitmap Soft, Bitmap Wide, Color? Tint);
+    private sealed record Made(Bitmap Soft, Bitmap Wide, Color? Tint, bool Bare = false);
     /// <summary>The game's own colour, for pop-ups.</summary>
     public Color Tint { get; private set; } = Color.FromRgb(38, 36, 52);
 
@@ -47,7 +47,7 @@ public sealed class Backdrop : Panel
         if (style == BackdropStyle.Black) { fade++; fading = false; waiting = null; foreach (var i in soft) i.Opacity = 0; foreach (var i in wide) i.Opacity = 0; shown = ""; return; }
         if (g is null)
         {
-            if (soft.All(i => i.Source is null)) { using var calm = Plain(new SKColor(92, 74, 150)); soft[0].Source = Pictures.ToAvalonia(calm); soft[0].Opacity = 1; }
+            if (soft.All(i => i.Opacity < 0.01)) { using var calm = Plain(new SKColor(92, 74, 150)); soft[side].Source = Pictures.ToAvalonia(calm); soft[side].Opacity = 1; }
             return;
         }
         var key = $"{style} {g.SteamId} {g.Id} {g.Cover}";
@@ -60,15 +60,21 @@ public sealed class Backdrop : Panel
             if (key != shown) return;
             m = await Task.Run(async () =>
             {
-                if (await Pictures.First(await Pictures.Hero(g).ConfigureAwait(false), 1600).ConfigureAwait(false) is not { } found) return null;
+                if (await Pictures.First(await Pictures.Hero(g).ConfigureAwait(false), 1600).ConfigureAwait(false) is not { } found)
+                {
+                    // Without a picture the game gets calm colours of its own, not those of the game before.
+                    using var calm = Plain(SKColor.FromHsv(Math.Abs(g.Name.Aggregate(7, (h, c) => unchecked(h * 31 + c)) % 360), 46, 60));
+                    using var none = new SKBitmap(new SKImageInfo(2, 2, SKColorType.Bgra8888, SKAlphaType.Premul)); none.Erase(SKColors.Transparent);
+                    return new Made(Pictures.ToAvalonia(calm), Pictures.ToAvalonia(none), null, true);
+                }
                 using var art = found.Picture;
                 using var blurred = Cases.Blurred(art);
                 var tint = Cases.Tint(art);
                 using var plain = style == BackdropStyle.Colors ? Plain(tint ?? new SKColor(70, 70, 82)) : null;
                 return new Made(Pictures.ToAvalonia(plain ?? blurred), Pictures.ToAvalonia(art), tint is { } t ? Color.FromRgb(t.Red, t.Green, t.Blue) : null);
             });
-            if (m is null) return;
-            made.Add(key, m, 4L * m.Wide.PixelSize.Width * m.Wide.PixelSize.Height);
+            // Perhaps only the net was away: next time it is looked for again.
+            if (!m.Bare) made.Add(key, m, 4L * m.Wide.PixelSize.Width * m.Wide.PixelSize.Height);
         }
         if (key != shown) return;   // the user has moved on
         Tint = m.Tint ?? Color.FromRgb(58, 58, 68);

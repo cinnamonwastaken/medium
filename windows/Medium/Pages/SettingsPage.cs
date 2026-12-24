@@ -2,6 +2,7 @@ using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using static Medium.Text;
 
 namespace Medium;
@@ -11,6 +12,7 @@ public sealed class SettingsPage : Page
 {
     public string Topic { get; private set; }
     private readonly StackPanel topics = Kit.Col(3), body = Kit.Col(20);
+    private readonly Scroller list;
     private static Settings S => Settings.Now;
     public SettingsPage(string topic = "look")
     {
@@ -18,20 +20,32 @@ public sealed class SettingsPage : Page
         body.MaxWidth = 600; body.HorizontalAlignment = HorizontalAlignment.Stretch;
         var g = new Grid { ColumnDefinitions = new("200,56,*"), MaxWidth = 900 };
         topics.VerticalAlignment = VerticalAlignment.Top;
-        var right = new Scroller(body.With(b => b.Margin = new(0, 88, 14, 70))); Grid.SetColumn(right, 2);
+        var right = list = new Scroller(body.With(b => b.Margin = new(0, 88, 14, 70))); Grid.SetColumn(right, 2);
         g.Children.Add(topics.Margin(0, 92, 0, 0)); g.Children.Add(right);
         Children.Add(g.With(x => x.Margin = new(48, 0)));
         Fill();
+    }
+    public override Page Fresh() => new SettingsPage(Topic);
+    public override void Came() { Library.Now.Changed += News; Window.Pad.Changed += Controller; }
+    public override void Left() { Library.Now.Changed -= News; Window.Pad.Changed -= Controller; }
+    private void News() { if (Topic is "stores" or "stats" or "storage") Show(false); }
+    private void Controller() { if (Topic == "play") Show(false); }
+    /// <summary>Right goes from the list into its topic, left back to the list.</summary>
+    public override void Edge(Way way)
+    {
+        var inside = KeyCursor.Current is { } c && body.IsVisualAncestorOf(c);
+        if (way == Way.Left && inside) KeyCursor.Choose(FirstTap);
+        if (way == Way.Right && !inside && body.GetVisualDescendants().OfType<Tap>().FirstOrDefault(t => t.KeyStop && t.IsEffectivelyVisible) is { } first) KeyCursor.Choose(first);
     }
     public override Tap? FirstTap => topics.Children.OfType<Tap>().FirstOrDefault(t => t.On);
 
     private void Fill()
     {
         topics.Children.Clear();
-        foreach (var (id, name) in new[] { ("look", L("Aussehen", "Look")), ("stores", L("Shops", "Stores")), ("play", L("Spielen", "Playing")), ("general", L("Allgemein", "General")), ("about", L("Über Medium", "About Medium")) })
+        foreach (var (id, name) in new[] { ("look", L("Aussehen", "Look")), ("speed", L("Leistung", "Performance")), ("play", L("Spielen", "Playing")), ("taste", L("Dein Geschmack", "Your Taste")), ("stats", L("Statistik", "Statistics")), ("storage", L("Speicher", "Storage")), ("stores", L("Shops", "Stores")), ("general", L("Allgemein", "General")), ("about", L("Über Medium", "About Medium")) })
         {
             var t = new Tap(Kit.T(name, 14.5, FontWeight.SemiBold), Look.Bare, null) { Height = 36, Corner = 10, Inset = new(13, 0), On = id == Topic };
-            t.Press = () => { Topic = id; foreach (var o in topics.Children.OfType<Tap>()) o.On = o == t; Show(); };
+            t.Press = () => { Topic = id; foreach (var o in topics.Children.OfType<Tap>()) o.On = o == t; list.Jump(0); Show(); body.Appear(0.3, 14); };
             topics.Children.Add(t);
         }
         Show();
@@ -39,14 +53,20 @@ public sealed class SettingsPage : Page
     private static void Set(Action change) { change(); Settings.Save(); }
     private void Add(params Control?[] all) { foreach (var c in all) if (c is not null) body.Children.Add(c); }
 
-    private void Show()
+    private void Show(bool fresh = true)
     {
-        body.Children.Clear();
+        var chosen = !fresh && KeyCursor.Current is { } now && body.IsVisualAncestorOf(now) ? body.GetVisualDescendants().OfType<Tap>().ToList().IndexOf(now) : -1;
+        if (chosen >= 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && body.GetVisualDescendants().OfType<Tap>().ElementAtOrDefault(chosen) is { } same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
+        body.Children.Clear(); body.Spacing = 20;
         switch (Topic)
         {
             case "look": Looks(); break;
             case "stores": Stores(); break;
             case "play": Playing(); break;
+            case "speed": Speed(); break;
+            case "taste": Likes(); break;
+            case "stats": Stats(); break;
+            case "storage": Storage(); break;
             case "general": General(); break;
             default: About(); break;
         }
@@ -86,6 +106,81 @@ public sealed class SettingsPage : Page
         if (lib.Mine.Hidden.Count > 0) Add(Kit.Line(L("Ausgeblendete Spiele", "Hidden games"), $"{lib.Mine.Hidden.Count}", Kit.Button(L("Alle zeigen", "Show All"), null, Look.Soft, () => { lib.ShowAll(); Show(); }, 13)));
     }
 
+    private void Speed()
+    {
+        Add(Kit.Title(L("Leistung", "Performance")), Kit.T(L("Was Medium für deine Spiele tut, solange sie laufen. Danach ist alles wieder wie vorher.", "What Medium does for your games while they run. Afterwards everything is as before."), 14, FontWeight.Normal, 0.68, true), Introduction.Speed(),
+            Kit.Line(L("Spielmodus von Windows", "Windows Game Mode"), Boost.GameMode ? L("Eingeschaltet. Windows aktiviert ihn bei Spielen von selbst.", "On. Windows uses it for games by itself.") : L("Ausgeschaltet. Mit ihm stört Windows beim Spielen weniger.", "Off. With it Windows gets in the way less while you play."), Kit.Button(L("In Windows öffnen", "Open in Windows"), "gearshape", Look.Soft, () => Opener.Open(Opener.GameMode), 13)),
+            Kit.T(L("Spiele mit Schutz vor Schummeln (Easy Anti-Cheat, BattlEye) fasst Medium nicht an. Wie viel das alles bringt, hängt vom PC ab: am meisten, wenn nebenher viel läuft.", "Medium leaves games with anti-cheat protection (Easy Anti-Cheat, BattlEye) alone. How much all this helps depends on the PC: most when a lot runs beside the game."), 13, FontWeight.Normal, 0.6, true));
+    }
+
+    private void Likes()
+    {
+        var t = S.Taste;
+        Add(Kit.Title(L("Dein Geschmack", "Your Taste")), Kit.T(L("Danach sucht Medium Spiele für dich aus. Deine Antworten bleiben auf diesem PC.", "Medium picks games for you by this. Your answers stay on this PC."), 14, FontWeight.Normal, 0.68, true));
+        if (t.Empty) Add(Kit.T(L("Du hast noch nichts gewählt.", "You have not chosen anything yet."), 15, FontWeight.Medium, 0.8));
+        else
+        {
+            var all = TasteWords.Groups.SelectMany(g => g.Tags).ToDictionary(x => x.Id, x => x.Name);
+            var words = new WrapPanel();
+            foreach (var n in t.Genres.Select(g => g.Title()).Concat(t.Tags.Select(x => all.GetValueOrDefault(x)).OfType<string>())) words.Children.Add(new Border { Background = Kit.White(0.12), CornerRadius = new(15), Padding = new(13, 6), Margin = new(0, 0, 8, 8), Child = Kit.T(n, 13, FontWeight.SemiBold) });
+            Add(words);
+        }
+        Add(Kit.Button(L("Einführung noch einmal ansehen", "Show the Introduction Again"), "arrow.counterclockwise", Look.Soft, Window.Introduce, 14));
+    }
+
+    private void Stats()
+    {
+        var games = Library.Now.Games; var played = games.Where(g => g.Minutes > 0).OrderByDescending(g => g.Minutes).ToList(); var minutes = played.Sum(g => g.Minutes); var hours = minutes / 60;
+        Add(Kit.Title(L("Statistik", "Statistics")));
+        if (minutes == 0) { Add(Kit.T(L("Noch keine Spielzeit. Spiel eine Runde, dann siehst du hier, wohin deine Stunden gehen.", "No play time yet. Play a round, then you will see here where your hours go."), 14.5, FontWeight.Normal, 0.75, true)); return; }
+        var days = minutes / 1440;
+        Add(Kit.Col(0, Kit.T(L("Du hast bisher", "So far you have spent"), 16, FontWeight.Normal, 0.7), Kit.Title(hours == 0 ? L($"{minutes} Minuten", $"{minutes} minutes") : hours == 1 ? L("1 Stunde", "1 hour") : L($"{hours.ToString("N0", Culture)} Stunden", $"{hours.ToString("N0", Culture)} hours"), 54),
+            Kit.T((played.Count == 1 ? L("mit einem Spiel verbracht.", "with one game.") : L($"mit {played.Count} Spielen verbracht.", $"with {played.Count} games.")) + (days < 2 ? "" : L($" Das sind {days.ToString("N0", Culture)} ganze Tage.", $" That is {days.ToString("N0", Culture)} whole days.")), 16, FontWeight.Normal, 0.7)));
+        var week = PlayLog.Now.Week(DateTime.Now); var most = Math.Max(1, week.Max(d => d.Minutes));
+        if (week.Any(d => d.Minutes > 0))
+        {
+            var row = Kit.Row(14);
+            foreach (var (day, m) in week)
+                row.Children.Add(Kit.Col(6, new Panel { Height = 96, Width = 44, Children = { new Border { Height = Math.Max(4, 92.0 * m / most), CornerRadius = new(8), Background = Kit.White(m > 0 ? 0.85 : 0.14), VerticalAlignment = VerticalAlignment.Bottom } } }, Kit.T(day.ToString("ddd", Culture), 12, FontWeight.SemiBold, 0.65).With(x => x.HorizontalAlignment = HorizontalAlignment.Center), Kit.T(m == 0 ? "" : m < 60 ? L($"{m} Min.", $"{m} min") : L($"{m / 60.0:0.#} Std.", $"{m / 60.0:0.#} h"), 11.5, FontWeight.Medium, 0.55).With(x => x.HorizontalAlignment = HorizontalAlignment.Center)));
+            Add(Kit.T(L("Diese Woche, mit Medium gespielt", "This Week, Played Through Medium"), 17, FontWeight.Bold).Margin(0, 10, 0, 0), row);
+        }
+        Add(Kit.T(L("Meistgespielt", "Most Played"), 17, FontWeight.Bold).Margin(0, 10, 0, 0));
+        var col = Kit.Col(2); col.Margin = new(-12, 0);
+        foreach (var g in played.Take(8)) col.Children.Add(Line(g, Played(g.Minutes).Replace(L(" gespielt", " played"), ""), g.Minutes / (double)played[0].Minutes));
+        Add(col);
+        var never = games.Count(g => g is { Minutes: 0, LastPlayed: null });
+        if (never > 0) Add(Kit.Line(never == 1 ? L("Ein Spiel hast du noch nie gestartet", "One game you have never started") : L($"{never} Spiele hast du noch nie gestartet", $"{never} games you have never started"), null, Kit.Button(L("Such mir was aus", "Pick for Me"), "dice", Look.Soft, () => Window.Show(new Tonight()), 13)));
+        Add(Kit.T(L("Die Zeiten kommen von Steam. Bei anderen Spielen zählt Medium selbst mit.", "The times come from Steam. For other games Medium counts itself."), 12.5, FontWeight.Normal, 0.55, true));
+    }
+    private static Tap Line(Game g, string right, double part)
+    {
+        var bar = new Border { Height = 4, CornerRadius = new(2), Background = Kit.White(0.8), HorizontalAlignment = HorizontalAlignment.Left };
+        var words = Kit.Col(7, Kit.T(g.Name, 14.5, FontWeight.SemiBold), bar); words.VerticalAlignment = VerticalAlignment.Center; words.Margin = new(0, 0, 18, 0);
+        words.SizeChanged += (_, e) => bar.Width = Math.Max(4, Math.Min(300, e.NewSize.Width) * part);
+        var row = new Grid { ColumnDefinitions = new("108,*,Auto") }; Grid.SetColumn(words, 1);
+        row.Children.Add(Kit.Art(g, true, 92, 43, 7).With(a => a.HorizontalAlignment = HorizontalAlignment.Left)); row.Children.Add(words); row.Children.Add(Kit.T(right, 13.5, FontWeight.SemiBold, 0.7).With(t => Grid.SetColumn(t, 2)));
+        return new Tap(row, Look.Bare, () => Window.Open(g)) { Corner = 14, Inset = new(12, 8), Game = g };
+    }
+
+    /// <summary>Installed games that nobody has touched for two months, the largest first.</summary>
+    private void Storage()
+    {
+        Add(Kit.Title(L("Speicher", "Storage")));
+        var all = Library.Now.Games.Where(g => g is { Installed: true, Size: > 0 }).ToList();
+        Add(Kit.T(all.Count == 0 ? L("Medium kennt von keinem Spiel die Größe.", "Medium does not know the size of any game.") : L($"Deine Spiele belegen {Size(all.Sum(g => g.Size))}. Bei eigenen Programmen kennt Medium die Größe nicht.", $"Your games take up {Size(all.Sum(g => g.Size))}. For your own programs Medium does not know the size."), 14.5, FontWeight.Normal, 0.75, true));
+        var old = all.Where(g => g.LastPlayed is null || DateTime.Now - g.LastPlayed > TimeSpan.FromDays(60)).OrderByDescending(g => g.Size).Take(10).ToList();
+        void List(string title, List<Game> some)
+        {
+            if (some.Count == 0) return;
+            var col = Kit.Col(2); col.Margin = new(-12, 0);
+            foreach (var g in some) col.Children.Add(Line(g, Size(g.Size), g.Size / (double)some[0].Size));
+            Add(Kit.T(title, 17, FontWeight.Bold).Margin(0, 10, 0, 0), col);
+        }
+        List(L("Lange nicht gespielt", "Not Played for a While"), old);
+        List(L("Am größten", "Largest"), [.. all.Except(old).OrderByDescending(g => g.Size).Take(6)]);
+        if (all.Count > 0) Add(Kit.T(L("Auf der Seite eines Steam-Spiels steht unter „Mehr“ das Deinstallieren.", "On a Steam game’s page, uninstalling is under “More”."), 12.5, FontWeight.Normal, 0.55, true));
+    }
+
     private void Playing()
     {
         Add(Kit.Title(L("Spielen", "Playing")),
@@ -100,7 +195,6 @@ public sealed class SettingsPage : Page
 
     private void General()
     {
-        body.Spacing = 20;
         Add(Kit.Title(L("Allgemein", "General")),
             Kit.Line(L("Sprache", "Language"), null, Kit.Choice<string>([("", L("Wie Windows", "Same as Windows")), ("de", "Deutsch"), ("en", "English")], S.Language, l => Set(() => { S.Language = l; Text.Use(l); SteamShop.Forget(); Offers.Forget(); }))),
             Kit.Line(L("Spielbilder", "Game pictures"), L($"{Size(Pictures.Used())}. Medium lädt sie neu, wenn es sie braucht.", $"{Size(Pictures.Used())}. Medium downloads them again when needed."), Kit.Button(L("Löschen", "Delete"), "trash", Look.Soft, () => { Pictures.Empty(); Backdrop.Forget(); Show(); }, 13)),

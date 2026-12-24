@@ -7,6 +7,8 @@
 ```mermaid
 stateDiagram-v2
     [*] --> Opening
+    Opening --> Introduction: first time
+    Introduction --> Home
     Opening --> Home
     Home --> Library: Tab / RB
     Library --> Shop: Tab / RB
@@ -25,10 +27,18 @@ stateDiagram-v2
 The four pages of the bar stand side by side. Everything else lies on a stack, so Back always leads to the page before,
 with the same game chosen and the same scroll position.
 
+## Changing pages
+
+Nothing jumps. The places slide the way they lie in the bar, the old one leaves while the new one comes, and the white line
+under the bar glides along. A game's page rises, and sinks again on the way back. It takes 0.44 seconds and starts only when the
+new page is built, so nothing of the movement is lost. A quick second change ends the first one at once.
+
 ## The disc
 
-The disc belongs to its case. It slides out when a case comes to rest in the middle, turns slowly, and slides in
-completely before the next case moves.
+The disc belongs to its case and has two sides: the printed one and the shiny one that is read. When a case comes to rest in the
+middle, the disc slides out shiny side up, swings clear of the case, turns over and settles with its picture in front. Going back
+it turns over again and disappears into the case. On the flight to a game's page and home it makes one whole turn more, and before a game
+starts it goes back into its case. `Sheet.Disc` is the only place that knows this movement.
 
 ```mermaid
 stateDiagram-v2
@@ -56,11 +66,12 @@ flowchart LR
     D -- yes --> O["move only inside it"]
     D -- no --> F["nearest control<br/>in that direction"]
     F -- found --> C["choose it, scroll it into view"]
-    F -- none --> S["stay"]
+    F -- none --> S["stay, or go where<br/>the page says (Edge)"]
     M["mouse moves"] --> N["panel disappears"]
 ```
 
-The controller is only read while Medium's window is in front, so a game never shares its buttons with Medium.
+The controller is only read while Medium's window is in front, so a game never shares its buttons with Medium. Of several
+controllers the one in use counts. If something is chosen no longer, or nothing yet, Enter and A first show what they would press.
 
 ## Rules for the look
 

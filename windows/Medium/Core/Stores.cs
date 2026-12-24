@@ -119,6 +119,8 @@ public sealed class StoreScan(IRegistry registry, string? steam = null, string? 
                 if (Read(file) is not { } manifest || Vdf.Parse(manifest)["AppState"] is not { } app) continue;
                 var id = (int)app.Number("appid");
                 if (id <= 0 || tools.Contains(id) || app["name"]?.Value is not { Length: > 0 } name) continue;
+                // A soundtrack has an entry like a game, but its files lie elsewhere.
+                if (app["installdir"]?.Value is { Length: > 0 } dir && Directory.Exists(Path.Combine(folder, "steamapps", "music", dir)) && !Directory.Exists(Path.Combine(folder, "steamapps", "common", dir))) continue;
                 var ready = (app.Number("StateFlags") & 4) != 0;
                 long done = app.Number("BytesDownloaded"), total = app.Number("BytesToDownload");
                 var p = played.GetValueOrDefault(id);
@@ -220,11 +222,9 @@ public sealed class StoreScan(IRegistry registry, string? steam = null, string? 
             if (g.At("title").Str() is not { Length: > 0 } name || g.At("id").Int() is not { } id) continue;
             if (g.At("classification").Str() is { } kind && kind != "game") continue;
             var exe = Program(folder, n.At("files").List().Select(f => f.Str() ?? ""), name);
-            var art = g.At("coverUrl").Str();
             games.Add(new Game
             {
-                Id = $"itch:{id}", Name = name, Store = Store.Itch, Installed = exe is not null, Folder = folder, Exe = exe,
-                Wide = art?.StartsWith("https://") == true ? art : null
+                Id = $"itch:{id}", Name = name, Store = Store.Itch, Installed = exe is not null, Folder = folder, Exe = exe
             });
         }
         return games;
@@ -235,7 +235,9 @@ public sealed class StoreScan(IRegistry registry, string? steam = null, string? 
     {
         string[] others = ["unins", "setup", "install", "crash", "redist", "dxweb", "helper", "report", "update", "cefprocess", "notification_helper"];
         var plain = Text.Plain(name);
-        return files.Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && !others.Any(o => Path.GetFileName(f.Replace('\\', '/')).Contains(o, StringComparison.OrdinalIgnoreCase)))
+        // "Crashlands.exe" is no crash reporter when the game is called that.
+        bool Named(string f) => Text.Plain(Path.GetFileNameWithoutExtension(f.Replace('\\', '/'))) is { Length: > 4 } p && plain.StartsWith(p, StringComparison.Ordinal);
+        return files.Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && (Named(f) || !others.Any(o => Path.GetFileName(f.Replace('\\', '/')).Contains(o, StringComparison.OrdinalIgnoreCase))))
             .Select(f => Inside(folder, f)).OfType<string>().Where(File.Exists)
             .OrderByDescending(f => Text.Plain(Path.GetFileNameWithoutExtension(f)) is var p && p.Length > 2 && (plain.Contains(p) || p.Contains(plain)))
             .ThenBy(f => f.Count(c => c is '/' or '\\')).ThenByDescending(f => new FileInfo(f).Length).FirstOrDefault();

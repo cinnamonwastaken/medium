@@ -58,6 +58,22 @@ How Medium notices that a game runs:
 - **Epic, GOG, itch.io:** a program from the game's folder is running.
 - **Own programs:** exactly that program is running, because its folder may be Downloads.
 
+## What Medium does for a running game
+
+| | What | Default |
+|---|---|---|
+| Games go first | the game's programs get the priority "above normal", Medium itself "below normal" | on |
+| Keep Steam ready | starts Steam without its window (`steam.exe -silent`) when the page of an installed Steam game stays open for a second; or with Medium; or never | on the page |
+| Fastest power plan | Windows' "High performance" while a game runs, only when plugged in | off, because it changes something in Windows |
+| Windows Game Mode | Windows does it itself; Medium shows whether it is on and opens the page | |
+
+- A game that chose its own priority keeps it. Games with Easy Anti-Cheat, BattlEye or similar in their folder are not touched.
+- The user's own power plan is written down first and given back when the game ends, when Medium closes, or at the next start after a crash.
+- Medium does not slow down Steam or games started without Medium.
+
+> [!NOTE]
+> Expect a quicker start, above all when Steam was closed. More frames only where other programs compete with the game.
+
 > [!NOTE]
 > Installing and removing is done by the store: Medium opens Steam's own dialog (`steam://install/…`). Medium doesn't
 > download games itself.

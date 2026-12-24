@@ -3,7 +3,7 @@
 ← [Medium for Windows](../README.md)
 
 C# on .NET 10 with [Avalonia](https://avaloniaui.net) for the window and SkiaSharp for the covers. No XAML: pages are
-ordinary classes. About 4,500 lines, 57 tests.
+ordinary classes. About 5,500 lines, 85 tests.
 
 ## The parts
 
@@ -18,7 +18,8 @@ flowchart TB
     subgraph CORE["Core/ · knows nothing about the window"]
         LIB["Library<br/>one list of all games"]
         SCAN["StoreScan<br/>reads the stores' files"]
-        LAU["Launcher<br/>starts and watches"]
+        LAU["Launcher, Boost<br/>starts, watches, speeds up"]
+        TAS["Taste, Picks<br/>which games fit"]
         ACC["SteamAccount<br/>QR sign-in"]
         SHOP["SteamShop, Offers<br/>store pages, free games"]
         WEB["Web<br/>every request"]
@@ -28,6 +29,7 @@ flowchart TB
     PG --> LIB & LAU & SHOP & ACC
     LIB --> SCAN & ACC
     LAU --> LIB
+    PG --> TAS --> SHOP
     ACC --> SEC & WEB
     SHOP --> WEB
     CF --> PIC["Pictures<br/>download, disk, memory"] --> WEB
@@ -42,10 +44,13 @@ flowchart TB
 | `Core/SteamAccount.cs` | sign-in, tokens, owned games |
 | `Core/Web.cs` | requests; Steam's shop, news, achievements, art |
 | `Core/Offers.cs` | what is free right now in four stores |
+| `Core/Boost.cs` | priority, power plan and Steam's head start while a game runs |
+| `Core/Taste.cs` | answers of the introduction, suggestions, lowest price, play time per day |
+| `UI/Introduction.cs` | the introduction, "What fits today?", collections |
 | `UI/Kit.cs` | the building blocks: text, buttons, `Tap`, `KeyCursor`, `Shelf`, the clock of all animation |
 | `UI/Cases.cs`, `UI/CoverFlow.cs` | draw cases and discs, place them in space |
 | `UI/MainWindow.cs` | page stack, bar on top, keyboard and controller |
-| `UI/Overlays.cs` | opening, launch animation, dialogs, sign-in, welcome |
+| `UI/Overlays.cs` | opening, launch animation, dialogs, sign-in |
 | `Pages/` | one file per page |
 | `Shots.cs` | development only: runs a script and saves pictures, not in the release |
 
@@ -106,8 +111,10 @@ All of it runs beside the window's thread. While pictures load, a small one or a
 
 | File | Contents |
 |---|---|
-| `settings.json` | the settings, the window's size, the name of the connected Steam account |
-| `library.json` | favorites, hidden games, own programs, own wishes, play time outside Steam |
+| `settings.json` | the settings, the answers of the introduction, the window's size, the name of the connected Steam account |
+| `library.json` | favorites, hidden games, collections, own programs, own wishes, play time outside Steam |
+| `playtime.json` | seconds played per day and game, for the week in Statistics |
+| `power-plan.txt` | only while a game runs with the fastest power plan: the plan to give back |
 | `steam-owned.json` | last known list of owned games, for starts without internet |
 | `art.json`, `Art\` | addresses of pictures, the pictures |
 | `Covers\` | covers you chose |

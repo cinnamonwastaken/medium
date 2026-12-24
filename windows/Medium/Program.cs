@@ -10,7 +10,8 @@ namespace Medium;
 
 public static partial class Program
 {
-    private const string Pipe = "medium-launcher-window";
+    // Two people signed in to one PC have a Medium each.
+    private static readonly string Pipe = "medium-launcher-window-" + System.Diagnostics.Process.GetCurrentProcess().SessionId;
 
     [System.Runtime.InteropServices.LibraryImport("user32.dll")] [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static partial bool AllowSetForegroundWindow(int process);
@@ -22,7 +23,9 @@ public static partial class Program
         if (Shots.Wanted(args)) return Shots.Run(args);
 #endif
         // One Medium at a time: a second start brings the first one to the front.
-        using var one = new Mutex(true, "Local\\MediumLauncher", out var first);
+        Mutex? one = null; bool first;
+        try { one = new Mutex(true, "Local\\MediumLauncher", out first); } catch (UnauthorizedAccessException) { first = false; }   // started as administrator before
+        using var keep = one;
         if (!first)
         {
             const int any = -1;

@@ -16,7 +16,14 @@ public sealed class Settings
     public double TextSize { get; set; } = 1;
     public bool Minimize { get; set; } = true;
     public bool BigPictureOnPad { get; set; } = true;
-    public bool Welcomed { get; set; }
+    /// <summary>The introduction has been seen or put away.</summary>
+    public bool Introduced { get; set; }
+    public Taste Taste { get; set; } = new();
+    /// <summary>While a game runs it goes before other programs.</summary>
+    public bool Favor { get; set; } = true;
+    /// <summary>Windows' fastest power plan while a game runs. It changes something in Windows, so the user decides.</summary>
+    public bool FastPlan { get; set; }
+    public SteamHead SteamHead { get; set; } = SteamHead.Page;
     public string SteamId { get; set; } = "";
     public string SteamAccount { get; set; } = "";
     public double Width { get; set; } = 1240;

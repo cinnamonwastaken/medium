@@ -23,6 +23,13 @@ public abstract class Page : Panel
     public virtual Tap? FirstTap => this.GetVisualDescendants().OfType<Tap>().FirstOrDefault(t => t.Game is not null && t.IsEffectivelyVisible);
     /// <summary>What was chosen when the page was left.</summary>
     public Tap? Last { get; set; }
+    /// <summary>Which look the page was built with; a setting may have changed it since.</summary>
+    public static int Version { get; set; }
+    public int Made { get; } = Version;
+    /// <summary>The same page, built anew.</summary>
+    public virtual Page Fresh() => this;
+    /// <summary>An arrow key that found nothing on the page.</summary>
+    public virtual void Edge(Way way) { }
     public virtual void Came() { }
     public virtual void Left() { }
     /// <summary>true: the page took it for itself.</summary>
@@ -51,7 +58,7 @@ file sealed class Bar : Panel
 public sealed class MainWindow : Window
 {
     public static MainWindow Now { get; private set; } = null!;
-    private readonly Panel stage = new(), pages = new(), over = new(), whole = new();
+    private readonly Panel stage = new(), pages = new(), over = new(), whole = new(), ghosts = new() { IsHitTestVisible = false }, caption = new() { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
     private readonly LayoutTransformControl zoom = new();
     private readonly Backdrop backdrop = new();
     private readonly Border bar = new(), hints = new();
@@ -63,7 +70,14 @@ public sealed class MainWindow : Window
     public bool BigPicture { get; private set; }
     public Page? Page => page;
     public HomePage Home => home;
-    private bool padUsed;
+    private bool padUsed, declined;
+    /// <summary>The user holds a controller rather than the mouse or the keyboard.</summary>
+    public bool PadUsed => padUsed;
+    /// <summary>Pictures for checking want Big Picture in a window.</summary>
+    public bool KeepWindow { get; set; }
+    /// <summary>Keys that must be let go before they count again: holding Enter would press what comes next as well.</summary>
+    private static readonly Key[] once = [Key.Enter, Key.Space, Key.X, Key.Y, Key.Escape, Key.Back, Key.F5, Key.F11];
+    private readonly HashSet<Key> down = [];
     /// <summary>How the user left the window, apart from minimized and Big Picture.</summary>
     private WindowState settled;
     /// <summary>Lies over everything while a controller is used: what is below would show its own mouse pointer.</summary>
@@ -76,7 +90,9 @@ public sealed class MainWindow : Window
         Title = "Medium";
         using (var icon = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("medium.ico")) if (icon is not null && OperatingSystem.IsWindows()) Icon = new WindowIcon(icon);
         MinWidth = 900; MinHeight = 600;
-        Width = Math.Max(Settings.Now.Width, MinWidth); Height = Math.Max(Settings.Now.Height, MinHeight);
+        // The last size may come from a larger screen.
+        var most = Screens.Primary is { } main ? main.WorkingArea.Size.ToSize(main.Scaling) : new Size(4000, 3000);
+        Width = Math.Max(Math.Min(Settings.Now.Width, most.Width), MinWidth); Height = Math.Max(Math.Min(Settings.Now.Height, most.Height), MinHeight);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (Settings.Now.Maximized) WindowState = WindowState.Maximized;
         Background = Brushes.Black;
@@ -86,7 +102,7 @@ public sealed class MainWindow : Window
 
         bar.VerticalAlignment = VerticalAlignment.Top; bar.Height = 60;
         hints.VerticalAlignment = VerticalAlignment.Bottom; hints.IsHitTestVisible = false;
-        stage.Children.Add(pages); stage.Children.Add(bar); stage.Children.Add(hints); stage.Children.Add(over);
+        stage.Children.Add(pages); stage.Children.Add(bar); stage.Children.Add(hints); stage.Children.Add(ghosts); stage.Children.Add(over); stage.Children.Add(caption);
         zoom.Child = stage;
         whole.Children.Add(backdrop); whole.Children.Add(zoom); whole.Children.Add(shield);
         Content = whole;
@@ -94,27 +110,58 @@ public sealed class MainWindow : Window
         KeyCursor.Areas = () => over.Children.LastOrDefault(c => c is Dialog) is { } d ? [d] : page is null ? [] : [page, bar];
         KeyCursor.First = () => over.Children.OfType<Dialog>().LastOrDefault() is { } d ? d.FirstTap : page?.FirstTap;
         KeyCursor.Changed += PaintHints;
-        AddHandler(KeyDownEvent, Keys, RoutingStrategies.Tunnel);
+        KeyCursor.Nowhere = w => { if (!over.Children.OfType<Dialog>().Any()) page?.Edge(w); };
+        AddHandler(KeyDownEvent, (s, e) =>
+        {
+            if (once.Contains(e.Key) && FocusManager?.GetFocusedElement() is not TextBox && !down.Add(e.Key)) { e.Handled = true; return; }
+            Keys(s, e);
+        }, RoutingStrategies.Tunnel);
+        AddHandler(KeyUpEvent, (_, e) => down.Remove(e.Key), RoutingStrategies.Tunnel, true);
         AddHandler(PointerMovedEvent, (_, e) =>
         {
             // A resting mouse no longer lights things up when the page moves below it.
             var p = e.GetPosition(this);
-            if (mouse is { } m && (Math.Abs(p.X - m.X) > 2 || Math.Abs(p.Y - m.Y) > 2)) { KeyCursor.Mouse(); if (padUsed) { padUsed = false; PaintHints(); } shield.IsVisible = false; }
-            mouse = p;
+            mouse ??= p;   // stays until the way is long enough: slow steps add up
+            if (Math.Abs(p.X - mouse.Value.X) <= 2 && Math.Abs(p.Y - mouse.Value.Y) <= 2) return;
+            mouse = p; MouseUsed();
         }, RoutingStrategies.Tunnel, true);
-        AddHandler(PointerPressedEvent, (_, e) => { if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed) { GoBack(); e.Handled = true; } }, RoutingStrategies.Tunnel);
+        AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (e.GetCurrentPoint(this).Properties.IsXButton1Pressed) { GoBack(); e.Handled = true; return; }
+            if (Below(e) is not { } b) return;
+            e.Handled = true; e.Pointer.Capture(b);   // the release must arrive there too
+            b.RaiseEvent(new PointerPressedEventArgs(b, e.Pointer, this, e.GetPosition(this), e.Timestamp, e.GetCurrentPoint(this).Properties, e.KeyModifiers, e.ClickCount));
+        }, RoutingStrategies.Tunnel);
+        AddHandler(PointerWheelChangedEvent, (_, e) =>
+        {
+            if (Below(e) is not { } b) return;
+            e.Handled = true;
+            b.RaiseEvent(new PointerWheelEventArgs(b, e.Pointer, this, e.GetPosition(this), e.Timestamp, e.GetCurrentPoint(this).Properties, e.KeyModifiers, e.Delta));
+        }, RoutingStrategies.Tunnel);
 
         Pad.Pressed += PadPressed;
         Pad.Moved += w => { padUsed = true; shield.IsVisible = true; KeyCursor.Move(w); };
         Pad.Scrolled += y => { if (Visuals().OfType<Scroller>().FirstOrDefault(s => !s.Sideways) is { } s) s.Go(s.Aim + y * 26); };
-        Pad.Changed += () => { PaintBar(); PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !BigPicture && IsActive) SetBigPicture(true); };
+        Pad.Changed += () => { PaintBar(); PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !declined && !BigPicture && IsActive && !over.Children.Any(c => c is Opening or Introduction)) SetBigPicture(true); };
 
         Library.Now.Changed += () => PaintBar();
         global::Medium.Launcher.Now.Changed += GameChanged;
         Settings.Changed += Rebuild;
         Activated += (_, _) => { Pad.Front(true); page?.WindowActive(true); if (Library.Now.Loaded) _ = Library.Now.Refresh(); };
-        Deactivated += (_, _) => { Pad.Front(false); page?.WindowActive(false); };
+        Deactivated += (_, _) => { down.Clear(); Pad.Front(false); page?.WindowActive(false); };
+        // A download is only seen by looking.
+        var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        look.Tick += (_, _) => { if (IsActive && Library.Now.Games.Any(g => g is { Installed: false, Progress: not null })) _ = Library.Now.Refresh(); };
+        look.Start();
         Build();
+    }
+    private void MouseUsed() { KeyCursor.Mouse(); if (padUsed) { padUsed = false; PaintHints(); } shield.IsVisible = false; }
+    /// <summary>What a click or the wheel means while the shield still lies above it; null without the shield.</summary>
+    private InputElement? Below(PointerEventArgs e)
+    {
+        if (!shield.IsVisible) return null;
+        MouseUsed();
+        return this.InputHitTest(e.GetPosition(this)) as InputElement;
     }
     private IEnumerable<Visual> Visuals() => ((Visual?)over.Children.OfType<Dialog>().LastOrDefault() ?? page)?.GetVisualDescendants() ?? [];
 
@@ -132,8 +179,10 @@ public sealed class MainWindow : Window
         var open = page;
         var scroll = open?.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(s => !s.Sideways)?.Aim ?? 0;
         var chosen = open is null || KeyCursor.Current is not { } now ? -1 : open.GetVisualDescendants().OfType<Tap>().ToList().IndexOf(now);
-        home.Retire();
-        home = new HomePage();
+        var game = home.Flow.Current?.Id;
+        home.Retire(); swap?.Invoke();
+        Page.Version++; Cases.Restyle();
+        home = new HomePage(game);
         backdrop.Again();
         if (open is HomePage or null) way.Clear(); else { way.RemoveAll(p => p is HomePage); way.Insert(0, home); }
         if (open is SettingsPage s) { Turn(new SettingsPage(s.Topic), false); Dispatcher.UIThread.Post(() => page?.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(x => !x.Sideways)?.Jump(scroll), DispatcherPriority.Loaded); if (chosen >= 0) Dispatcher.UIThread.Post(() => { if (page?.GetVisualDescendants().OfType<Tap>().ElementAtOrDefault(chosen) is { } same) KeyCursor.Choose(same, false); }, DispatcherPriority.Loaded); }
@@ -146,16 +195,23 @@ public sealed class MainWindow : Window
         base.OnOpened(e);
         Pad.Start();
         var opening = new Opening();
-        over.Children.Add(opening);
+        over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
         await opening.Play();
         await Task.WhenAny(ready, Task.Delay(1500));
-        over.Children.Remove(opening);
-        if (!Settings.Now.Welcomed) Show(new Welcome());
+        if (!over.Children.Remove(opening)) return;
+        caption.IsVisible = !BigPicture;
+        if (!Settings.Now.Introduced) Introduce(); else { PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !BigPicture) SetBigPicture(true); }
+        Boost.Recover();
+        if (Settings.Now.SteamHead == SteamHead.Start) Boost.WarmSteam();
+        _ = Task.Run(async () => { await Task.Delay(30000); Pictures.Tidy(); });
     }
 #if DEBUG
-    public void SkipOpening() => over.Children.Clear();
+    public void SkipOpening() { over.Children.Clear(); caption.IsVisible = !BigPicture; }
 #endif
+
+    /// <summary>The questions of the first start; Settings can show them again.</summary>
+    public void Introduce() { if (!over.Children.OfType<Introduction>().Any()) Show(new Introduction()); }
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
@@ -164,6 +220,7 @@ public sealed class MainWindow : Window
         if (!BigPicture && WindowState == WindowState.Normal) { Settings.Now.Width = ClientSize.Width; Settings.Now.Height = ClientSize.Height; }
         Settings.Save(false);
         global::Medium.Launcher.Now.Settle();
+        Boost.End();
     }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs c)
     {
@@ -171,6 +228,8 @@ public sealed class MainWindow : Window
         // Maximised, Windows lets the window stick out over the screen's edges.
         if (c.Property == OffScreenMarginProperty) zoom.Margin = OffScreenMargin;
         if (c.Property == WindowStateProperty && !BigPicture && WindowState is WindowState.Normal or WindowState.Maximized) settled = WindowState;
+        // Coming back from the taskbar, Windows makes a normal window of it.
+        if (c.Property == WindowStateProperty && BigPicture && !KeepWindow && WindowState is WindowState.Normal or WindowState.Maximized) Dispatcher.UIThread.Post(() => { if (BigPicture && !KeepWindow && WindowState is WindowState.Normal or WindowState.Maximized) WindowState = BigPicture ? WindowState.FullScreen : WindowState; });
         if (c.Property == WindowStateProperty) { PaintBar(); if (WindowState == WindowState.Minimized) page?.WindowActive(false); }
         if (c.Property == ClientSizeProperty)
         {
@@ -204,53 +263,114 @@ public sealed class MainWindow : Window
         if (name == "home") home.Flow.Take(null);   // its case may have gone to a page further back
         Turn(next, true);
     }
+    /// <summary>The page stands anew, e.g. because one of its choices is gone.</summary>
+    public void Renew() { if (page is { } p) Turn(p.Fresh(), false); }
     public bool GoBack()
     {
         if (over.Children.OfType<Dialog>().LastOrDefault() is { } d) { d.Close(); return true; }
         if (page?.Back() == true) return true;
         if (way.Count == 0) return false;
         var last = way[^1]; way.RemoveAt(way.Count - 1);
-        var case_ = (page as GamePage)?.Case?.Give();
-        Turn(last, true);
+        var case_ = last == home && page is GamePage { Case: { } shownCase, Subject: { } g } && home.Flow.Current?.Id == g.Id ? shownCase.Give() : null;
+        if (last != home && last.Made != Page.Version) last = last.Fresh();
+        Turn(last, true, true);
         if (last == home) home.Flow.Take(case_);
         return true;
     }
 
-    private void Turn(Page next, bool move)
+    /// <summary>The places in the order of the bar: a page comes from the side where its word stands.</summary>
+    private static int Order(Page p) => p switch { HomePage => 0, LibraryPage => 1, ShopPage => 2, WishPage => 3, SearchPage => 4, SettingsPage => 5, _ => 6 };
+    /// <summary>Ends the change of pages that is on its way.</summary>
+    private Action? swap;
+
+    private void Turn(Page next, bool move, bool back = false)
     {
         var old = page;
         if (old == next) return;
+        swap?.Invoke();
         page = next;
         if (old is not null) old.Last = KeyCursor.Current is { } c && old.IsVisualAncestorOf(c) ? c : null;
         var keys = KeyCursor.Active;
         KeyCursor.Choose(null);
+        if (FocusManager?.GetFocusedElement() is TextBox) FocusManager.ClearFocus();
         // With keys or a controller a page starts with something chosen, and going back finds the same game again.
         if (keys) Dispatcher.UIThread.Post(() => { if (page == next && KeyCursor.Active && KeyCursor.Current is null && !over.Children.OfType<Dialog>().Any()) KeyCursor.Choose(next.Last is { } l && next.IsVisualAncestorOf(l) ? l : next.FirstTap, false); }, DispatcherPriority.Background);
-        if (old is not null) { old.Left(); if (old == home) { home.IsVisible = false; } else pages.Children.Remove(old); }
-        foreach (var gone in pages.Children.OfType<HomePage>().Where(h => h != home).ToList()) pages.Children.Remove(gone);
+        old?.Left();
+        foreach (var gone in pages.Children.OfType<HomePage>().Where(h => h != home && h != old).ToList()) pages.Children.Remove(gone);
         if (!pages.Children.Contains(next)) pages.Children.Add(next);
-        next.IsVisible = true;
+        next.IsVisible = next.IsHitTestVisible = true;
         next.Came();
         next.WindowActive(IsActive || !IsVisible);
-        // Pages only fade: whatever travels, travels by itself.
-        if (move) Clock.Glide(0.22, t => next.Opacity = t); else next.Opacity = 1;
+        if (old is not null && move && Clock.Moves && IsVisible) Swap(old, next, back);
+        else { if (old is not null) Away(old); next.Opacity = 1; next.RenderTransform = null; }
         PaintBar(); PaintHints(); Behind();
+    }
+    private void Away(Page old)
+    {
+        old.Opacity = 1; old.RenderTransform = null;
+        // Home stays as it is behind the others; coming back finds it unchanged.
+        if (old == home) { home.IsVisible = false; home.Flow.Active = false; } else pages.Children.Remove(old);
+    }
+    /// <summary>Both pages move together: places slide the way they lie in the bar, a game's page rises and sinks again.</summary>
+    private void Swap(Page old, Page next, bool back)
+    {
+        bool rises = next is GamePage && !back, sinks = old is GamePage && next is not GamePage;
+        double side = old is GamePage || next is GamePage ? 0 : 110 * Math.Sign(Order(next) - Order(old)), up = rises ? 54 : 0, drop = sinks ? 54 : 0;
+        old.IsHitTestVisible = false; next.ZIndex = sinks ? 0 : 1; old.ZIndex = sinks ? 1 : 0;
+        TranslateTransform here = new(side, up), there = new();
+        next.RenderTransform = here; old.RenderTransform = there; next.Opacity = 0.004;   // at 0 it would not be drawn at all, and a case that travels with it would blink
+        double t = 0; var first = 2; var ended = false;
+        swap = End;
+        Clock.Run(Step);
+        bool Step(double dt)
+        {
+            if (ended) return false;
+            // Building the page takes the first pictures: the way starts after them, so nothing of it is lost.
+            if (first-- > 0 || first > -6 && dt > 0.024) return true;
+            t = Math.Min(1, t + dt / 0.44);
+            double e = 1 - Math.Pow(1 - t, 4), leave = Math.Min(1, t / 0.5), come = Math.Clamp((t - 0.1) / 0.6, 0, 1);
+            old.Opacity = 1 - leave * leave * (3 - 2 * leave); next.Opacity = Math.Max(0.004, come * come * (3 - 2 * come));
+            here.X = side * (1 - e); here.Y = up * (1 - e);
+            there.X = -side * 0.75 * e; there.Y = drop * e;
+            if (t < 1) return true;
+            End(); return false;
+        }
+        void End()
+        {
+            if (ended) return;
+            ended = true; swap = null;
+            next.Opacity = 1; next.RenderTransform = null; next.ZIndex = old.ZIndex = 0;
+            Away(old);
+        }
     }
     /// <summary>The page's game has changed: its colours follow.</summary>
     public void Behind() { if (page is not null) backdrop.Show(page.Subject ?? home.Subject, page.SceneStrength); }
 
-    public void Show(Dialog d) { over.Children.Add(d); KeyCursor.Choose(KeyCursor.Active ? d.FirstTap : null, false); PaintHints(); }
-    public void Gone(Dialog d) { over.Children.Remove(d); KeyCursor.Choose(null); PaintHints(); }
+    public void Show(Dialog d) { d.Before = KeyCursor.Current; over.Children.Add(d); KeyCursor.Choose(KeyCursor.Active ? d.FirstTap : null, false); PaintHints(); }
+    public void Gone(Dialog d)
+    {
+        over.Children.Remove(d);
+        KeyCursor.Choose(KeyCursor.Active ? d.Before is { } b && b.IsAttachedToVisualTree() && b.IsEffectivelyVisible ? b : over.Children.OfType<Dialog>().LastOrDefault()?.FirstTap : null, false);
+        PaintHints();
+        if (!Clock.Moves) return;
+        // What closes fades out, but no longer takes clicks or keys.
+        ghosts.Children.Add(d);
+        Clock.Glide(0.2, t => d.Fade(1 - t), () => ghosts.Children.Remove(d));
+    }
+    /// <summary>After the introduction: what waited for it.</summary>
+    public void Say() { Rebuild(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !declined) SetBigPicture(true); }
     public void Say(string title, string text) => Show(new Dialog(title, Kit.T(text, 14, FontWeight.Normal, 0.85, true), (L("Verstanden", "Got it"), null)));
 
     // MARK: Playing
 
     public void Play(Game g)
     {
-        if (global::Medium.Launcher.Now.Running?.Id == g.Id) return;
-        if (!g.Installed) { global::Medium.Launcher.Install(g); return; }
+        if (!g.Installed && g.Link is not null) { global::Medium.Launcher.Install(g); return; }
+        var runs = global::Medium.Launcher.Now is { Running: { } now, Starting: false } && now.Id == g.Id;
         if (global::Medium.Launcher.Now.Play(g) is { } wrong) { if (wrong != "") Say(L("Das hat nicht geklappt", "That did not work"), wrong); return; }
-        over.Children.Add(new LaunchView(g, v => over.Children.Remove(v)));
+        if (runs) return;
+        KeyCursor.Choose(null);
+        over.Children.Add(new LaunchView(g, v => { over.Children.Remove(v); PaintHints(); })); PaintHints();
     }
     private void GameChanged()
     {
@@ -258,23 +378,27 @@ public sealed class MainWindow : Window
         var l = global::Medium.Launcher.Now;
         if (l.Running is not null && !l.Starting)
         {
-            Pictures.MakeRoom();
-            if (Settings.Now.Minimize) WindowState = WindowState.Minimized;
+            if (Settings.Now.Minimize) { Pictures.MakeRoom(); WindowState = WindowState.Minimized; }
         }
         else if (l.Running is null && WindowState == WindowState.Minimized && Settings.Now.Minimize) ComeForward();
     }
 
     // MARK: The bar
 
+    private double? marked;
+    private static string Word(Tap t) => Avalonia.Automation.AutomationProperties.GetName(t) ?? t.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text ?? "";
     private void PaintBar()
     {
+        var chosen = KeyCursor.Current is { } cur && bar.IsVisualAncestorOf(cur) ? Word(cur) : null;
         var g = new Bar();
+        Border? line = null;
         var tabs = Kit.Row(4);
         foreach (var (id, name) in new[] { ("home", L("Start", "Home")), ("library", L("Bibliothek", "Library")), ("shop", "Shop"), ("wishes", L("Wunschliste", "Wishlist")) })
         {
             var here = page?.Tab == id;
             var word = Kit.T(name, 14, FontWeight.SemiBold, here ? 1 : 0.72);
             var mark = new Border { Height = 2.5, Width = 18, CornerRadius = new(2), Background = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new(0, 0, 0, -7), IsVisible = here };
+            if (here) line = mark;
             var t = new Tap(new Panel { Children = { word, mark } }, Look.Bare, () => Place(id)) { Height = 34, Corner = 17, Inset = new(14, 0), VerticalAlignment = VerticalAlignment.Center };
             // On the white panel the white mark has nothing to say.
             KeyCursor.Changed += Mark; t.DetachedFromVisualTree += (_, _) => KeyCursor.Changed -= Mark;
@@ -302,7 +426,9 @@ public sealed class MainWindow : Window
             tick.Tick += (_, _) => { if (!clock.IsAttachedToVisualTree()) { tick.Stop(); return; } clock.Text = DateTime.Now.ToString("t", System.Globalization.CultureInfo.CurrentCulture); };
             tick.Start();
         }
-        else right.Children.Add(Caption());
+        else right.Children.Add(new Border { Width = 3 * 44 + 8 });   // Windows' buttons stand above everything, pop-ups included
+        caption.Children.Clear(); caption.IsVisible = !BigPicture && !over.Children.OfType<Opening>().Any();
+        if (!BigPicture) caption.Children.Add(Caption());
         right.HorizontalAlignment = HorizontalAlignment.Right;
         var left = global::Medium.Launcher.Now.Running is { } run ? Kit.Row(9, new Icon("play.fill", 13), Kit.T((global::Medium.Launcher.Now.Starting ? L("Startet: ", "Starting: ") : L("Läuft: ", "Playing: ")) + run.Name, 13, FontWeight.SemiBold).With(t => t.MaxWidth = 220)) : null;
         if (left is not null) { left.Margin = new(24, 0, 0, 0); left.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(left); }
@@ -313,7 +439,19 @@ public sealed class MainWindow : Window
             if (!e.GetCurrentPoint(g).Properties.IsLeftButtonPressed || BigPicture) return;
             if (e.ClickCount == 2) WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; else BeginMoveDrag(e);
         };
-                bar.Child = g;
+        bar.Child = g;
+        if (line is null) marked = null; else line.LayoutUpdated += Slide;
+        if (chosen is not null) Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && g.GetVisualDescendants().OfType<Tap>().FirstOrDefault(t => Word(t) == chosen) is { } same) KeyCursor.Choose(same, false); }, DispatcherPriority.Loaded);
+        // The white line glides from the place before to the new one.
+        void Slide(object? s, EventArgs e)
+        {
+            if (line!.Bounds.Width < 1 || line.TranslatePoint(default, g) is not { } at) return;
+            line.LayoutUpdated -= Slide;
+            var way = (marked ?? at.X) - at.X; marked = at.X;
+            if (Math.Abs(way) < 1 || !Clock.Moves) return;
+            var move = new TranslateTransform(way, 0); line.RenderTransform = move;
+            Clock.Glide(0.38, t => move.X = way * (1 - t));
+        }
     }
 
     /// <summary>Windows' three buttons, in thin lines like Medium's icons.</summary>
@@ -327,12 +465,12 @@ public sealed class MainWindow : Window
             b.PointerEntered += (_, _) => b.Background = close ? new SolidColorBrush(Color.FromRgb(196, 43, 28)) : Kit.White(0.12);
             b.PointerExited += (_, _) => b.Background = Brushes.Transparent;
             b.PointerPressed += (_, e) => e.Handled = true;
-            b.PointerReleased += (_, e) => { if (new Rect(b.Bounds.Size).Contains(e.GetPosition(b))) press(); };
+            b.PointerReleased += (_, e) => { if (e.InitialPressMouseButton == MouseButton.Left && new Rect(b.Bounds.Size).Contains(e.GetPosition(b))) press(); };
             Avalonia.Automation.AutomationProperties.SetName(b, name);
             row.Children.Add(b);
         }
         Add("M0,5.5 L11,5.5", L("Minimieren", "Minimize"), () => WindowState = WindowState.Minimized);
-        Add(WindowState == WindowState.Maximized ? "M0.5,2.5 H8.5 V10.5 H0.5 Z M2.5,2.5 V0.5 H10.5 V8.5 H8.5" : "M0.5,0.5 H10.5 V10.5 H0.5 Z", L("Maximieren", "Maximize"), () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
+        Add(WindowState == WindowState.Maximized ? "M0.5,2.5 H8.5 V10.5 H0.5 Z M2.5,2.5 V0.5 H10.5 V8.5 H8.5" : "M0.5,0.5 H10.5 V10.5 H0.5 Z", WindowState == WindowState.Maximized ? L("Wiederherstellen", "Restore") : L("Maximieren", "Maximize"), () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
         Add("M0.5,0.5 L10.5,10.5 M10.5,0.5 L0.5,10.5", L("Schließen", "Close"), Close, true);
         row.Margin = new(8, 0, 0, 0);
         return row;
@@ -343,9 +481,10 @@ public sealed class MainWindow : Window
     public void SetBigPicture(bool on)
     {
         if (on == BigPicture) return;
-        BigPicture = on;
+        BigPicture = on; declined = !on && Pad.Connected;
         WindowState = on ? WindowState.FullScreen : settled;
         Zoom(); PaintBar(); PaintHints();
+        Clock.Glide(0.4, t => whole.Opacity = t);
     }
     private void Zoom()
     {
@@ -356,7 +495,7 @@ public sealed class MainWindow : Window
     /// <summary>In Big Picture the pages end above the hints, so nothing runs through them.</summary>
     public double Foot => BigPicture ? 58 : 0;
 
-    private void PaintHints()
+    public void PaintHints()
     {
         pages.Margin = new(0, 0, 0, Foot);
         hints.IsVisible = BigPicture && over.Children.All(c => c is Dialog);
@@ -384,8 +523,10 @@ public sealed class MainWindow : Window
     private void Enter()
     {
         if (KeyCursor.Current is { } t) { t.Press?.Invoke(); return; }
-        if (over.Children.OfType<Dialog>().LastOrDefault() is { } d) d.FirstTap?.Press?.Invoke();
-        else page?.FirstTap?.Press?.Invoke();
+        if (over.Children.OfType<Dialog>().LastOrDefault() is { } d) { d.FirstTap?.Press?.Invoke(); return; }
+        if (page?.FirstTap is not { } first) return;
+        // What was chosen is gone, or nothing was yet: show what Enter would press before it presses.
+        if (KeyCursor.Active || page is not HomePage && first.Look != Look.White) KeyCursor.Choose(first, false); else first.Press?.Invoke();
     }
     private void Heart() { if (page?.Pointed is { } g) { if (g.Owned) Library.Now.Favorite(g); else if (g.SteamId is { } id) Library.Now.Wish(id); PaintHints(); } }
     private void NextTab(int by)
@@ -394,10 +535,17 @@ public sealed class MainWindow : Window
         var i = Array.IndexOf(all, page?.Tab ?? "home");
         Place(all[(i + by + all.Length) % all.Length]);
     }
+    /// <summary>The opening and a starting game cover everything: any key puts them away.</summary>
+    private bool Covered()
+    {
+        if (over.Children.OfType<Opening>().FirstOrDefault() is { } o) { o.Skip(); return true; }
+        if (over.Children.OfType<LaunchView>().LastOrDefault() is { } l) { l.Leave(); return true; }
+        return false;
+    }
     private void PadPressed(PadButton b)
     {
         padUsed = true;
-        if (over.Children.OfType<Opening>().FirstOrDefault() is { } o) { o.Skip(); return; }
+        if (Covered()) return;
         var dialog = over.Children.OfType<Dialog>().Any();
         switch (b)
         {
@@ -414,12 +562,13 @@ public sealed class MainWindow : Window
 
     public void Keys(object? sender, KeyEventArgs e)
     {
-        if (over.Children.OfType<Opening>().FirstOrDefault() is { } o) { o.Skip(); e.Handled = true; return; }
+        if (e.Key == Key.F4 && e.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
+        if (Covered()) { e.Handled = true; return; }
+        padUsed = false;
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         var typing = FocusManager?.GetFocusedElement() is TextBox;
         var dialog = over.Children.OfType<Dialog>().Any();
-        if (alt && e.Key == Key.F4) return;
         e.Handled = true;
         if (typing && e.Key is Key.Down or Key.Escape or Key.Tab && typing)
         {

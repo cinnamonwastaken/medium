@@ -10,7 +10,7 @@ ci/build-windows.sh
 
 ```mermaid
 flowchart LR
-    T["57 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
+    T["85 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
     C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Windows.zip"]
     C -- anything wrong --> X["stops, nothing<br/>is packed"]
 ```
@@ -65,7 +65,17 @@ bench
 swipe
 ```
 
-`swipe` also checks that a drag and the wheel lead where they should.
+`swipe` also checks that a drag and the wheel lead where they should, `turns` measures every change of pages, `hit Name`
+tells whether a click on a control reaches it. A movement is looked at in slow motion, all pictures on one sheet:
+
+```
+hold
+place library
+burst library 9 60
+```
+
+> [!NOTE]
+> With the screen asleep Windows draws about 4 pictures a second; numbers from then mean nothing.
 
 ## Assets
 

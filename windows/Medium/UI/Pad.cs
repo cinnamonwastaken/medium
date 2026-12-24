@@ -44,28 +44,45 @@ public sealed partial class Pad
     }
     private bool none, searching;
 
-    private async void Look()
+    private readonly bool[] on = new bool[4];
+    private DateTime probe;
+    /// <summary>Of several controllers the one in somebody's hands counts.</summary>
+    public static int? Choose(bool[] on, bool[] busy, int now)
     {
-        if (!front || searching) return;
-        State s = default;
-        var found = Connected && Read(player, out s);
-        if (!found)
-        {
-            // Asking for a controller that is not there is slow in Windows: not on the window's thread.
-            searching = true;
-            var hit = await Task.Run(() => { for (uint n = 0; n < 4; n++) if (Read(n, out var x)) return ((uint, State)?)(n, x); return null; });
-            searching = false;
-            if (!front) return;
-            if (hit is { } h) { (player, s) = h; found = true; }
-        }
-        var pace = found ? TimeSpan.FromMilliseconds(16) : TimeSpan.FromSeconds(2);
+        if (now is >= 0 and < 4 && on[now] && busy[now]) return now;
+        for (var n = 0; n < 4; n++) if (on[n] && busy[n]) return n;
+        if (now is >= 0 and < 4 && on[now]) return now;
+        for (var n = 0; n < 4; n++) if (on[n]) return n;
+        return null;
+    }
+    private static bool Busy(State s) => s.Buttons != 0 || Math.Abs((int)s.LX) > 12000 || Math.Abs((int)s.LY) > 12000 || Math.Abs((int)s.RY) > 12000;
+
+    private void Look()
+    {
+        if (!front) return;
+        Probe();
+        var states = new State[4]; var busy = new bool[4];
+        for (uint n = 0; n < 4; n++) if (on[n]) { on[n] = Read(n, out states[n]); busy[n] = on[n] && Busy(states[n]); }
+        var hit = Choose(on, busy, (int)player); var found = hit is not null;
+        var pace = found ? TimeSpan.FromMilliseconds(16) : TimeSpan.FromSeconds(1);
         if (timer.Interval != pace) timer.Interval = pace;
+        if (hit is { } h && h != (int)player) { player = (uint)h; if (before != 0xFFFF) before = 0; held = null; }
         if (found != Connected)
         {
             Connected = found; before = 0xFFFF;   // a button held while plugging in is no press
             Changed?.Invoke();
         }
-        if (found) Take(s.Buttons, s.LX, s.LY, s.RY, DateTime.UtcNow);
+        if (found) { var s = states[player]; Take(s.Buttons, s.LX, s.LY, s.RY, DateTime.UtcNow); }
+    }
+    /// <summary>Asking for a controller that is not there is slow in Windows: beside the window's thread, every few seconds.</summary>
+    private async void Probe()
+    {
+        if (searching || none || DateTime.UtcNow < probe) return;
+        searching = true;
+        var absent = Enumerable.Range(0, 4).Where(n => !on[n]).ToList();
+        var fresh = await Task.Run(() => absent.Where(n => Read((uint)n, out _)).ToList());
+        foreach (var n in fresh) on[n] = true;
+        probe = DateTime.UtcNow.AddSeconds(3); searching = false;
     }
 
     private Way? stick, let;
@@ -90,8 +107,8 @@ public sealed partial class Pad
     /// <summary>One look at the controller; also what the tests feed.</summary>
     public void Take(ushort now, short x, short y, short scroll, DateTime time)
     {
-        foreach (var (bit, b) in buttons) if ((now & bit) != 0 && (before & bit) == 0) Pressed?.Invoke(b);
-        before = now;
+        var was = before; before = now;   // first: a page that fails must not see the same press again and again
+        foreach (var (bit, b) in buttons) if ((now & bit) != 0 && (was & bit) == 0) Pressed?.Invoke(b);
         Way? way = (now & 1) != 0 ? Way.Up : (now & 2) != 0 ? Way.Down : (now & 4) != 0 ? Way.Left : (now & 8) != 0 ? Way.Right : null;
         var pushed = Stick(x, y, time);
         way ??= pushed;

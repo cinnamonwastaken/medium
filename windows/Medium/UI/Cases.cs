@@ -28,7 +28,8 @@ public static class Cases
     public static SKImage? Disc(Game g) => discs[$"{Settings.Now.Disc} {Key(g)}"];
     /// <summary>Cases drawn without a picture, e.g. offline, and when: later they are worth another try.</summary>
     private static readonly ConcurrentDictionary<string, DateTime> bare = new();
-    public static bool Wanting(Game g) => Ready(g) is null || bare.TryGetValue("l " + Key(g), out var t) && DateTime.UtcNow - t > TimeSpan.FromMinutes(10);
+    public static bool Wanting(Game g) => Ready(g) is null || bare.TryGetValue("l " + Key(g), out var t) && DateTime.UtcNow - t > TimeSpan.FromMinutes(1);
+    public static void Restyle() => empty = null;
     public static void Clear() { bare.Clear(); large.Clear(); small.Clear(); discs.Clear(); empty = null; }
 
     /// <summary>One job per picture, however many ask for it.</summary>
@@ -54,15 +55,18 @@ public static class Cases
     public static Task LoadDisc(Game g)
     {
         var key = $"{Settings.Now.Disc} {Key(g)}";
-        if (discs[key] is not null) return Task.CompletedTask;
+        if (discs[key] is not null && !(bare.TryGetValue("d " + key, out var t) && DateTime.UtcNow - t > TimeSpan.FromMinutes(1))) return Task.CompletedTask;
         return Once("d " + key, async () =>
         {
+            _ = Under(Settings.Now.Disc); _ = Still(Settings.Now.Disc);   // drawn here, not on the window's thread when the first disc comes out
             var hero = await Pictures.First(await Pictures.Hero(g).ConfigureAwait(false), 900).ConfigureAwait(false);
             // A cover's own lettering would be cut off by the round edge and the hole: then only its colours count.
             var clean = hero is { } h && h.Picture.Width > h.Picture.Height * 2.2;
             var other = clean ? null : await Pictures.First(await Pictures.Portrait(g).ConfigureAwait(false), 300).ConfigureAwait(false);
-            using var art = (other ?? hero)?.Picture;
+            using var one = hero?.Picture; using var two = other?.Picture;
+            var art = two ?? one;
             var made = Printed(art, clean, Settings.Now.Disc);
+            if (art is null) bare["d " + key] = DateTime.UtcNow; else bare.TryRemove("d " + key, out _);
             discs.Add(key, made, 4L * made.Width * made.Height);
         });
     }
@@ -313,6 +317,34 @@ public static class Cases
             using var line = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 2, IsAntialias = true, Color = Grey(1, 0.6f) }; c.DrawCircle(d / 2, d / 2, d * 0.14f, line);
         }
         return (below.Snapshot(), above.Snapshot());
+    });
+
+    private static readonly ConcurrentDictionary<DiscStyle, SKImage> under = new();
+    /// <summary>The side that is read: a mirror with the colours of light in it. A record has grooves on both sides.</summary>
+    public static SKImage Under(DiscStyle style) => under.GetOrAdd(style, s =>
+    {
+        float d = DiscPixels, m = d / 2;
+        using var surface = SKSurface.Create(new SKImageInfo(DiscPixels, DiscPixels, SKColorType.Bgra8888, SKAlphaType.Premul));
+        var c = surface.Canvas; c.Clear();
+        using (var ring = Ring(SKRect.Create(1, 1, d - 2, d - 2))) c.ClipPath(ring, SKClipOperation.Intersect, true);
+        if (s == DiscStyle.Vinyl)
+        {
+            c.DrawColor(Grey(0.055f));
+            using var groove = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true };
+            for (float x = 0.03f; x < 0.32f; x += 0.0065f) { groove.Color = Grey(1, 0.075f); c.DrawCircle(m, m, m - d * x, groove); }
+            using var label = Fill(new SKColor(58, 54, 66)); c.DrawCircle(m, m, d * 0.17f, label);
+            return surface.Snapshot();
+        }
+        var (light, dark, alpha) = s switch { DiscStyle.Gold => (new SKColor(250, 218, 140), new SKColor(150, 104, 36), (byte)255), DiscStyle.Clear => (new SKColor(214, 224, 236), new SKColor(120, 134, 156), (byte)150), _ => (new SKColor(228, 231, 238), new SKColor(118, 122, 138), (byte)255) };
+        using (var metal = new SKPaint { IsAntialias = true, Shader = SKShader.CreateSweepGradient(new(m, m), [light, dark, light, dark, light, dark, light], [0, 0.13f, 0.27f, 0.5f, 0.63f, 0.8f, 1]), Color = SKColors.White.WithAlpha(alpha) }) c.DrawRect(0, 0, d, d, metal);
+        // Light splits into its colours in two bows that face each other.
+        SKColor[] bow = [SKColors.Transparent, new(255, 70, 90, 150), new(255, 190, 60, 150), new(90, 235, 130, 140), new(60, 180, 255, 150), new(170, 90, 255, 150), SKColors.Transparent];
+        foreach (var turn in new[] { 20f, 200f })
+            using (var p = new SKPaint { IsAntialias = true, BlendMode = SKBlendMode.SoftLight, Shader = SKShader.CreateSweepGradient(new(m, m), bow, [0, 0.05f, 0.1f, 0.15f, 0.2f, 0.25f, 0.31f], SKMatrix.CreateRotationDegrees(turn, m, m)) }) { c.DrawRect(0, 0, d, d, p); p.BlendMode = SKBlendMode.SrcOver; p.Color = SKColors.White.WithAlpha(110); c.DrawRect(0, 0, d, d, p); }
+        using (var fine = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 0.8f, IsAntialias = true, Color = Grey(1, 0.09f) }) for (var r = d * 0.21f; r < m; r += 4.5f) c.DrawCircle(m, m, r, fine);
+        using (var hub = Fill(Grey(0.9f, 0.55f))) c.DrawCircle(m, m, d * 0.17f, hub);
+        using (var edge = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 2, IsAntialias = true, Color = Grey(1, 0.6f) }) { c.DrawCircle(m, m, d * 0.17f, edge); c.DrawCircle(m, m, m - 3, edge); }
+        return surface.Snapshot();
     });
 
     // MARK: Colours

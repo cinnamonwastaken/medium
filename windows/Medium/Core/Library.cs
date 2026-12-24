@@ -8,6 +8,8 @@ public sealed class Library
 {
     public sealed class Own { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public string Exe { get; set; } = ""; public string Arguments { get; set; } = ""; }
     public sealed class Played { public int Seconds { get; set; } public DateTime Last { get; set; } }
+    /// <summary>Games the user put together under a name.</summary>
+    public sealed class Group { public string Name { get; set; } = ""; public List<string> Games { get; set; } = []; }
     /// <summary>What only Medium knows: hearts, hidden games, the user's own programs, play time outside Steam.</summary>
     public sealed class Notes
     {
@@ -19,6 +21,7 @@ public sealed class Library
         /// <summary>Steam's number of a game from another store; 0 = Steam does not have it.</summary>
         public Dictionary<string, int> Twins { get; set; } = [];
         public Dictionary<string, string> Covers { get; set; } = [];
+        public List<Group> Collections { get; set; } = [];
     }
 
     public static Library Now { get; } = new();
@@ -30,6 +33,9 @@ public sealed class Library
 
     private List<Game> owned = Paths.Load<List<Game>>(Paths.File("steam-owned.json")) ?? [];
     private List<Game> found = [];
+    private Dictionary<string, bool> there = [];
+    /// <summary>With the hidden ones: a hidden game must not be offered for sale.</summary>
+    private HashSet<string> had = [];
     private bool scanning;
 
     public void SaveNotes() => Paths.Save(Paths.File("library.json"), Mine);
@@ -42,13 +48,16 @@ public sealed class Library
             scanning = true;
             try
             {
-                (Scan, found) = await Task.Run(() => { var s = new StoreScan(new WindowsRegistry()); return (s, s.All()); });
+                var own = Mine.Own.Select(o => o.Exe).ToList();
+                // A program on a network drive that is away can take Windows many seconds.
+                (Scan, found, there) = await Task.Run(() => { var s = new StoreScan(new WindowsRegistry()); return (s, s.All(), own.Distinct().ToDictionary(e => e, File.Exists)); });
             }
             finally { scanning = false; }
             Rebuild();
             _ = FindTwins();
         }
-        if (online && await SteamAccount.Owned() is { Count: > 0 } fresh)
+        var who = SteamAccount.User;
+        if (online && await SteamAccount.Owned() is { Count: > 0 } fresh && SteamAccount.SignedIn && SteamAccount.User == who)
         {
             owned = fresh;
             Paths.Save(Paths.File("steam-owned.json"), owned);
@@ -59,20 +68,22 @@ public sealed class Library
 
     private void Rebuild()
     {
-        var next = Merge(found, SteamAccount.SignedIn || !OperatingSystem.IsWindows() ? owned : [], Mine);
+        var mine = SteamAccount.SignedIn || !OperatingSystem.IsWindows() ? owned : [];
+        had = [.. found.Concat(mine).Select(g => g.Id)];
+        var next = Merge(found, mine, Mine, e => there.TryGetValue(e, out var yes) ? yes : there[e] = File.Exists(e));
         var same = Loaded && next.SequenceEqual(Games);
         Games = next; Loaded = true;
         if (!same) Changed?.Invoke();
     }
 
-    public static List<Game> Merge(IEnumerable<Game> found, IEnumerable<Game> owned, Notes notes)
+    public static List<Game> Merge(IEnumerable<Game> found, IEnumerable<Game> owned, Notes notes, Func<string, bool>? exists = null)
     {
         var all = new Dictionary<string, Game>();
         foreach (var g in found) all.TryAdd(g.Id, g);
         foreach (var o in owned)
             all[o.Id] = all.TryGetValue(o.Id, out var here) ? here with { Minutes = Math.Max(here.Minutes, o.Minutes), LastPlayed = Later(here.LastPlayed, o.LastPlayed) } : o;
         foreach (var o in notes.Own)
-            all[o.Id] = new Game { Id = o.Id, Name = o.Name, Store = Store.Own, Installed = File.Exists(o.Exe), Exe = o.Exe, Arguments = o.Arguments, Folder = Path.GetDirectoryName(o.Exe) };
+            all[o.Id] = new Game { Id = o.Id, Name = o.Name, Store = Store.Own, Installed = (exists ?? File.Exists)(o.Exe), Exe = o.Exe, Arguments = o.Arguments, Folder = Path.GetDirectoryName(o.Exe) };
         var hidden = notes.Hidden.ToHashSet();
         return [.. all.Values.Where(g => !hidden.Contains(g.Id)).Select(g => g with
         {
@@ -87,18 +98,39 @@ public sealed class Library
     /// <summary>Games of other stores borrow Steam's pictures and texts when Steam has a game of the same name.</summary>
     private async Task FindTwins()
     {
+        if (twinning) return;
+        twinning = true;
         var news = false;
-        foreach (var g in Games.Where(g => g.SteamId is null && !Mine.Twins.ContainsKey(g.Id)).ToList())
-            if (await SteamShop.Twin(g.Name) is { } id) { Mine.Twins[g.Id] = id; news = true; }
-        if (news) { SaveNotes(); Rebuild(); }
+        try
+        {
+            foreach (var g in Games.Where(g => g.SteamId is null && !Mine.Twins.ContainsKey(g.Id)).ToList())
+            {
+                if (await SteamShop.Twin(g.Name) is not { } id) break;   // no answer: next time
+                Mine.Twins[g.Id] = id; news = true; SaveNotes();
+            }
+        }
+        finally { twinning = false; }
+        if (news) Rebuild();
     }
-
+    private bool twinning;
     public Game? this[string id] => Games.FirstOrDefault(g => g.Id == id);
     public Game? Steam(int id) => this[$"steam:{id}"];
+    /// <summary>Also true for a hidden game.</summary>
+    public bool Has(int id) => had.Contains($"steam:{id}");
     public bool IsFavorite(Game g) => Mine.Favorites.Contains(g.Id);
     public bool IsWished(int id) => Mine.Wishes.Contains(id);
     public void Favorite(Game g) { if (!Mine.Favorites.Remove(g.Id)) Mine.Favorites.Insert(0, g.Id); SaveNotes(); Changed?.Invoke(); }
     public void Wish(int id) { if (!Mine.Wishes.Remove(id)) Mine.Wishes.Insert(0, id); SaveNotes(); Changed?.Invoke(); }
+    public void Shelve(Group c, Game g) { if (!c.Games.Remove(g.Id)) c.Games.Add(g.Id); SaveNotes(); Changed?.Invoke(); }
+    /// <summary>A new collection, or the one that already has the name.</summary>
+    public void Collect(string name, Game g)
+    {
+        var c = Mine.Collections.FirstOrDefault(c => c.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase));
+        if (c is null) Mine.Collections.Add(c = new Group { Name = name });
+        if (!c.Games.Contains(g.Id)) c.Games.Add(g.Id);
+        SaveNotes(); Changed?.Invoke();
+    }
+    public void Drop(string name) { Mine.Collections.RemoveAll(c => c.Name == name); SaveNotes(); Changed?.Invoke(); }
     public void Hide(Game g) { if (!Mine.Hidden.Contains(g.Id)) Mine.Hidden.Add(g.Id); SaveNotes(); Rebuild(); }
     public void ShowAll() { Mine.Hidden.Clear(); SaveNotes(); Rebuild(); }
 
@@ -109,7 +141,7 @@ public sealed class Library
             own = new Own { Id = "own:" + Guid.NewGuid().ToString("N")[..12], Exe = exe, Name = name ?? NameOf(exe) };
             Mine.Own.Add(own);
         }
-        SaveNotes(); Rebuild(); _ = FindTwins();
+        there.Remove(exe); SaveNotes(); Rebuild(); _ = FindTwins();
         return this[own.Id]!;
     }
     public void Remove(Game g) { Mine.Own.RemoveAll(o => o.Id == g.Id); SaveNotes(); Rebuild(); }
@@ -117,9 +149,17 @@ public sealed class Library
     /// <summary>What the program calls itself, else its file name.</summary>
     public static string NameOf(string exe)
     {
-        try { if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && FileVersionInfo.GetVersionInfo(exe).ProductName?.Trim() is { Length: > 1 } n && !n.Contains("Unity", StringComparison.Ordinal) && n != "BootstrapPackagedGame") return n; }
+        try { if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && FileVersionInfo.GetVersionInfo(exe).ProductName?.Trim() is { Length: > 1 } n && !n.Contains("Unity", StringComparison.Ordinal) && n != "BootstrapPackagedGame") return Mended(n); }
         catch (IOException) { }
         return Path.GetFileNameWithoutExtension(exe).Replace('_', ' ').Replace('-', ' ').Trim();
+    }
+
+    /// <summary>Some programs carry their name in the wrong alphabet: "PokÃ©" is "Poké". Signs of trademarks go.</summary>
+    public static string Mended(string n)
+    {
+        if (n.All(c => c < 256) && n.Any(c => c is >= '\u00C2' and <= '\u00F4'))
+            try { n = new System.Text.UTF8Encoding(false, true).GetString(System.Text.Encoding.Latin1.GetBytes(n)); } catch (System.Text.DecoderFallbackException) { }   // it was right
+        return n.Replace("®", "").Replace("™", "").Replace("©", "").Trim();
     }
 
     /// <summary>What was played last, then what is new, then the rest.</summary>
@@ -142,13 +182,18 @@ public sealed partial class Launcher
     public bool Starting { get; private set; }
     public event Action? Changed;
     private Process? process;
-    private DateTime since;
+    private DateTime launched;            // by the clock on the wall: only compared with when programs started
+    private long began, looked, saved;    // milliseconds that no change of the clock moves
+    private TimeSpan played;
+    private bool lost;
     private CancellationTokenSource? watch;
 
     /// <summary>null = on its way; else what went wrong.</summary>
     public string? Play(Game g)
     {
-        if (Running?.Id == g.Id) return null;
+        // Started, but nothing came of it (cancelled in the store, crashed at once): then it may be tried again.
+        if (Running?.Id == g.Id && !lost && (!Starting || Environment.TickCount64 - began < 10_000)) return null;
+        var before = DateTime.Now;
         Process? fresh = null;
         if (g.Store is Store.Steam or Store.Epic)
         {
@@ -164,9 +209,9 @@ public sealed partial class Launcher
             catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return ""; }   // the user said no to Windows' question
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("play", e.Message); return Text.L("Windows konnte das Spiel nicht starten: ", "Windows could not start the game: ") + e.Message; }
         }
-        Settle();   // the game before this one keeps its time
+        Settle(); Boost.End();   // the game before this one keeps its time
         process?.Dispose(); process = fresh;
-        Running = g; Starting = true; since = DateTime.Now;
+        Running = g; Starting = true; lost = false; launched = before; began = looked = saved = Environment.TickCount64; played = TimeSpan.Zero;
         Changed?.Invoke();
         watch?.Cancel();
         _ = Watch(g, (watch = new()).Token);
@@ -176,9 +221,10 @@ public sealed partial class Launcher
     /// <summary>Writes down how long the running game has been played. Steam counts its own.</summary>
     public void Settle()
     {
-        if (Running is not { } g || Starting || g.Store == Store.Steam) return;
-        var time = DateTime.Now - since; since = DateTime.Now;
-        Library.Now.CountPlay(g.Id, time);
+        if (Running is not { } g || Starting || played < TimeSpan.FromSeconds(1)) return;
+        var time = played; played = TimeSpan.Zero; saved = Environment.TickCount64;
+        PlayLog.Now.Add(g.Id, time, DateTime.Now);
+        if (g.Store != Store.Steam) Library.Now.CountPlay(g.Id, time);
     }
 
     public static void Install(Game g) { if (g.SteamId is { } id && g.Store == Store.Steam) Opener.Open($"steam://install/{id}"); else if (g.Link is not null) Opener.Open(g.Link); }
@@ -187,23 +233,36 @@ public sealed partial class Launcher
     private async Task Watch(Game g, CancellationToken stop)
     {
         // A store may update the game first: three minutes until Medium stops waiting.
-        var missing = 0;
+        int missing = 0, looks = 0;
         try
         {
             while (true)
             {
                 await Task.Delay(2000, stop);
                 var alive = await Task.Run(() => Alive(g), stop);
-                if (Starting && alive) { Starting = false; since = DateTime.Now; Changed?.Invoke(); }
-                else if (Starting && DateTime.Now - since > TimeSpan.FromMinutes(3)) break;
-                missing = alive || Starting ? 0 : missing + 1;
-                if (missing >= 2) break;   // a launcher may hand over to the game for a moment
+                stop.ThrowIfCancellationRequested();   // another game was started meanwhile
+                var now = Environment.TickCount64;
+                if (Starting && alive) { Starting = false; looked = saved = now; Boost.Begin(); Changed?.Invoke(); }
+                else if (Starting && now - began > 180_000) break;
+                // A PC that slept did not play: one look never counts for more than ten seconds.
+                else if (alive) { played += TimeSpan.FromMilliseconds(Math.Min(now - looked, 10_000)); looked = now; }
+                // A game often starts more programs in its first half minute; later a look now and then is enough.
+                if (alive && (looks < 15 || looks % 15 == 0)) await Task.Run(() => Boost.Lift(g, Programs(g)), stop);
+                if (alive) looks++;
+                if (alive && now - saved > 300_000) Settle();   // a crash costs five minutes at most
+                missing = alive || Starting ? 0 : missing + 1; lost = missing > 0;
+                if (missing > 0) looked = now;
+                // Outside Steam Medium may wait on for a minute; its help ends at once and begins again with the game.
+                if (missing == 2) { Boost.End(); looks = 0; } else if (alive) Boost.Begin();
+                // Outside Steam a launcher may take up to a minute to hand over to the game.
+                if (missing >= (g.Store != Store.Steam && now - began < 180_000 ? 30 : 2)) break;
             }
         }
         catch (OperationCanceledException) { return; }
         Settle();
         process?.Dispose(); process = null;
         Running = null; Starting = false;
+        Boost.End();
         Changed?.Invoke();
         if (g.Store == Store.Steam) { await Task.Delay(4000, CancellationToken.None); await Library.Now.Refresh(); }   // Steam writes the time a little later
     }
@@ -211,15 +270,31 @@ public sealed partial class Launcher
     private bool Alive(Game g)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        if (g.Store == Store.Steam) return new WindowsRegistry().Text("HKCU", @"Software\Valve\Steam", "RunningAppID") == $"{g.SteamId}";
+        if (g.Store == Store.Steam)
+        {
+            // RunningAppID holds one game only; with two open the other place still knows.
+            var r = new WindowsRegistry();
+            return r.Text("HKCU", @"Software\Valve\Steam", "RunningAppID") == $"{g.SteamId}" || r.Text("HKCU", $@"Software\Valve\Steam\Apps\{g.SteamId}", "Running") == "1";
+        }
         try { if (process is { HasExited: false }) return true; } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
-        // The user's own programs may lie in a folder with others, e.g. Downloads: there only the program itself counts.
-        if ((g.Store == Store.Own ? g.Exe : g.Folder) is not { Length: > 3 } place) return false;
-        var root = g.Store == Store.Own ? Path.GetFullPath(place) : Path.GetFullPath(place).TrimEnd('\\') + "\\";
-        foreach (var p in Process.GetProcesses())
-            using (p) if (Program(p.Id) is { } path && (g.Store == Store.Own ? path.Equals(root, StringComparison.OrdinalIgnoreCase) : path.StartsWith(root, StringComparison.OrdinalIgnoreCase))) return true;
-        return false;
+        return Programs(g).Count > 0;
     }
+
+    /// <summary>The game's running programs.</summary>
+    private List<int> Programs(Game g)
+    {
+        var found = new List<int>();
+        // The user's own programs may lie in a folder with others, e.g. Downloads: there only the program itself counts, and what started after it.
+        if ((g.Store == Store.Own ? g.Exe : g.Folder) is not { Length: > 3 } place) return found;
+        var root = g.Store == Store.Own ? Path.GetFullPath(place) : Path.GetFullPath(place).TrimEnd('\\') + "\\";
+        var beside = Path.GetDirectoryName(root) + "\\";
+        foreach (var p in Process.GetProcesses())
+            using (p) if (Program(p.Id) is { } path && (g.Store != Store.Own ? path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+                : path.Equals(root, StringComparison.OrdinalIgnoreCase) || path.StartsWith(beside, StringComparison.OrdinalIgnoreCase) && Fresh(p))) found.Add(p.Id);
+        return found;
+    }
+
+    private bool Fresh(Process p) { try { return p.StartTime >= launched; } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } }
 
     [LibraryImport("kernel32.dll")] private static partial IntPtr OpenProcess(int access, [MarshalAs(UnmanagedType.Bool)] bool inherit, int id);
     [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool CloseHandle(IntPtr h);

@@ -13,7 +13,7 @@ public static class Text
     public static string L(string german, string english) => German ? german : english;
     public static void Use(string language) => German = language switch
     {
-        "de" => true, "en" => false, _ => CultureInfo.InstalledUICulture.TwoLetterISOLanguageName == "de"
+        "de" => true, "en" => false, _ => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "de"
     };
     public static CultureInfo Culture => CultureInfo.GetCultureInfo(German ? "de-DE" : "en-US");
     public static string Steam => German ? "german" : "english";
@@ -37,6 +37,7 @@ public static class Text
         };
     }
 
+    public static string Percent(double part) => part.ToString("P0", Culture);
     public static string Day(DateTime d) => d.ToString(German ? "d. MMMM yyyy" : "MMMM d, yyyy", Culture);
     public static string Size(long bytes) => bytes >= 1L << 30 ? (bytes / (double)(1L << 30)).ToString("0.#", Culture) + " GB" : (bytes / (double)(1L << 20)).ToString("0", Culture) + " MB";
     /// <summary>Letters and digits only: "DOOM® Eternal" and "Doom Eternal" are one game.</summary>
@@ -99,7 +100,8 @@ public static class Json
         return n;
     }
     public static IEnumerable<JsonNode> List(this JsonNode? n) => n is JsonArray a ? a.OfType<JsonNode>() : [];
-    public static string? Str(this JsonNode? n) => n is JsonValue v ? v.TryGetValue(out string? s) ? s : v.ToString() : null;
+    public static string? Str(this JsonNode? n) => n is JsonValue v ? Words(v) : null;
+    private static string? Words(JsonValue v) { try { return v.TryGetValue(out string? s) ? s : v.ToString(); } catch (InvalidOperationException) { return null; } }   // broken letters
     /// <summary>Steam sends 64-bit numbers as text.</summary>
     public static long? Int(this JsonNode? n) => n.Str() is { } s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? (long)d : null;
     public static double? Num(this JsonNode? n) => n.Str() is { } s && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
@@ -130,7 +132,9 @@ public static class Log
 public static class Opener
 {
     private static readonly HashSet<string> kinds = ["https", "steam", "com.epicgames.launcher", "goggalaxy", "itch"];
-    public static bool Allowed(string address) => Uri.TryCreate(address, UriKind.Absolute, out var u) && kinds.Contains(u.Scheme);
+    /// <summary>The one page of Windows' settings that Medium opens.</summary>
+    public const string GameMode = "ms-settings:gaming-gamemode";
+    public static bool Allowed(string address) => address == GameMode || Uri.TryCreate(address, UriKind.Absolute, out var u) && kinds.Contains(u.Scheme);
 
     public static bool Open(string address)
     {
@@ -144,7 +148,7 @@ public static class Opener
         if (!Directory.Exists(path)) return;
         try
         {
-            var p = new ProcessStartInfo(OperatingSystem.IsWindows() ? "explorer.exe" : "/usr/bin/open") { UseShellExecute = false };
+            var p = new ProcessStartInfo(OperatingSystem.IsWindows() ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe") : "/usr/bin/open") { UseShellExecute = false };
             p.ArgumentList.Add(path);
             Process.Start(p)?.Dispose();
         }

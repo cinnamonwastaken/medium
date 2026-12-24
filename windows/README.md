@@ -9,6 +9,7 @@ one doesn't have to, Windows does that itself.
 > [!WARNING]
 > **Tested on one real Windows PC so far** (Windows 11, NVIDIA graphics), besides the automatic tests.
 > What is proven and what isn't stands in [docs/status.md](docs/status.md).
+
 > [!IMPORTANT]
 > `Medium.exe` has no paid certificate. Windows therefore says **"Windows protected your PC"** at the first start:
 > *More info* → *Run anyway*. Some virus scanners also distrust unknown single-file programs.
@@ -16,7 +17,8 @@ one doesn't have to, Windows does that itself.
 ## Start
 
 1. Extract `Medium-Windows.zip`, put `Medium.exe` wherever you like, open it.
-2. Medium shows the games it finds. Connecting Steam (Settings → Stores) adds the ones that aren't installed.
+2. A short introduction asks what you like to play. Every page can be skipped, and Settings → Your Taste shows it again.
+3. Medium shows the games it finds. Connecting Steam (in the introduction or Settings → Stores) adds the ones that aren't installed.
 
 | Needs | |
 |---|---|
@@ -33,7 +35,13 @@ mindmap
       Steam, Epic, GOG, itch.io
       Own programs
       Favorites and hidden games
-      Pick for me
+      Collections
+      What fits today?
+      Statistics and storage
+    Performance
+      Games go first
+      Steam kept ready
+      Fastest power plan
     Look
       Covers with discs
       5 cases and 4 discs
@@ -44,7 +52,9 @@ mindmap
       Patch notes and news
       Achievements
       Pictures
+      Lowest price ever
     Shop
+      For you
       Discover
       Currently free
       Wishlist

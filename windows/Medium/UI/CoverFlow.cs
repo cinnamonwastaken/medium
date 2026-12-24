@@ -11,9 +11,11 @@ using SkiaSharp;
 namespace Medium;
 
 /// <summary>A list of finished pictures and where they stand: one frame, drawn by the graphics chip.</summary>
-public sealed class Sheet(Rect bounds, IReadOnlyList<Sheet.Item> items) : ICustomDrawOperation
+public sealed class Sheet(Rect bounds, IReadOnlyList<Sheet.Item> items, bool solid = false) : ICustomDrawOperation
 {
-    public readonly record struct Item(SKImage Picture, SKMatrix Place, float Opacity = 1, SKRoundRect? ShadeOver = null, float Shade = 0);
+    public readonly record struct Item(SKImage Picture, SKMatrix Place, float Opacity = 1, SKRect Front = default, float Corner = 0, float Shade = 0);
+    /// <summary>The processor draws, not a graphics chip: then nothing may turn for ever.</summary>
+    public static volatile bool Slow;
     private static readonly SKPaint paint = new() { FilterQuality = SKFilterQuality.Medium, IsAntialias = true };
     public Rect Bounds => bounds;
     public bool HitTest(Point p) => bounds.Contains(p);
@@ -30,16 +32,22 @@ public sealed class Sheet(Rect bounds, IReadOnlyList<Sheet.Item> items) : ICusto
 #endif
         if (context.TryGetFeature<ISkiaSharpApiLeaseFeature>() is not { } feature) return;
         using var lease = feature.Lease();
-        var c = lease.SkCanvas;
+        var c = lease.SkCanvas; Slow = lease.GrContext is null;
+        // The page's fade goes over the finished picture; covers that fade one by one would shine through each other. A case that travels stays solid.
+        var seen = solid ? 1 : lease.CurrentOpacity;
+        if (seen < 0.004) return;
+        var fades = seen < 0.996;
+        if (fades) { using var veil = new SKPaint { Color = SKColors.White.WithAlpha((byte)(255 * seen)) }; c.SaveLayer(veil); }
         foreach (var i in items)
         {
             c.Save();
             var m = i.Place; c.Concat(ref m);
             paint.Color = SKColors.White.WithAlpha((byte)(255 * Math.Clamp(i.Opacity, 0, 1)));
             c.DrawImage(i.Picture, 0, 0, paint);
-            if (i.ShadeOver is not null && i.Shade > 0) using (var p = new SKPaint { Color = SKColors.Black.WithAlpha((byte)(255 * i.Shade)), IsAntialias = true }) c.DrawRoundRect(i.ShadeOver, p);
+            if (i.Shade > 0) using (var p = new SKPaint { Color = SKColors.Black.WithAlpha((byte)(255 * i.Shade)), IsAntialias = true }) c.DrawRoundRect(i.Front, i.Corner, i.Corner, p);
             c.Restore();
         }
+        if (fades) c.Restore();
     }
 
     /// <summary>A flat picture, turned around its upright axis by an angle, seen from `depth` away.</summary>
@@ -55,13 +63,27 @@ public sealed class Sheet(Rect bounds, IReadOnlyList<Sheet.Item> items) : ICusto
         var s = (float)(height * Cases.Width / i.Width);
         return new SKMatrix(s, 0, (float)(-(Cases.Margin + 1 / 3.0) * height), 0, s, (float)(-(Cases.Margin + 0.5) * height), 0, 0, 1);
     }
-    public static IEnumerable<Item> Disc(SKImage print, SKMatrix place, double size, double turn)
+    /// <summary>
+    /// A disc on its way out of its case. `p`: 0 inside, 1 out; `reach`: how far its middle then lies from the case's, in case widths.
+    /// It slides out with its shiny side up, swings wide enough to clear the case, turns over around its upright axis and settles with
+    /// the picture in front; the same way back. `loop`, 0…1, is one whole turn more while the case flies to a page or home.
+    /// </summary>
+    public static IEnumerable<Item> Disc(SKImage print, SKMatrix place, double width, double reach, double p, double turn, double loop = 0)
     {
+        static double Ease(double x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+        p = Math.Clamp(p, 0, 1);
+        double swing = p >= 1 ? 0 : Math.Sin(Math.PI * p), round = loop is > 0 and < 1 ? Math.Sin(Math.PI * loop) : 0;
+        var angle = Math.PI * (1 - Ease((p - 0.12) / 0.76)) + (round > 0 ? 2 * Math.PI * Ease(loop) : 0);
+        var at = SKMatrix.Concat(place, Tilt((reach * Ease(p) + 0.36 * swing + 0.24 * round) * width, -0.045 * (swing + round) * width, 1 + 0.06 * (swing + round), angle, width * 3.6));
         var (below, above) = Cases.Still(Settings.Now.Disc);
-        SKMatrix On(SKImage i, double side, double angle) => SKMatrix.Concat(place, SKMatrix.Concat(SKMatrix.CreateRotationDegrees((float)angle), new SKMatrix((float)(side / i.Width), 0, (float)(-side / 2), 0, (float)(side / i.Height), (float)(-side / 2), 0, 0, 1)));
+        var size = width * 0.94; var spin = turn + (1 - p) * 150;
+        SKMatrix On(SKImage i, double side, double by) => SKMatrix.Concat(at, SKMatrix.Concat(SKMatrix.CreateRotationDegrees((float)by), new SKMatrix((float)(side / i.Width), 0, (float)(-side / 2), 0, (float)(side / i.Height), (float)(-side / 2), 0, 0, 1)));
         yield return new(below, On(below, size * Cases.DiscRoom, 0));
-        yield return new(print, On(print, size, turn));
-        yield return new(above, On(above, size, 0));
+        if (Math.Cos(angle) < 0) { var shiny = Cases.Under(Settings.Now.Disc); yield return new(shiny, On(shiny, size, spin * 0.35)); }
+        else { yield return new(print, On(print, size, spin)); yield return new(above, On(above, size, 0)); }
+        // Turning, it catches the light once.
+        var glint = Math.Abs(Math.Sin(angle));
+        if (glint > 0.02) yield return new(above, On(above, size, 40 * glint), (float)(0.9 * glint));
     }
 }
 
@@ -82,6 +104,7 @@ public sealed class CoverFlow : Control
     public Action<Game>? Chose { get; set; }
     private List<Game> games = [];
     private double position, velocity, outside, outVelocity, turn;
+    private void Disc(Game g) => _ = Cases.LoadDisc(g).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(Wake));
     private int target;
     private bool held, dragging, running, away, ready, active = true;
     private string? discOf;
@@ -104,7 +127,31 @@ public sealed class CoverFlow : Control
     /// <summary>Behind another page or window nothing moves.</summary>
     public bool Active { get => active; set { active = value; if (value) Wake(); } }
 
-    public CoverFlow() => ClipToBounds = false;
+    /// <summary>At rest only the disc turns. Then it and the front case are small drawings of their own: a step redraws them, not the whole window.</summary>
+    private sealed class Part : Control
+    {
+        private readonly Func<(Rect Area, List<Sheet.Item> Items)?> what;
+        public Part(Func<(Rect Area, List<Sheet.Item> Items)?> what) { this.what = what; IsHitTestVisible = false; ClipToBounds = false; }
+        public override void Render(DrawingContext c) { if (what() is { } w) c.Custom(new Sheet(w.Area, w.Items)); }
+    }
+    private readonly Part spin, lid;
+    private bool still;
+    public CoverFlow() { ClipToBounds = false; spin = new(Spin); lid = new(Lid); VisualChildren.Add(spin); VisualChildren.Add(lid); }
+    private bool Still => still && !away && !held && flight is null && position == target && outside == 1 && Current is { } g && discOf == g.Id && Cases.Disc(g) is not null;
+    private SKMatrix Front => Sheet.Tilt(Middle.X + Room(0) * CoverWidth, Middle.Y, 1, 0, CoverHeight * 3.2);
+    private (Rect, List<Sheet.Item>)? Spin()
+    {
+        if (!Still || Cases.Disc(Current!) is not { } print) return null;
+        double w = CoverWidth, side = w * 0.94 * Cases.DiscRoom + 4, x = Middle.X + (Room(0) + 0.5) * w;
+        return (new Rect(x - side / 2, Middle.Y - side / 2, side, side), [.. Sheet.Disc(print, Front, w, 0.5, 1, turn)]);
+    }
+    private (Rect, List<Sheet.Item>)? Lid()
+    {
+        if (!Still) return null;
+        var h = CoverHeight; var p = Cases.Ready(Current!) ?? Cases.Preview(Current!) ?? Cases.Empty;
+        return (new Rect(Middle.X + Room(0) * CoverWidth - (1 / 3.0 + Cases.Margin) * h, Middle.Y - (0.5 + Cases.Margin) * h, Cases.Width * h, Cases.Height * h).Inflate(2), [new(p, SKMatrix.Concat(Front, Sheet.Cover(p, h)))]);
+    }
+    private void Redraw() { InvalidateVisual(); spin.InvalidateVisual(); lid.InvalidateVisual(); }
 
     public void Show(List<Game> list, string? choose = null)
     {
@@ -113,7 +160,7 @@ public sealed class CoverFlow : Control
         var i = keep is null ? 0 : list.FindIndex(g => g.Id == keep);
         // There at once: nobody wants to watch the library fly past at every start.
         if (i < 0 || i != target || choose is not null) { target = Math.Clamp(i, 0, Math.Max(list.Count - 1, 0)); position = target; velocity = 0; outside = 0; discOf = null; }
-        told = -1; Tell(); Load(); Wake(); InvalidateVisual();
+        told = -1; Tell(); Load(); Wake(); Redraw();
     }
     public bool Step(int by)
     {
@@ -130,7 +177,7 @@ public sealed class CoverFlow : Control
     private void Tell() { if (told == target || Current is not { } g) return; told = target; Chose?.Invoke(g); }
 
     protected override Size ArrangeOverride(Size size) { Load(); return base.ArrangeOverride(size); }
-    public void Fit(double height, double top) { CoverHeight = height; Top = top; InvalidateVisual(); }
+    public void Fit(double height, double top) { CoverHeight = height; Top = top; Redraw(); }
 
     private void Load()
     {
@@ -138,7 +185,7 @@ public sealed class CoverFlow : Control
         var reach = (int)(Bounds.Width / 2 / Pitch) + 2;
         for (var d = 0; d <= reach; d++)
             foreach (var i in d == 0 ? new[] { target } : [target + d, target - d])
-                if (i >= 0 && i < games.Count && Cases.Wanting(games[i])) _ = Cases.Load(games[i]).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => { InvalidateVisual(); }));
+                if (i >= 0 && i < games.Count && Cases.Wanting(games[i])) _ = Cases.Load(games[i]).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(() => { Redraw(); }));
         if (Interlocked.Exchange(ref previewing, 1) == 0) _ = Previews();
     }
     private int previewing;
@@ -151,6 +198,8 @@ public sealed class CoverFlow : Control
         previewing = 0;
     }
 
+    /// <summary>Back in front: what was given back while a game ran is fetched again.</summary>
+    public void Again() { Load(); Wake(); }
     public void Wake()
     {
         if (running || !active || !Clock.Moves && position == target && outside >= 1) return;
@@ -169,21 +218,23 @@ public sealed class CoverFlow : Control
         var near = !held && Math.Abs(position - target) < 0.03 && Math.Abs(velocity) < 0.4;
         if (near && Current is { } g && Settings.Now.Case != CaseStyle.Cartridge)
         {
-            if (discOf != g.Id && outside < 0.02) { discOf = g.Id; ready = false; wait = 0.16; _ = Cases.LoadDisc(g); }
+            if (discOf != g.Id && outside < 0.02) { discOf = g.Id; ready = false; wait = 0.16; Disc(g); }
+            if (ready && discOf == g.Id && Cases.Disc(g) is null) { ready = false; Disc(g); }   // given back while a game ran
             if (discOf == g.Id && !ready && (wait -= dt) <= 0 && Cases.Disc(g) is not null) ready = true;
         }
         else if (flight is null) ready = false;
         var goal = ready && (near || flight is not null) && discOf == Current?.Id ? 1.0 : 0;
-        Clock.Spring(ref outside, ref outVelocity, goal, goal == 1 ? 7.5 : 16, dt);
+        // Out it takes its time. Back it turns over where it can be seen, and hurries when many covers fly past.
+        Clock.Spring(ref outside, ref outVelocity, goal, goal == 1 ? 5.2 : Math.Abs(position - target) > 1.6 ? 17 : 9, dt);
         if (Math.Abs(outside - goal) < 0.001 && Math.Abs(outVelocity) < 0.01) { outside = goal; outVelocity = 0; }
         if (goal == 0 && outside == 0 && discOf != Current?.Id) discOf = null;
         if (!Clock.Moves) { position = target; velocity = 0; outside = goal; flight = null; }
         if (flight is { } f) flight = f + dt / 0.72 >= 1 ? null : f + dt / 0.72;
-        if (outside > 0.9 && Clock.Moves) turn = (turn - 40 * dt) % 360;
-        InvalidateVisual();
+        if (outside > 0.9 && Clock.Moves && !Sheet.Slow) turn = (turn - 40 * dt) % 360;
         var rest = !held && position == target && outside == goal && flight is null;
+        if (rest && goal == 1 && still) spin.InvalidateVisual(); else { still = rest && goal == 1; Redraw(); }
         // The disc keeps turning, but only for somebody who looks.
-        if (rest && (goal == 0 && (Current is null || Settings.Now.Case == CaseStyle.Cartridge) || goal == 1 && (!Clock.Moves || !WindowActive))) { running = false; return false; }
+        if (rest && (goal == 0 && (Current is null || Settings.Now.Case == CaseStyle.Cartridge || wait <= 0 && discOf == Current.Id && Cases.Disc(Current) is null) || goal == 1 && (!Clock.Moves || !WindowActive || Sheet.Slow))) { running = false; return false; }
         return true;
     }
     public bool WindowActive { get; set; } = true;
@@ -201,8 +252,7 @@ public sealed class CoverFlow : Control
             double t = Math.Clamp(d, -1, 1);
             var place = Sheet.Tilt(Middle.X + d * Pitch + 0.62 * t * CoverWidth, Middle.Y, 1 - 0.16 * Math.Abs(t), t * 52 * Math.PI / 180, CoverHeight * 3.2);
             var k = (float)(Cases.Empty.Width / Cases.Width);
-            var front = new SKRoundRect(SKRect.Create(k * (float)Cases.Margin, k * (float)Cases.Margin, k * 2 / 3, k), Cases.Corner(Settings.Now.Case) * k / 330);
-            items.Add(new(Cases.Empty, SKMatrix.Concat(place, Sheet.Cover(Cases.Empty, CoverHeight)), 1, front, 0.1f + 0.22f * Math.Abs(d)));
+            items.Add(new(Cases.Empty, SKMatrix.Concat(place, Sheet.Cover(Cases.Empty, CoverHeight)), 1, SKRect.Create(k * Cases.Margin, k * Cases.Margin, k * 2 / 3, k), Cases.Corner(Settings.Now.Case) * k / 330, 0.1f + 0.22f * Math.Abs(d)));
         }
         context.Custom(new Sheet(new Rect(-Bounds.Width, -400, Bounds.Width * 3, Bounds.Height + 900), items));
     }
@@ -213,6 +263,7 @@ public sealed class CoverFlow : Control
         if (Bounds.Width < 10) return;
         if (games.Count == 0) { if (Library.Now.Loaded) Blank(context); return; }
         double h = CoverHeight, w = CoverWidth, air = Air;
+        var host = discOf is null ? -1 : games.FindIndex(g => g.Id == discOf);   // the disc belongs to its case, also when another game is chosen
         var items = new List<Sheet.Item>();
         var reach = (int)((Bounds.Width / 2 + w) / Pitch) + 1;
         int middle = (int)Math.Round(position), first = Math.Max(middle - reach, 0), end = Math.Min(middle + reach, games.Count - 1);
@@ -231,18 +282,13 @@ public sealed class CoverFlow : Control
                 else x += Math.Sign(d) * air * Bounds.Width * 0.5;   // the others come in from the sides
             }
             var place = Sheet.Tilt(x, y, scale, angle, h * 3.2);
-            if (i == target && discOf == games[i].Id && outside > 0 && Cases.Disc(games[i]) is { } print)
-            {
-                // Fixed to its case: it tilts with it and slides in its plane, so inside it is covered completely.
-                var slide = (0.5 - (0.5 - Handover.PageSlide) * air) * outside * w;
-                items.AddRange(Sheet.Disc(print, SKMatrix.Concat(place, SKMatrix.CreateTranslation((float)slide, 0)), w * 0.94, turn + (1 - outside) * 150));
-            }
+            if (i == host && outside > 0 && Cases.Disc(games[i]) is { } print)
+                items.AddRange(Sheet.Disc(print, place, w, 0.5 - (0.5 - Handover.PageSlide) * air, outside, turn, i == target ? flight ?? 0 : 0));
             var picture = Cases.Ready(games[i]) ?? Cases.Preview(games[i]) ?? Cases.Empty;
             var k = (float)picture.Width / (float)Cases.Width;   // pixels for a cover's height
-            var front = new SKRoundRect(SKRect.Create(k * Cases.Margin, k * Cases.Margin, k * 2 / 3, k), Cases.Corner(Settings.Now.Case) * k / 330);
-            items.Add(new(picture, SKMatrix.Concat(place, Sheet.Cover(picture, h)), 1, front, (float)Math.Min(Math.Abs(d), 5) * 0.07f));
+            items.Add(new(picture, SKMatrix.Concat(place, Sheet.Cover(picture, h)), 1, SKRect.Create(k * Cases.Margin, k * Cases.Margin, k * 2 / 3, k), Cases.Corner(Settings.Now.Case) * k / 330, (float)Math.Min(Math.Abs(d), 5) * 0.07f));
         }
-        context.Custom(new Sheet(new Rect(-Bounds.Width, -400, Bounds.Width * 3, Bounds.Height + 900), items));
+        context.Custom(new Sheet(new Rect(-Bounds.Width, -400, Bounds.Width * 3, Bounds.Height + 900), items, flight is not null));
     }
 
     // MARK: To a page and back
@@ -252,7 +298,7 @@ public sealed class CoverFlow : Control
     {
         if (!Clock.Moves || Current?.Id != g.Id || Math.Abs(position - target) > 0.03 || flight is not null || TopLevel.GetTopLevel(this) is not { } top) return null;
         if (this.TranslatePoint(new(Middle.X + Room(0) * outside * CoverWidth, Middle.Y), top) is not { } c || c.Y < 0) return null;
-        away = true; InvalidateVisual();
+        away = true; Redraw();
         return new(g.Id, new Rect(c.X - CoverWidth / 2, c.Y - CoverHeight / 2, CoverWidth, CoverHeight), outside > 0.9, turn);
     }
     /// <summary>The page has closed: its case, if it hands it over, flies back here.</summary>
@@ -265,7 +311,7 @@ public sealed class CoverFlow : Control
             position = target; velocity = 0; turn = h.Turn;
             if (h.DiscOut) { discOf = h.Game; ready = true; outside = 1; outVelocity = 0; }
         }
-        Wake(); InvalidateVisual();
+        Wake(); Redraw();
     }
 
     // MARK: Mouse, touch and trackpad
@@ -273,13 +319,13 @@ public sealed class CoverFlow : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
-        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        if (games.Count == 0 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         press = last = e.GetPosition(this); lastTime = e.Timestamp; dragging = false; e.Pointer.Capture(this); e.Handled = true;
     }
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        if (press is not { } start) return;
+        if (press is not { } start || games.Count == 0) return;
         var p = e.GetPosition(this);
         if (!dragging && Math.Abs(p.X - start.X) < 6) return;
         if (!dragging) { dragging = held = true; velocity = 0; Wake(); }
@@ -308,7 +354,7 @@ public sealed class CoverFlow : Control
         if (At(e.GetPosition(this)) is not { } i) return;
         if (i == target) Open?.Invoke(games[i]); else Go(i);
     }
-    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { base.OnPointerCaptureLost(e); if (dragging) { dragging = false; press = null; Go(target); } }
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e) { base.OnPointerCaptureLost(e); press = null; if (dragging) { dragging = false; Go(target); } }
     private double wheel;
     private ulong wheelTime;
     /// <summary>One notch, one game. A touchpad sends parts of a notch: they add up.</summary>
@@ -343,11 +389,12 @@ public sealed class CaseView : Control
     private Game game;
     private Handover? from;
     private double way = 1, slide, slideVelocity, turn;
-    private bool running;
+    private bool running, given;
     public bool WindowActive { get; set; } = true;
     public CaseView(Game g, double height, Handover? from)
     {
         game = g; this.from = from; Height = height; Width = height * 2 / 3; ClipToBounds = false;
+        IsHitTestVisible = false;   // its drawing reaches far beyond itself: it took every click meant for the buttons beside it
         if (from is not null) { way = 0; turn = from.Turn; if (from.DiscOut) slide = 1; }
         Fetch();
     }
@@ -357,7 +404,7 @@ public sealed class CaseView : Control
         if (Settings.Now.Case != CaseStyle.Cartridge) _ = Cases.LoadDisc(game).ContinueWith(_ => Avalonia.Threading.Dispatcher.UIThread.Post(Wake));
     }
     /// <summary>The same game with news, e.g. a picture the user has just chosen.</summary>
-    public void Show(Game g) { var other = Cases.Key(g) != Cases.Key(game); game = g; if (other) { Fetch(); InvalidateVisual(); } }
+    public void Show(Game g) { var fetch = Cases.Key(g) != Cases.Key(game) || Cases.Wanting(g) || Settings.Now.Case != CaseStyle.Cartridge && Cases.Disc(g) is null; game = g; if (fetch) { Fetch(); InvalidateVisual(); } }
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); Wake(); }
     public void Wake() { if (running || !this.IsAttachedToVisualTree()) return; running = true; Clock.Run(Tick); }
     private bool Tick(double dt)
@@ -366,17 +413,24 @@ public sealed class CaseView : Control
         if (!Clock.Moves) { way = 1; slide = Cases.Disc(game) is null ? 0 : 1; }
         way = Math.Min(1, way + dt / 0.62);
         var goal = Cases.Disc(game) is not null && Settings.Now.Case != CaseStyle.Cartridge && (way > 0.75 || slide > 0) ? 1 : 0;
-        Clock.Spring(ref slide, ref slideVelocity, goal, 7.5, dt);
+        Clock.Spring(ref slide, ref slideVelocity, goal, 5.2, dt);
         if (Math.Abs(slide - goal) < 0.001) slide = goal;
-        if (slide > 0.9 && Clock.Moves) turn = (turn - 40 * dt) % 360;
+        if (slide > 0.9 && Clock.Moves && !Sheet.Slow) turn = (turn - 40 * dt) % 360;
         InvalidateVisual();
-        if (way >= 1 && slide == goal && (goal == 0 || !Clock.Moves || !WindowActive)) { running = false; return false; }
+        if (way >= 1 && slide == goal && (goal == 0 || !Clock.Moves || !WindowActive || Sheet.Slow)) { running = false; return false; }
         return true;
     }
-    public Handover? Give() => TopLevel.GetTopLevel(this) is { } top && this.TranslatePoint(default, top) is { } p && p.Y > -Height * 0.8 ? new(game.Id, new Rect(p, Bounds.Size), slide > 0.9, turn) : null;
+    /// <summary>The case leaves with what is returned: here it is no longer drawn, or there would be two.</summary>
+    public Handover? Give()
+    {
+        if (!Clock.Moves || TopLevel.GetTopLevel(this) is not { } top || this.TranslatePoint(default, top) is not { } p || p.Y <= -Height * 0.8) return null;
+        given = true; InvalidateVisual();
+        return new(game.Id, new Rect(p, Bounds.Size), slide > 0.9, turn);
+    }
 
     public override void Render(DrawingContext context)
     {
+        if (given) return;
         double h = Height, w = Width, x = w / 2, y = h / 2, s = 1, reach = Handover.PageSlide;
         if (from is not null && way < 1 && TopLevel.GetTopLevel(this) is { } top && top.TranslatePoint(from.Front.Center, this) is { } c)
         {
@@ -385,9 +439,10 @@ public sealed class CaseView : Control
         }
         var place = Sheet.Tilt(x, y, s, 0, h * 3.2);
         var items = new List<Sheet.Item>();
-        if (slide > 0 && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, SKMatrix.Concat(place, SKMatrix.CreateTranslation((float)(reach * slide * w), 0)), w * 0.94, turn + (1 - slide) * 150));
+        if (slide > 0 && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, place, w, reach, slide, turn, from is { DiscOut: true } && way < 1 ? way : 0));
         var picture = Cases.Ready(game) ?? Cases.Preview(game) ?? Cases.Empty;
         items.Add(new(picture, SKMatrix.Concat(place, Sheet.Cover(picture, h))));
-        context.Custom(new Sheet(new Rect(-3000, -2000, 7000, 5000), items));
+        // Standing still it says how small it is: only that part of the window is drawn again.
+        context.Custom(new Sheet(way < 1 ? new Rect(-3000, -2000, 7000, 5000) : new Rect(-0.15 * h, -0.15 * h, w * 1.6 + 0.3 * h, h * 1.5), items, from is not null && way < 1));
     }
 }

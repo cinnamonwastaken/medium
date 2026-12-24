@@ -34,6 +34,18 @@ public static class Shots
         Console.WriteLine(FormattableString.Invariant($"{name}: {all.Length / seconds:0.0} fps, gap median {At(0.5):0.0} p95 {At(0.95):0.0} p99 {At(0.99):0.0} worst {gaps[^1]:0.0} ms, over 20 ms {gaps.Count(g => g > 20)} of {gaps.Length}, draw median {Ms(all.Select(f => f.Took).Order().ElementAt(all.Length / 2)):0.00} ms, cpu {used / seconds:P0}"));
     }
 
+    private static readonly List<double> beats = [];
+    private static readonly System.Diagnostics.Stopwatch since = new();
+    public static void Beat() => beats.Add(since.Elapsed.TotalMilliseconds);
+    /// <summary>One change of pages: how long until its first picture, and the longest pauses between those after it.</summary>
+    private static async Task Swap(string name, Action act)
+    {
+        await Task.Delay(700); beats.Clear(); since.Restart(); act(); var built = since.Elapsed.TotalMilliseconds;
+        await Task.Delay(750);
+        var gaps = beats.Zip(beats.Skip(1), (a, b) => b - a).ToArray();
+        Console.WriteLine(FormattableString.Invariant($"{name}: page built in {built:0} ms, {beats.Count} beats, first at {beats.FirstOrDefault():0} ms, longest {string.Join(" ", gaps.OrderDescending().Take(4).Select(g => g.ToString("0")))} ms (the first at beat {Array.IndexOf(gaps, gaps.DefaultIfEmpty().Max()) + 1})"));
+    }
+
     public static bool Wanted(string[] args) => args is ["--shots", _, _];
     public static int Run(string[] args)
     {
@@ -62,17 +74,52 @@ public static class Shots
             var p = line.Split(' ', 2); var rest = p.Length > 1 ? p[1] : "";
             switch (p[0])
             {
-                case "size": { var s = rest.Split(' '); w.MinWidth = w.MinHeight = 100; w.Width = double.Parse(s[0]); w.Height = double.Parse(s[1]); break; }
+                case "size": { var s = rest.Split(' '); w.WindowState = WindowState.Normal; w.MinWidth = w.MinHeight = 100; w.Width = double.Parse(s[0]); w.Height = double.Parse(s[1]); break; }
                 case "ready": w.SkipOpening(); await Library.Now.Refresh(true); break;
                 case "place": w.Place(rest); break;
                 case "game": w.Open(Library.Now[rest] ?? new Game { Id = rest, Name = "?", SteamId = int.Parse(rest.Split(':')[1]), Store = Store.Steam, Owned = false }); break;
                 case "settings": w.Go(new SettingsPage(rest)); break;
                 case "search": w.Go(new SearchPage()); w.UpdateLayout(); w.Page!.GetVisualDescendants().OfType<TextBox>().First().Text = rest; break;
                 case "back": w.GoBack(); break;
-                case "welcome": w.Show(new Welcome()); break;
+                case "welcome": w.Introduce(); break;
+                case "tonight": w.Show(new Tonight()); break;
+                // Does a click in the middle of a control reach it? What lies above it would take it.
+                case "hit":
+                {
+                    var t = w.GetVisualDescendants().OfType<Control>().Where(t => t.IsEffectivelyVisible).FirstOrDefault(t => Avalonia.Automation.AutomationProperties.GetName(t) == rest || t is Tap && t.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text == rest));
+                    var top = t?.TranslatePoint(new(t.Bounds.Width / 2, t.Bounds.Height / 2), w) is { } at ? w.InputHitTest(at) as Visual : null;
+                    Console.WriteLine($"hit {rest}: {(t is null ? "NOT THERE" : top is not null && (top == t || t.IsVisualAncestorOf(top)) ? "ok" : $"WRONG, {top?.GetType().Name} takes it")}");
+                    break;
+                }
+                // Pictures of one movement, all on one sheet: hold, then what starts it, then burst name 9 60 (every 60 ms).
+                case "hold": Clock.Held = 0; break;
+                case "burst":
+                {
+                    var s = rest.Split(' '); var many = int.Parse(s[1]);
+                    const int across = 3, wide = 640; var high = (int)(wide * w.Bounds.Height / w.Bounds.Width);
+                    using var sheet = new RenderTargetBitmap(new PixelSize(wide * across, high * ((many + across - 1) / across)));
+                    using (var all = sheet.CreateDrawingContext())
+                        for (var n = 0; n < many; n++)
+                        {
+                            Clock.Held = n == 0 ? 0.001 : int.Parse(s[2]) / 1000.0;
+                            for (var wait = 0; wait < 60 && Clock.Held > 0; wait++) await Task.Delay(16);
+                            await Task.Delay(40);
+                            using var b = new RenderTargetBitmap(new PixelSize((int)w.Bounds.Width, (int)w.Bounds.Height)); b.Render(w);
+                            all.DrawImage(b, new Rect(b.Size), new Rect(n % across * wide, n / across * high, wide, high));
+                        }
+                    sheet.Save(Path.Combine(folder, s[0] + ".png")); Clock.Held = null;
+                    break;
+                }
+                // Every change of pages with its frames.
+                case "turns":
+                    foreach (var name in new[] { "library", "home", "shop", "wishes", "library", "home", "shop", "home" }) await Swap("to " + name, () => w.Place(name));
+                    await Swap("to settings", () => w.Go(new SettingsPage())); await Swap("back", () => w.GoBack());
+                    await Swap("to a game", () => w.Open(w.Home.Flow.Current!)); await Swap("back home", () => w.GoBack());
+                    await Swap("to it again", () => w.Open(w.Home.Flow.Current!)); await Swap("back home", () => w.GoBack());
+                    break;
                 case "signin": w.Show(new SteamSignIn()); break;
                 case "launch": ((Panel)w.Page!.GetVisualParent()!.GetVisualParent()!).Children.Add(new LaunchView(w.Page!.Subject!, _ => { })); break;
-                case "big": w.SetBigPicture(true); w.WindowState = WindowState.Normal; break;
+                case "big": w.KeepWindow = true; w.SetBigPicture(true); w.WindowState = WindowState.Normal; break;
                 case "scroll": w.Page!.GetVisualDescendants().OfType<Scroller>().First(s => !s.Sideways).Jump(double.Parse(rest)); break;
                 case "key": { var s = rest.Split(' '); for (var n = s.Length > 1 ? int.Parse(s[1]) : 1; n > 0; n--) { w.Keys(w, new KeyEventArgs { Key = Enum.Parse<Key>(s[0]) }); await Task.Delay(60); } break; }
                 case "press":
@@ -85,6 +132,8 @@ public static class Shots
                 // Checks of what only Windows has: its protected storage, the registry and starting programs.
                 case "secret": Secrets.Write("check", "äß✓ secret"); Console.WriteLine($"secret: {Secrets.Read("check") == "äß✓ secret"}, readable in the file: {Directory.GetFiles(Paths.Home, "*check*").Any(f => System.Text.Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(f)).Contains("secret"))}"); Secrets.Write("check", null); break;
                 case "games": foreach (var g in Library.Now.Games) Console.WriteLine($"{g.Store} {g.Id} installed {g.Installed} {g.Minutes} min {g.Exe}"); break;
+                case "own": Console.WriteLine($"own: {Library.Now.Add(rest).Id}"); break;
+                case "playown": Launcher.Now.Changed += () => Console.WriteLine($"{DateTime.Now:HH:mm:ss} running {Launcher.Now.Running?.Id ?? "nothing"} starting {Launcher.Now.Starting}"); w.Play(Library.Now.Games.First(g => g.Store == Store.Own)); break;
                 case "play": Launcher.Now.Changed += () => Console.WriteLine($"{DateTime.Now:HH:mm:ss} running {Launcher.Now.Running?.Id ?? "nothing"} starting {Launcher.Now.Starting}"); w.Play(Library.Now[rest]!); break;
                 case "flow": { Visual? v = w.Home.Flow; while (v is not null and not MainWindow) { Console.WriteLine($"{v.GetType().Name} {v.Bounds} visible {v.IsVisible} opacity {v.Opacity}"); v = v.GetVisualParent(); } Console.WriteLine($"{w.Home.Flow.Games.Count} games, {w.Home.Flow.CoverHeight} high"); break; }
                 // Frame times of the covers in a real window: onscreen, wait 6000, bench.

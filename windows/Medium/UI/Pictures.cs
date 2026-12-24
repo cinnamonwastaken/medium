@@ -44,6 +44,7 @@ public static class Pictures
 {
     private static readonly Recently<Bitmap> shown = new(96 << 20);
     private static readonly ConcurrentDictionary<string, Task<byte[]?>> loading = new();
+    /// <summary>Until when an address is not asked again.</summary>
     private static readonly ConcurrentDictionary<string, DateTime> gone = new();
     private static readonly SemaphoreSlim decoding = new(Math.Clamp(Environment.ProcessorCount / 2, 2, 4));
 
@@ -53,15 +54,15 @@ public static class Pictures
     {
         if (!address.StartsWith("https://", StringComparison.Ordinal))
             return Task.Run(() => { try { return (byte[]?)File.ReadAllBytes(address); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; } });
-        if (gone.TryGetValue(address, out var t) && DateTime.UtcNow - t < TimeSpan.FromMinutes(10)) return Task.FromResult<byte[]?>(null);
+        if (gone.TryGetValue(address, out var t) && DateTime.UtcNow < t) return Task.FromResult<byte[]?>(null);
         return loading.GetOrAdd(address, a => Task.Run(async () =>
         {
             try
             {
                 var file = Name(a);
                 if (File.Exists(file)) return await File.ReadAllBytesAsync(file);
-                var data = await Web.Get(a, 25);
-                if (data is null) gone[a] = DateTime.UtcNow; else Paths.Save(file, data);
+                var (data, missing) = await Web.Picture(a);
+                if (data is null) gone[a] = DateTime.UtcNow + (missing ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(30)); else Paths.Save(file, data);
                 return data;
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
@@ -76,17 +77,37 @@ public static class Pictures
         {
             if (string.IsNullOrEmpty(a) || await Bytes(a).ConfigureAwait(false) is not { } data) continue;
             await decoding.WaitAsync().ConfigureAwait(false);
-            try { if (Decode(data, width) is { } b) return (b, a); }
+            try { if (Decode(data, width) is { } b) return (b, a); Spoiled(a); }
             finally { decoding.Release(); }
         }
         return null;
+    }
+
+    /// <summary>What was saved is no picture: away with it, or it would stand in the way for good.</summary>
+    private static void Spoiled(string address)
+    {
+        if (!address.StartsWith("https://", StringComparison.Ordinal)) return;
+        gone[address] = DateTime.UtcNow.AddMinutes(10);
+        try { File.Delete(Name(address)); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+    }
+    /// <summary>Keeps the folder below a size: the oldest pictures go first.</summary>
+    public static void Tidy(long most = 500L << 20)
+    {
+        try
+        {
+            if (!Directory.Exists(Paths.Art)) return;
+            var all = new DirectoryInfo(Paths.Art).GetFiles().OrderByDescending(f => f.LastWriteTimeUtc).ToList();
+            long sum = 0;
+            foreach (var f in all) if ((sum += f.Length) > most) try { f.Delete(); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     public static SKBitmap? Decode(byte[] data, int width)
     {
         using var stream = new SKMemoryStream(data);
         using var codec = SKCodec.Create(stream);
-        if (codec is null || codec.Info.Width is < 1 or > 16000 || codec.Info.Height is < 1 or > 16000) return null;
+        if (codec is null || codec.Info.Width < 1 || codec.Info.Height < 1 || (long)codec.Info.Width * codec.Info.Height > 60_000_000) return null;
         var scale = Math.Min(1f, width / (float)codec.Info.Width);
         var size = codec.GetScaledDimensions(scale);   // JPEG can skip most of the work
         var info = new SKImageInfo(size.Width, size.Height, SKColorType.Bgra8888, SKAlphaType.Premul);
@@ -135,7 +156,7 @@ public static class Pictures
     public static void Empty()
     {
         shown.Clear(); gone.Clear(); Cases.Clear();
-        try { if (Directory.Exists(Paths.Art)) foreach (var f in Directory.GetFiles(Paths.Art)) File.Delete(f); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        Tidy(-1);
     }
     /// <summary>Drops what can be loaded again, e.g. while a game runs.</summary>
     public static void MakeRoom() { shown.Clear(); Cases.Clear(); GC.Collect(2, GCCollectionMode.Optimized, false); }

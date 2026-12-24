@@ -41,16 +41,18 @@ public sealed class Opening : Panel
 public sealed class LaunchView : Panel
 {
     private bool left;
+    private readonly Action<LaunchView> gone;
+    public void Leave() { if (left) return; left = true; IsHitTestVisible = false; Clock.Glide(0.35, t => Opacity = 1 - t, () => gone(this)); }
     public LaunchView(Game g, Action<LaunchView> gone)
     {
         Background = new SolidColorBrush(Color.FromArgb(249, 10, 9, 14));
+        this.gone = gone;
         var case_ = new LaunchCase(g) { HorizontalAlignment = HorizontalAlignment.Center };
         var words = Kit.Title(g.Name, 30); words.HorizontalAlignment = HorizontalAlignment.Center; words.MaxWidth = 700;
         var line = Kit.T(g.Store is Store.Steam or Store.Epic ? L($"{g.Store.Title()} startet das Spiel …", $"{g.Store.Title()} is starting the game…") : L("Wird gestartet …", "Starting…"), 15, FontWeight.Medium, 0.7); line.HorizontalAlignment = HorizontalAlignment.Center;
         Children.Add(Kit.Col(10, case_.Margin(0, 0, 0, 34), words, line).With(c => c.VerticalAlignment = VerticalAlignment.Center));
         PointerPressed += (_, e) => { e.Handled = true; Leave(); };
-        Clock.Glide(0.3, t => Opacity = t);
-        void Leave() { if (left) return; left = true; Clock.Glide(0.35, t => Opacity = 1 - t, () => gone(this)); }
+        Clock.Glide(0.3, t => { if (!left) Opacity = t; });
         _ = Wait();
         async Task Wait() { await Task.Delay(3400); Leave(); }
     }
@@ -60,13 +62,13 @@ file sealed class LaunchCase : Control
     private readonly Game game;
     private double t;
     public LaunchCase(Game g) { game = g; Height = 330; Width = 220; ClipToBounds = false; _ = Cases.Load(g); _ = Cases.LoadDisc(g); Clock.Run(Tick); }
-    private bool Tick(double dt) { t += dt; InvalidateVisual(); return t < 2.2; }
+    private bool Tick(double dt) { t += dt; InvalidateVisual(); return t < 2.6; }
     public override void Render(DrawingContext context)
     {
-        double k = Clock.Moves ? Math.Clamp((t - 0.35) / 0.8, 0, 1) : 1, slide = 0.5 * (1 - k * k * (3 - 2 * k)), hop = Clock.Moves ? Math.Sin(Math.Clamp((t - 1.1) / 0.35, 0, 1) * Math.PI) * 0.03 : 0;
+        double k = Clock.Moves ? Math.Clamp((t - 0.45) / 1.15, 0, 1) : 1, hop = Clock.Moves ? Math.Sin(Math.Clamp((t - 1.5) / 0.35, 0, 1) * Math.PI) * 0.03 : 0;
         var place = Sheet.Tilt(Width / 2, Height / 2, 1 + hop, 0, Height * 3.2);
         var items = new List<Sheet.Item>();
-        if (slide > 0 && Settings.Now.Case != CaseStyle.Cartridge && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, SkiaSharp.SKMatrix.Concat(place, SkiaSharp.SKMatrix.CreateTranslation((float)(slide * Width), 0)), Width * 0.94, -k * 220));
+        if (k < 1 && Settings.Now.Case != CaseStyle.Cartridge && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, place, Width, 0.5, 1 - k, -k * 220));
         var picture = Cases.Ready(game) ?? Cases.Preview(game) ?? Cases.Empty;
         items.Add(new(picture, SkiaSharp.SKMatrix.Concat(place, Sheet.Cover(picture, Height))));
         context.Custom(new Sheet(new Rect(-800, -500, 1900, 1500), items));
@@ -77,6 +79,10 @@ file sealed class LaunchCase : Control
 public class Dialog : Panel
 {
     public Tap? FirstTap { get; private set; }
+    /// <summary>What was chosen before it opened.</summary>
+    public Tap? Before { get; set; }
+    private Border? card;
+    public void Fade(double t) { Opacity = t; if (card is not null) card.RenderTransform = new ScaleTransform(0.96 + 0.04 * t, 0.96 + 0.04 * t); }
     private bool closing;
     public Dialog(string? title, Control content, params (string Name, Action? Do)[] buttons) : this(title, content, 440, buttons) { }
     public Dialog(string? title, Control content, double width, params (string Name, Action? Do)[] buttons)
@@ -100,9 +106,16 @@ public class Dialog : Panel
             BoxShadow = new BoxShadows(new BoxShadow { Blur = 60, OffsetY = 20, Color = Color.FromArgb(140, 0, 0, 0) })
         };
         box.PointerPressed += (_, e) => e.Handled = true;
-        PointerPressed += (_, e) => { e.Handled = true; Close(); };
-        Children.Add(box);
-        Clock.Glide(0.22, t => { Opacity = t; box.RenderTransform = new ScaleTransform(0.96 + 0.04 * t, 0.96 + 0.04 * t); });
+        PointerPressed += (_, e) =>
+        {
+            e.Handled = true;
+            // The strip at the top still moves the window.
+            var w = MainWindow.Now;
+            if (e.GetPosition(w).Y < 40 && !w.BigPicture) { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) w.BeginMoveDrag(e); return; }
+            Close();
+        };
+        Children.Add(box); card = box;
+        Clock.Glide(0.22, t => { if (!closing) Fade(t); });
         FirstTap ??= content.GetSelfAndVisualDescendants().OfType<Tap>().FirstOrDefault();
     }
     protected void SetFirst(Tap t) => FirstTap = t;
@@ -156,7 +169,7 @@ public sealed class Gallery : Dialog
         at = (at + by + shots.Length) % shots.Length;
         var mine = at;
         count.Text = $"{at + 1} / {shots.Length}";
-        if (Pictures.Ready("a 520 " + shots[at].Small) is { } small) image.Source = small;
+        if (Pictures.Ready("a 260 " + shots[at].Small) is { } small) image.Source = small;
         if (await Pictures.Load("shot " + shots[at].Full, () => Task.FromResult(new[] { shots[mine].Full }), 1920) is { } b && mine == at) image.Source = b;
     }
 }
@@ -174,7 +187,8 @@ public sealed class SteamSignIn : Dialog
         _ = Run();
     }
     private static Control Steps() => Kit.T(L("Öffne Steam auf deinem Handy, tippe auf das Schild (Steam Guard) und scanne den Code. Medium bekommt dein Passwort nie zu sehen.", "Open Steam on your phone, tap the shield (Steam Guard) and scan the code. Medium never sees your password."), 13.5, FontWeight.Normal, 0.85, true);
-    public override void Close() { open = false; base.Close(); }
+    public Action? Closed { get; init; }
+    public override void Close() { if (!open) return; open = false; base.Close(); Closed?.Invoke(); }
 
     private void Draw(string text)
     {
@@ -206,6 +220,7 @@ public sealed class SteamSignIn : Dialog
                 await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(s.Interval, 2, 10)));
                 if (!open) return;
                 var (now, fresh) = await SteamAccount.Poll(s);
+                if (!open) { if (now == SteamAccount.State.Approved) SteamAccount.SignOut(); return; }   // cancelled while the phone said yes
                 if (now == SteamAccount.State.NewCode) Draw(fresh!);
                 if (now == SteamAccount.State.Scanned) state.Text = L("Gescannt. Bestätige die Anmeldung auf dem Handy.", "Scanned. Confirm the sign-in on your phone.");
                 if (now == SteamAccount.State.Approved)
@@ -222,28 +237,6 @@ public sealed class SteamSignIn : Dialog
     }
 }
 
-/// <summary>The first start: what Medium found, and two things to do.</summary>
-public sealed class Welcome : Dialog
-{
-    public Welcome() : base(L("Willkommen bei Medium", "Welcome to Medium"), Found(), 500, (L("Los geht’s", "Let’s go"), Done), (L("Mit Steam verbinden", "Connect Steam"), () => { Done(); MainWindow.Now.Show(new SteamSignIn()); })) { }
-    private static void Done() { Settings.Now.Welcomed = true; Settings.Save(false); }
-    public override void Close() { Done(); base.Close(); }
-    private static Control Found()
-    {
-        var lib = Library.Now;
-        var col = Kit.Col(4, Kit.T(L("Alle deine Spiele an einem Ort. Gefunden auf diesem PC:", "All your games in one place. Found on this PC:"), 14.5, FontWeight.Normal, 0.85, true).Margin(0, 0, 0, 12));
-        foreach (var s in new[] { Store.Steam, Store.Epic, Store.Gog, Store.Itch })
-        {
-            var n = lib.Games.Count(g => g.Store == s && g.Installed);
-            var row = new Grid { ColumnDefinitions = new("*,Auto"), Height = 34, Opacity = n > 0 ? 1 : 0.5 };
-            var count = Kit.T(n > 0 ? n == 1 ? L("1 Spiel", "1 game") : L($"{n} Spiele", $"{n} games") : L("Nichts gefunden", "Nothing found"), 14.5, FontWeight.SemiBold); Grid.SetColumn(count, 1);
-            row.Children.Add(Kit.T(s.Title(), 14.5, FontWeight.SemiBold)); row.Children.Add(count);
-            col.Children.Add(row);
-        }
-        col.Children.Add(Kit.T(L("Verbindest du Steam, siehst du auch Spiele, die gerade nicht installiert sind. Andere Programme kannst du später selbst hinzufügen.", "Connect Steam to also see games that are not installed right now. You can add other programs yourself later."), 13, FontWeight.Normal, 0.65, true).Margin(0, 12));
-        return col;
-    }
-}
 
 public static class Pick
 {

@@ -5,12 +5,13 @@
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
 > "tested" comes from a Mac or from Wine. The open list below still needs somebody.
+
 ## Where it stands
 
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["57 automatic tests"]
+        A["85 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -26,8 +27,10 @@ flowchart TB
 
 | What | How | Result |
 |---|---|---|
-| Store files, joining the library, addresses, Steam's answers, controller presses, texts | automatic tests with made-up files | 57 of 57 pass, on Windows |
-| Every page, dialogs, Big Picture, empty library | pictures on a Mac at 1240 × 800, 1470 × 843, 900 × 600 with larger text; each looked at | fine after fixes |
+| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price | automatic tests with made-up files | 85 of 85 pass, on Windows |
+| Every page, dialogs, Big Picture | pictures on the PC above at 760 × 560, 1280 × 800 and 1920 × 1080, German and English; each looked at | fine after fixes |
+| Every change of pages and the disc | slow motion, picture by picture | nothing blinks or jumps |
+| Games go first | a real program started through Medium | it gets "above normal", Medium "below normal", afterwards normal again |
 | `Medium.exe` starts, second start ends itself | Wine 11.23, processor drawing | works |
 | Finding Steam and GOG through the registry | Wine, made-up installations | works |
 | Encrypting the sign-in | Wine's DPAPI | round trip works, not readable in the file |
@@ -38,7 +41,9 @@ flowchart TB
 
 > [!WARNING]
 > **Drawing with the graphics chip** works on the PC above. With other chips it is likely, but **not proven**. (In Wine on the
-> Mac the window froze, also an empty one without Medium's code.) If the window is black or frozen:> ```bat
+> Mac the window froze, also an empty one without Medium's code.) If the window is black or frozen, start it in the Command Prompt like this:
+>
+> ```bat
 > set MEDIUM_SOFTWARE=1&& Medium.exe
 > ```
 
@@ -48,6 +53,8 @@ flowchart TB
 - [ ] Install and uninstall through Steam's dialog
 - [ ] Epic games are found (the automatic test passes, the check in Wine was not completed)
 - [ ] Xbox controller, also unplugging and plugging in
+- [ ] Switching to the fastest power plan and back (reading the plan is tested, changing it is not)
+- [ ] How much faster a game starts when Medium woke Steam before, and what the priority brings in a game
 - [ ] The opening's sound
 - [ ] A library with several hundred games
 - [ ] Windows on ARM (would run through Windows' own emulation)
@@ -65,6 +72,9 @@ of this version, two of the one before. The screen shows 74 pictures a second.
 The cause: Avalonia keeps only 28 MB of pictures on the graphics chip, and the covers of a large window need more, so they were
 sent anew for every picture. Medium now allows 384 MB (`Program.cs`).
 
+Changing pages, same day, same window: 74 pictures a second between Home, Settings and game pages, longest pause 15 to 30 ms. The first
+visit to the Library waits about 0.15 seconds for its covers *before* it moves.
+
 ## Known limits
 
 | Limit | Why |
@@ -81,10 +91,14 @@ sent anew for every picture. Medium now allows 384 MB (`Program.cs`).
 | In Medium for the Mac | Here | Reason |
 |---|---|---|
 | Translating Windows games (Wine, DXMT, bottles) | no | Windows doesn't need it |
-| Frame limit, MetalFX, smoothness check, quick menu, pause | no | built on the Mac's translation layer |
-| Trackpad mode, menu bar pop-up, Game Mode | no | Mac features |
+| Frame limit, MetalFX, smoothness check | no | built on the Mac's translation layer |
+| Quick menu, pausing a game | no | reaching into a running game can look like cheating to its protection |
+| Trackpad mode, menu bar pop-up | no | Mac features |
+| "Will it run" | no | it is about the translation |
 | Medium Mini (children, PIN, times) | no | not carried over yet |
 | Friends, invitations, comparison, yearly review | no | not carried over yet |
-| Collections, mods, price history, price search | no | not carried over yet |
+| Mods, price search, reminders | no | not carried over yet |
+| Introduction, taste and "For You", "What fits today?", collections, statistics, lowest price, storage helper | **yes** | |
+| Game Mode | **yes**, Windows' own | plus Medium's own: Settings → Performance |
 | Epic, GOG and itch.io accounts | no | not carried over yet |
 | Covers, discs, game pages, shop, free games, wishlist, Big Picture | **yes** | |

@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 using Avalonia.Media.Imaging;
 using static Medium.Text;
 
@@ -38,17 +39,25 @@ public sealed class GamePage : Page
         Paint();
         _ = Load();
     }
-    public override void Came() { Library.Now.Changed += Refresh; Launcher.Now.Changed += Paint; }
-    public override void Left() { Library.Now.Changed -= Refresh; Launcher.Now.Changed -= Paint; }
-    public override void WindowActive(bool yes) { if (Case is null) return; Case.WindowActive = yes; if (yes) Case.Wake(); }
-    private void Refresh() { game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Case?.Show(game); Paint(); }
+    public override Page Fresh() => new GamePage(game, null);
+    private bool here;
+    public override void Came()
+    {
+        Library.Now.Changed += Refresh; Launcher.Now.Changed += Paint; here = true;
+        if (Settings.Now.SteamHead != SteamHead.Never && game is { Store: Store.Steam, Installed: true }) _ = Warm();
+        // Somebody who stays for a moment will probably play.
+        async Task Warm() { await Task.Delay(900); if (here) Boost.WarmSteam(); }
+    }
+    public override void Left() { here = false; Library.Now.Changed -= Refresh; Launcher.Now.Changed -= Paint; }
+    public override void WindowActive(bool yes) { if (Case is null) return; Case.WindowActive = yes; if (yes) { Case.Show(game); Case.Wake(); } }
+    private void Refresh() { var before = game.SteamId; game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Case?.Show(game); Paint(); if (before is null && game.SteamId is not null) { body.Children.Clear(); _ = Load(); } }
 
     private void Paint()
     {
         var lib = Library.Now;
-        var chosen = KeyCursor.Current is { } now ? buttons.Children.IndexOf(now) : -1;
+        var chosen = KeyCursor.Current is { } now ? buttons.Children.OfType<Tap>().ToList().IndexOf(now) : -1;
         buttons.Children.Clear();
-        if (chosen >= 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && buttons.Children.ElementAtOrDefault(chosen) is Tap same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
+        if (chosen >= 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && buttons.Children.OfType<Tap>().ElementAtOrDefault(chosen) is { } same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
         if (game.Owned)
         {
             white = HomePage.PlayButton(game, 15);
@@ -88,6 +97,7 @@ public sealed class GamePage : Page
     {
         var all = new List<(string, string, Action)>();
         if (Directory.Exists(game.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(game.Folder!)));
+        all.Add(("square.stack.3d.up", L("Sammlungen …", "Collections…"), () => Window.Show(new Shelving(game))));
         all.Add(("photo", L("Eigenes Bild wählen …", "Choose a Picture…"), () => Pick.Cover(game)));
         if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Eigenes Bild entfernen", "Remove Your Picture"), async () => { Library.Now.Mine.Covers.Remove(game.Id); Library.Now.SaveNotes(); await Library.Now.Refresh(); }));
         if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Check Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));
@@ -117,7 +127,8 @@ public sealed class GamePage : Page
         var text = words == "" ? new Panel() : (Control)Kit.T(words, 15.5, FontWeight.Normal, 0.9, true).With(t => t.VerticalAlignment = VerticalAlignment.Top);
         var facts = Facts(a); Grid.SetColumn(facts, 2);
         top.Children.Add(text); top.Children.Add(facts);
-        body.Children.Add(top);
+        body.Children.Add(top.Appear());
+        if (!game.Owned && item?.Price is { } price) _ = Worth(id, price);
         if (a?.Shots is { Length: > 0 } shots)
         {
             var some = shots.Take(14).ToArray();
@@ -134,6 +145,27 @@ public sealed class GamePage : Page
             }
             body.Children.Add(Part(L("Neuigkeiten", "News"), col));
         }
+    }
+    /// <summary>Is this price a good one? Today's against the lowest ever.</summary>
+    private async Task Worth(int id, Price price)
+    {
+        var at = body.Children.Count;
+        if (await LowestPrice.Of(id) is not { } low || !this.IsAttachedToVisualTree()) return;
+        var now = 1 - price.Discount / 100.0;
+        var title = low.Say(now) switch
+        {
+            LowestPrice.Verdict.Best => L("So günstig wie nie oder fast nie", "As cheap as it gets, or nearly"), LowestPrice.Verdict.Good => L("Guter Preis, war aber schon günstiger", "A good price, but it has been lower"),
+            LowestPrice.Verdict.Wait => L("Warten lohnt sich, es war schon deutlich günstiger", "Worth the wait: it has been much cheaper"), _ => L("Kaum je im Angebot", "Hardly ever on sale")
+        };
+        const double wide = 420;
+        var bar = new Panel { Width = wide, Height = 18, HorizontalAlignment = HorizontalAlignment.Left };
+        void Bar(double part, double alpha) => bar.Children.Add(new Border { Width = Math.Max(8, wide * part), Height = 8, CornerRadius = new(4), Background = Kit.White(alpha), HorizontalAlignment = HorizontalAlignment.Left });
+        void Dot(double part, double size, IBrush ink) => bar.Children.Add(new Border { Width = size, Height = size, CornerRadius = new(size / 2), Background = ink, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(Math.Clamp(wide * part - size / 2, 0, wide - size), 0, 0, 0) });
+        Bar(1, 0.14); Bar(now, 0.4); Dot(now, 18, Brushes.White); Dot(low.Share, 12, new SolidColorBrush(Color.FromRgb(104, 214, 122)));
+        var dollars = "$" + low.Dollars.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture); var month = low.Date.ToString("MMMM yyyy", Culture);
+        var part_ = Kit.Col(12, bar, Kit.T(L($"Heute {price.Text}. Bestpreis {dollars} im {month}, alle Shops zusammen. Quelle: CheapShark", $"Today {price.Text}. Lowest {dollars} in {month}, across all stores. Source: CheapShark"), 13.5, FontWeight.Normal, 0.7, true),
+            low.Offer is { } link ? Kit.Button(L("Günstigstes Angebot auf CheapShark", "Cheapest Offer on CheapShark"), "globe", Look.Soft, () => Opener.Open(link), 13) : null);
+        body.Children.Insert(Math.Min(at, body.Children.Count), Part(title, part_).Appear());
     }
     private async Task Logo(int id)
     {

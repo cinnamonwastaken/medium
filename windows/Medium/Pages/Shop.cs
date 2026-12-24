@@ -11,48 +11,62 @@ public sealed class ShopPage : Page
     private static string part = "discover";
     private readonly StackPanel body = Kit.Col(30);
     private readonly Scroller list;
+    private int asked;
     public override string Tab => "shop";
     public ShopPage()
     {
-        var head = Kit.Col(18, Kit.Title("Shop"), Kit.Choice<string>([("discover", L("Entdecken", "Discover")), ("free", L("Gerade kostenlos", "Currently Free"))], part, p => { part = p; list!.Jump(0); Fill(); }));
+        var head = Kit.Col(18, Kit.Title("Shop"), Kit.Choice<string>([("discover", L("Entdecken", "Discover")), ("free", L("Gerade kostenlos", "Currently Free"))], part, p => { part = p; list!.Jump(0); Fill(); body.Appear(); }));
         head.Margin = new(48, 84, 48, 26);
         body.Margin = new(0, 0, 0, 60);
         list = new Scroller(Kit.Col(0, head, body));
         Children.Add(list);
         Fill();
     }
+    public override Page Fresh() => new ShopPage();
     private static Control Note(string text) => Kit.T(text, 15, FontWeight.Medium, 0.6, true).Margin(48, 0, 48, 0);
 
     private async void Fill()
     {
-        var mine = part;
+        var mine = ++asked;
         body.Children.Clear();
         var wait = Note(L("Wird geladen …", "Loading…"));
         body.Children.Add(wait);
         if (part == "discover")
         {
             var any = false;
+            if (await Picks.ForYou() is { Count: > 4 } mineToo)
+            {
+                if (mine != asked) return;
+                body.Children.Remove(wait); any = true;
+                body.Children.Add(new Shelf(Settings.Now.Taste.Name is { Length: > 0 } who ? L($"Für dich, {who}", $"For You, {who}") : L("Für dich", "For You"), mineToo.Select(p => (Control)Kit.Col(2, Tiles.Wide(p.Item), Kit.T(p.Why, 12, FontWeight.Medium, 0.55).With(t => t.Width = 268)))).Appear());
+            }
+            if (mine != asked) return;
             (SteamShop.List, string)[] all = [(SteamShop.List.Top, L("Topseller", "Top Sellers")), (SteamShop.List.Deals, L("Angebote", "Deals")), (SteamShop.List.New, L("Neu und beliebt", "New and Popular")), (SteamShop.List.Soon, L("Bald", "Coming Soon"))];
             foreach (var (which, title) in all)
             {
                 var found = await SteamShop.Of(which);
-                if (mine != part) return;
+                if (mine != asked) return;
+                if (found is null && !any) break;   // no answer: the other lists would only wait as long
                 if (found is not { Length: > 0 }) continue;
                 body.Children.Remove(wait); any = true;
-                body.Children.Add(new Shelf(title, found.Take(24).Select(i => Tiles.Wide(i, which == SteamShop.List.Top ? 340 : 268))));
+                body.Children.Add(new Shelf(title, found.Take(24).Select(i => Tiles.Wide(i, which == SteamShop.List.Top ? 340 : 268))).Appear());
             }
-            await Alike();
-            if (mine != part) return;
-            if (!any) ((TextBlock)wait).Text = L("Steam antwortet gerade nicht. Schau später noch einmal vorbei.", "Steam is not answering right now. Try again later.");
+            if (any)
+            {
+                await Alike(mine);
+                if (mine == asked && Settings.Now.Taste.Empty) body.Children.Add(Kit.Button(L("Sag Medium, was du gern spielst", "Tell Medium What You Like to Play"), "dice", Look.Soft, Window.Introduce).Margin(48));
+                return;
+            }
+            ((TextBlock)wait).Text = L("Steam antwortet gerade nicht. Schau später noch einmal vorbei.", "Steam is not answering right now. Try again later.");
             return;
         }
         var free = await Offers.Free();
-        if (mine != part) return;
+        if (mine != asked) return;
         body.Children.Clear();
         foreach (var s in new[] { Store.Epic, Store.Steam, Store.Gog })
         {
             var some = free.Now.Where(o => o.Store == s).Take(30).ToList();
-            if (some.Count > 0) body.Children.Add(new Shelf(s.Title(), some.Select(Gift)));
+            if (some.Count > 0) body.Children.Add(new Shelf(s.Title(), some.Select(Gift)).Appear());
         }
         if (body.Children.Count == 0) body.Children.Add(Note(free.Missing.Count == 3 ? L("Keiner der Shops antwortet gerade.", "None of the stores is answering right now.") : L("Gerade verschenkt niemand etwas.", "Nobody is giving anything away right now.")));
         else if (free.Missing.Count > 0) body.Children.Add(Note(L("Keine Antwort von: ", "No answer from: ") + string.Join(", ", free.Missing.Select(s => s.Title()))));
@@ -60,13 +74,13 @@ public sealed class ShopPage : Page
     }
 
     /// <summary>What the user plays most says what they like; only Steam's public tags are used.</summary>
-    private async Task Alike()
+    private async Task Alike(int mine)
     {
         foreach (var g in Library.Now.Games.Where(g => g.SteamId is not null && g.Minutes > 0).OrderByDescending(g => g.Minutes).Take(3).ToList())
         {
             if (await SteamShop.One(g.SteamId!.Value) is not [{ Tags.Length: > 1 } me] || await SteamShop.Tagged([.. me.Tags.Take(2)]) is not { } like) continue;
-            if (part != "discover") return;
-            var fresh = like.Where(i => Library.Now.Steam(i.Id) is null && i.Id != g.SteamId).Take(16).ToList();
+            if (mine != asked) return;
+            var fresh = like.Where(i => !Library.Now.Has(i.Id) && i.Id != g.SteamId).Take(16).ToList();
             if (fresh.Count > 4) body.Children.Add(new Shelf(L($"Weil du {g.Name} spielst", $"Because you play {g.Name}"), fresh.Select(i => Tiles.Wide(i))));
         }
     }
@@ -92,17 +106,21 @@ public sealed class WishPage : Page
         Children.Add(new Scroller(Kit.Col(18, Kit.Title(L("Wunschliste", "Wishlist")), none, grid.Margin(0, 4, -20, 0)).With(c => c.Margin = new(48, 84, 48, 60))));
         Fill();
     }
-    public override void Came() => Library.Now.Changed += Fill;
+    public override Page Fresh() => new WishPage();
+    private bool been;
+    public override void Came() { Library.Now.Changed += Fill; if (been) Fill(); been = true; }
     public override void Left() => Library.Now.Changed -= Fill;
     private async void Fill()
     {
         var mine = ++asked;
         if (grid.Children.Count == 0) none.Text = L("Wird geladen …", "Loading…");
-        var ids = Library.Now.Mine.Wishes.Concat(await SteamAccount.Wishes() ?? []).Distinct().Where(i => Library.Now.Steam(i) is null).Take(200).ToArray();
-        var items = ids.Length == 0 ? [] : await SteamShop.Items(ids);
+        var steam = await SteamAccount.Wishes();
+        var ids = Library.Now.Mine.Wishes.Concat(steam ?? []).Distinct().Where(i => !Library.Now.Has(i)).Take(200).ToArray();
+        ShopItem[]? items = ids.Length == 0 ? steam is null && SteamAccount.SignedIn ? null : [] : await SteamShop.Items(ids);
         if (mine != asked) return;
         none.IsVisible = items is not { Length: > 0 };
         none.Text = items is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L("Noch leer. Das Herz auf der Seite eines Spiels aus dem Shop setzt es auf diese Liste. Bist du mit Steam verbunden, steht auch deine Steam-Wunschliste hier.", "Still empty. The heart on a shop game’s page puts it on this list. If Steam is connected, your Steam wishlist is here too.");
+        if (grid.Children.Count == 0) grid.Appear();
         grid.Children.Clear();
         // What is on sale comes first.
         foreach (var i in (items ?? []).OrderByDescending(i => i.Price?.Discount > 0)) grid.Children.Add(Tiles.Wide(i).With(t => t.Margin = new(0, 0, 20, 26)));
@@ -111,15 +129,13 @@ public sealed class WishPage : Page
 
 public sealed class SearchPage : Page
 {
-    private readonly TextBox field = new() { Watermark = L("Spiele suchen", "Search for games"), FontSize = 24, FontWeight = FontWeight.SemiBold, FontFamily = Kit.Body, BorderThickness = new(0), Background = Brushes.Transparent, Foreground = Brushes.White, CaretBrush = Brushes.White, VerticalContentAlignment = VerticalAlignment.Center, Padding = new(0) };
+    private readonly TextBox field = Kit.Field(L("Spiele suchen", "Search for games"), 24);
     private readonly StackPanel found = Kit.Col(26);
     private CancellationTokenSource? stop;
     private static string last = "";
     public SearchPage()
     {
-        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver" }) field.Resources[key] = Brushes.Transparent;
-        field.Resources["TextControlForegroundFocused"] = field.Resources["TextControlForegroundPointerOver"] = Brushes.White;
-        field.Resources["TextControlPlaceholderForegroundFocused"] = field.Resources["TextControlPlaceholderForegroundPointerOver"] = field.Resources["TextControlPlaceholderForeground"] = Kit.White(0.45);
+
         var glass = new Icon("magnifyingglass", 24) { Margin = new(20, 0, 14, 0) };
         var row = new DockPanel { Children = { glass, field } };
         var box = new Border { CornerRadius = new(18), Height = 62, Background = Kit.White(0.1), Child = row };
@@ -130,7 +146,8 @@ public sealed class SearchPage : Page
         Children.Add(new Scroller(Kit.Col(28, tap.Margin(48, 0, 48, 0), found).With(c => c.Margin = new(0, 92, 0, 60))));
         field.Text = last;
     }
-    public override void Came() => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!KeyCursor.Active) { field.Focus(); field.SelectAll(); } });
+    public override void Came() => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!Window.PadUsed && Last is null) { field.Focus(); field.SelectAll(); } });
+    public override Page Fresh() => new SearchPage();
     public override Tap? FirstTap => null;
 
     private async void Find(string text)

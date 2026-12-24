@@ -132,6 +132,8 @@ public class LibraryTests : InFolder
         Assert.Equal((2, 620, "c.png", true), (g.Minutes, g.SteamId!.Value, g.Cover!, g.Installed));
     }
     [Fact] public void An_own_program_that_is_gone_counts_as_not_installed() => Assert.False(Assert.Single(Library.Merge([], [], new() { Own = [new() { Id = "own:a", Name = "x", Exe = "/gone.exe" }] })).Installed);
+    [Theory] [InlineData("Pok\u00C3\u00A9 Game\u00C2\u00AE", "Poké Game")] [InlineData("Café Zoë", "Café Zoë")] [InlineData("Über™", "Über")] [InlineData("Ори", "Ори")]
+    public void Names_in_the_wrong_alphabet_are_mended(string name, string right) => Assert.Equal(right, Library.Mended(name));
     [Fact] public void A_missing_program_says_so_instead_of_starting()
     {
         Text.Use("en");
@@ -139,8 +141,94 @@ public class LibraryTests : InFolder
     }
 }
 
+public class TasteTests
+{
+    private static ShopItem Item(int id, int[] tags, int[]? players = null) => new() { Id = id, Name = $"g{id}", Tags = tags, Weights = [.. tags.Select((_, i) => 1000.0 - 100 * i)], Players = players ?? [2], Positive = 90, Reviews = 5000 };
+
+    [Fact] public void Games_that_fit_come_first_and_others_not_at_all()
+    {
+        var t = new Taste { Genres = [Genre.Puzzle] };
+        var all = Picks.Choose([Item(1, [19]), Item(2, [19, 5537]), Item(3, [1664, 5537])], t, 1);
+        Assert.Equal([3, 2], all.Select(p => p.Item.Id));
+    }
+    [Fact] public void Who_plays_with_friends_gets_games_for_friends()
+    {
+        var t = new Taste { Genres = [Genre.Action], Company = Company.Friends };
+        Assert.Equal(2, Picks.Choose([Item(1, [19], [2]), Item(2, [19], [2, 9])], t, 1)[0].Item.Id);
+    }
+    [Fact] public void Without_answers_nothing_is_suggested() => Assert.Null(Picks.Score(Item(1, [19]), new Taste(), 1));
+    [Fact] public void Tonight_prefers_what_fits_the_mood_and_can_start()
+    {
+        Game G(int id, bool here) => new() { Id = $"steam:{id}", Name = "x", Store = Store.Steam, SteamId = id, Installed = here, Minutes = 60 };
+        var facts = new Dictionary<int, ShopItem> { [1] = Item(1, [1654]), [2] = Item(2, [4026]), [3] = Item(3, [1654]) };
+        for (var seed = 0; seed < 20; seed++) Assert.Equal("steam:1", Picks.Tonight([G(3, false), G(2, true), G(1, true)], facts, Mood.Relaxed, Pace.Any, seed, new(2026, 1, 1))[0].Id);
+        Assert.Empty(Picks.Tonight([], facts, Mood.Any, Pace.Any, 1, new(2026, 1, 1)));
+    }
+    [Fact] public void Reads_words_with_their_weight_and_ways_to_play()
+    {
+        var i = Assert.Single(SteamShop.Parse(JsonNode.Parse("""{"response":{"store_items":[{"appid":620,"name":"P","tags":[{"tagid":2,"weight":50},{"tagid":1,"weight":100}],"categories":{"supported_player_categoryids":[2,9]}}]}}""")!));
+        Assert.Equal([1, 2], i.Tags); Assert.Equal(0.5, Picks.Share(i, 2)); Assert.Equal([2, 9], i.Players);
+    }
+    [Fact] public void Every_answer_has_a_name_and_words_on_Steam()
+    {
+        foreach (var g in Enum.GetValues<Genre>()) { Assert.NotEmpty(g.Title()); Assert.NotEmpty(g.Reason()); Assert.NotEmpty(g.Tags()); }
+        var ids = TasteWords.Groups.SelectMany(g => g.Tags).Select(t => t.Id).ToList(); Assert.Equal(ids.Count, ids.Distinct().Count());
+    }
+}
+
+public class PriceTests
+{
+    [Fact] public void Reads_the_lowest_price()
+    {
+        var p = LowestPrice.Parse(JsonNode.Parse("""{"cheapestPriceEver":{"price":"5.00","date":1700000000},"deals":[{"storeID":"7","dealID":"b%2B","price":"9","retailPrice":"30"},{"storeID":"1","dealID":"a","price":"12","retailPrice":"20"}]}"""))!;
+        Assert.Equal(0.25, p.Share); Assert.EndsWith("dealID=b%2B", p.Offer);
+        Assert.Equal(LowestPrice.Verdict.Best, p.Say(0.25)); Assert.Equal(LowestPrice.Verdict.Good, p.Say(0.4)); Assert.Equal(LowestPrice.Verdict.Wait, p.Say(1));
+    }
+    [Theory] [InlineData("[]")] [InlineData("{}")] [InlineData("""{"cheapestPriceEver":{"price":"1","date":0}}""")] [InlineData("""{"cheapestPriceEver":{"price":"1","date":1700000000},"deals":[]}""")]
+    public void Odd_answers_are_no_price(string s) => Assert.Null(LowestPrice.Parse(JsonNode.Parse(s)));
+    [Fact] public void A_strange_offer_is_not_opened() => Assert.Null(LowestPrice.Parse(JsonNode.Parse("""{"cheapestPriceEver":{"price":"1","date":1700000000},"deals":[{"storeID":"1","dealID":"x&y=1","price":"1","retailPrice":"2"}]}"""))!.Offer);
+}
+
+public class PlayLogTests : InFolder
+{
+    [Fact] public void Counts_days_and_survives_a_restart()
+    {
+        var file = Path.Combine(Dir, "playtime.json"); var today = new DateTime(2026, 5, 10, 20, 0, 0);
+        var log = new PlayLog(file); log.Add("a", TimeSpan.FromMinutes(30), today); log.Add("b", TimeSpan.FromMinutes(15), today); log.Add("a", TimeSpan.FromMinutes(60), today.AddDays(-6)); log.Add("a", TimeSpan.FromMinutes(60), today.AddDays(-7));
+        var week = new PlayLog(file).Week(today);
+        Assert.Equal([60, 0, 0, 0, 0, 0, 45], week.Select(d => d.Minutes));
+    }
+}
+
+public class BoostTests : InFolder
+{
+    [Fact] public void Games_with_protection_are_left_alone()
+    {
+        Assert.False(Boost.Guarded(Dir)); Put("game/bin/EasyAntiCheat/x.dll", ""); Assert.True(Boost.Guarded(Dir)); Assert.False(Boost.Guarded(null));
+    }
+    [Theory] [InlineData(false, System.Diagnostics.ProcessPriorityClass.AboveNormal)] [InlineData(true, System.Diagnostics.ProcessPriorityClass.Normal)]
+    public void A_running_game_goes_first_until_it_ends(bool guarded, System.Diagnostics.ProcessPriorityClass wanted)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        if (guarded) Put("BattlEye/BEService.exe", "");
+        using var me = System.Diagnostics.Process.GetCurrentProcess(); var before = me.PriorityClass;
+        using var game = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("ping", "-n 30 127.0.0.1") { CreateNoWindow = true, UseShellExecute = false })!;
+        try
+        {
+            game.PriorityClass = System.Diagnostics.ProcessPriorityClass.Normal;
+            Boost.Begin(); me.Refresh(); Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, me.PriorityClass);
+            Boost.Lift(new Game { Id = "x", Name = "x", Folder = Dir }, [game.Id, 999_999]);
+            game.Refresh(); Assert.Equal(wanted, game.PriorityClass);
+            Boost.End(); me.Refresh(); Assert.Equal(System.Diagnostics.ProcessPriorityClass.Normal, me.PriorityClass);
+        }
+        finally { Boost.End(); game.Kill(); me.PriorityClass = before; }
+    }
+    [Fact] public void Windows_tells_its_power_plan() { if (OperatingSystem.IsWindows()) Assert.NotNull(Boost.Plan()); }
+}
+
 public class OpenerTests
 {
+    [Fact] public void Of_Windows_settings_only_game_mode_opens() { Assert.True(Opener.Allowed(Opener.GameMode)); Assert.False(Opener.Allowed("ms-settings:privacy")); }
     [Theory] [InlineData("https://store.steampowered.com", true)] [InlineData("steam://install/620", true)] [InlineData("file:///C:/Windows/System32/cmd.exe", false)] [InlineData("cmd.exe", false)] [InlineData("ms-msdt:/id", false)] [InlineData("http://example.com", false)] [InlineData("javascript:alert(1)", false)]
     public void Only_known_kinds_of_addresses_are_opened(string address, bool allowed) => Assert.Equal(allowed, Opener.Allowed(address));
 }
@@ -247,6 +335,23 @@ public class PadTests
     }
 }
 
+public class PadChoiceTests
+{
+    [Fact] public void The_controller_in_use_counts()
+    {
+        Assert.Null(Pad.Choose([false, false, false, false], new bool[4], 0));
+        Assert.Equal(1, Pad.Choose([true, true, false, false], [false, true, false, false], 0));
+        Assert.Equal(1, Pad.Choose([true, true, false, false], new bool[4], 1));
+        Assert.Equal(0, Pad.Choose([true, false, false, false], new bool[4], 1));
+    }
+    [Fact] public void A_page_that_fails_does_not_get_the_same_press_again()
+    {
+        var p = new Pad(); var times = 0; p.Pressed += _ => { times++; throw new InvalidOperationException(); };
+        Assert.Throws<InvalidOperationException>(() => p.Take(0x1000, 0, 0, 0, new(2026, 1, 1))); p.Take(0x1000, 0, 0, 0, new(2026, 1, 1));
+        Assert.Equal(1, times);
+    }
+}
+
 public class StickTests
 {
     private readonly Pad pad = new();
@@ -291,6 +396,15 @@ public class PictureTests
         using var art = new SKBitmap(600, 900); art.Erase(SKColors.OrangeRed);
         using var a = Cases.Draw(art, false, "Game", 600, style); using var b = Cases.Draw(null, false, "A very long name that has to be broken somewhere, or it runs out", 150, style);
         Assert.True(a.Width >= 400 && b.Height > 150);
+    }
+    [Theory] [InlineData(DiscStyle.Vinyl)] [InlineData(DiscStyle.Gold)] [InlineData(DiscStyle.Clear)]
+    public void A_disc_has_two_sides(DiscStyle style) { var u = Cases.Under(style); Assert.Equal(u.Width, u.Height); Assert.Same(u, Cases.Under(style)); }
+    [Fact] public void A_disc_shows_its_back_on_the_way_and_its_picture_at_the_end()
+    {
+        using var s = SKSurface.Create(new SKImageInfo(8, 8)); using var print = s.Snapshot(); var place = Sheet.Tilt(500, 300, 1, 0, 1400);
+        bool Front(double p) => Sheet.Disc(print, place, 300, 0.5, p, 0).Any(i => i.Picture == print);
+        Assert.False(Front(0.05)); Assert.False(Front(0.35)); Assert.True(Front(0.7)); Assert.True(Front(1));
+        Assert.Equal(3, Sheet.Disc(print, place, 300, 0.5, 1, 0).Count());   // at rest nothing glints
     }
     [Fact] public void Tilted_covers_keep_their_middle()
     {

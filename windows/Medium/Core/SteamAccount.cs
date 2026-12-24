@@ -42,6 +42,7 @@ public static class SteamAccount
         {
             Secrets.Write("steam-refresh", refresh);
             Secrets.Write("steam-access", access);
+            if (Secrets.Read("steam-refresh") != refresh) return (State.Refused, null);   // Windows could not keep it
             Settings.Now.SteamId = Subject(access) ?? "";
             Settings.Now.SteamAccount = r.At("account_name").Str() ?? "";
             Settings.Save(false);   // not on the window's thread here: the dialog tells the pages
@@ -56,9 +57,11 @@ public static class SteamAccount
         Secrets.Write("steam-refresh", null);
         Secrets.Write("steam-access", null);
         Settings.Now.SteamId = Settings.Now.SteamAccount = "";
-        try { File.Delete(Paths.File("steam-owned.json")); } catch (IOException) { }
+        DropOwned();
         Settings.Save();
     }
+
+    private static void DropOwned() { try { File.Delete(Paths.File("steam-owned.json")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("steam", e.Message); } }
 
     private static readonly SemaphoreSlim one = new(1);
     /// <summary>A valid access token, renewed when it is about to end; null without a sign-in or a connection.</summary>
@@ -74,11 +77,12 @@ public static class SteamAccount
             {
                 // Run out for good: only a new sign-in helps, so Medium offers one instead of claiming to be connected.
                 Log.Write("steam", "the sign-in has run out");
-                Secrets.Write("steam-refresh", null); Secrets.Write("steam-access", null);
+                Secrets.Write("steam-refresh", null); Secrets.Write("steam-access", null); DropOwned();
                 return null;
             }
             var (r, _) = await Call("GenerateAccessTokenForApp", new() { ["refresh_token"] = refresh, ["steamid"] = id }).ConfigureAwait(false);
             var token = r.At("access_token").Str() ?? await Renew(refresh, id).ConfigureAwait(false);
+            if (Secrets.Read("steam-refresh") != refresh) return null;   // signed out in the meantime
             if (token is not null) Secrets.Write("steam-access", token);
             return token;
         }
@@ -124,7 +128,7 @@ public static class SteamAccount
         {
             Id = $"steam:{g.At("appid").Int()}", SteamId = (int)g.At("appid").Int()!, Name = g.At("name").Str()!, Store = Store.Steam,
             Minutes = (int)(g.At("playtime_forever").Int() ?? 0), Link = $"steam://rungameid/{g.At("appid").Int()}",
-            LastPlayed = g.At("rtime_last_played").Int() is > 86400 and var s ? DateTimeOffset.FromUnixTimeSeconds(s).LocalDateTime : null
+            LastPlayed = g.At("rtime_last_played").Int() is > 86400 and < 253402300799 and var s ? DateTimeOffset.FromUnixTimeSeconds(s).LocalDateTime : null
         })];
 
     /// <summary>The wish list in the user's own order.</summary>
