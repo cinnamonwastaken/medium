@@ -243,6 +243,8 @@ extension LibraryStore {
         follow(running: look.running)
         if steamOpen != look.steamAlive { steamOpen = look.steamAlive }
         if steamSettingUp != look.settingUp { steamSettingUp = look.settingUp }
+        // On a slow connection the setup takes longer than a request stays fresh.
+        if look.settingUp, steamAsked.timeIntervalSinceNow > -900 { steamAsked = now }
         guard !closingSteam else { return false }
         for id in look.blackWindow { await restartSteam(in: id) }
         // Once, and only while a game waits for it: Steam in the background may just be offline.
@@ -323,6 +325,7 @@ extension LibraryStore {
               await Task.detached(operation: { RosettaRuntime.steamStart(in: b) }).value == nil else { return false }
         do {
             try await RosettaRuntime.prepareBottle(b)
+            try await fetchSteamClient(in: b)
             let args = try RosettaRuntime.steamArguments(preparing: b)
             if let game { try await RosettaRuntime.applyRetina(game.profile.retina && !PowerState.current.saveEnergy, bottle: b) }
             guard launching.isEmpty, !closingSteam else { return false }   // a game was started meanwhile and brings Steam along
@@ -347,6 +350,7 @@ extension LibraryStore {
         // Only what was asked just now: a link from an hour ago must not open again.
         let request = steamAsked.timeIntervalSinceNow > -900 ? steamRequest[id] : nil
         do {
+            try await fetchSteamClient(in: b)
             let args = try RosettaRuntime.steamArguments(preparing: b)
             try RosettaRuntime.process([SteamLocal.steamExe(in: b).path] + args + (request ?? ["-silent"]),
                                        bottle: b, cwd: SteamLocal.steamRoot(in: b)).run()

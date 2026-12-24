@@ -152,15 +152,22 @@ struct GameShowcase<Menu: View>: View {
     var large = false
     var open: (CatalogEntry) -> Void
     @ViewBuilder var menu: (CatalogEntry) -> Menu
+    @Environment(LibraryStore.self) private var store
+    @State private var way = FlowWay()
 
     var body: some View {
         let chosen = entries.first { $0.id == selection.id }
+        let _ = way.follow(chosen?.id, in: entries)
         VStack(spacing: large ? -height * 0.07 : 4) {   // the name stands on the end of the reflection
             CoverFlow(entries: entries, selection: selection, height: height, active: active, open: open)
             if let chosen {
-                GameCaption(entry: chosen, passing: selection.moving, large: large, pick: pick).contextMenu { menu(chosen) }
+                GameCaption(entry: chosen, passing: selection.moving, large: large, pick: pick, way: way).contextMenu { menu(chosen) }
                     .opacity(active ? 1 : 0).animation(active ? .smooth(duration: 0.35).delay(0.16) : nil, value: active)
             }
+        }
+        .task(id: large && active ? chosen?.id : nil) {
+            guard large, active, (try? await Task.sleep(for: .milliseconds(250))) != nil, let i = entries.firstIndex(where: { $0.id == selection.id }) else { return }
+            store.family.need(entries[max(0, i - 20)..<min(entries.count, i + 21)].compactMap(\.appID))   // the ages around here
         }
         .task(id: Follow(art: chosen?.art, active: active)) { if active { await backdrop.follow(chosen?.art) } }
     }

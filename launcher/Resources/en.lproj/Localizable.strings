@@ -421,8 +421,6 @@
 "%lld Downloads" = "%lld downloads";
 "1 Download" = "1 download";
 "Aktualisierung verfügbar" = "Update available";
-"Als Hüllen zeigen" = "Show as covers";
-"Als Liste zeigen" = "Show as a list";
 "Angehalten" = "Paused";
 "Auf deinem Mac ist zu wenig Platz frei. Die Windows-Unterstützung braucht etwa 2,5 GB." = "Your Mac is low on space. Windows support needs about 2.5 GB.";
 "Bereit zum Spielen" = "Ready to play";
@@ -764,7 +762,6 @@
 "Alle Einstellungen auf einen Blick" = "All settings at a glance";
 "Alle Spiele nehmen das Trackpad dann wieder wie immer. Eigene Änderungen an einzelnen Spielen gehen verloren." = "All games then use the trackpad as usual again. Your changes to single games are lost.";
 "Alle deine Spiele" = "All your games";
-"Als Raster zeigen" = "Show as Grid";
 "Andere Gesten, damit sich das Spiel ohne Maus besser spielt. Das ist neu, und wie gut es sich anfühlt, hängt vom Spiel ab." = "Different gestures, so the game plays better without a mouse. This is new, and how good it feels depends on the game.";
 "Auch für die, die schon in deiner Mediathek sind." = "For the ones already in your library too.";
 "Automatisch (%@)" = "Automatic (%@)";
@@ -1557,3 +1554,8 @@
 "Dieses Spiel gibt es für den Mac. Dafür brauchst du Steam für Mac." = "This game has a Mac version. You need Steam for Mac to play it.";
 "Windows-Unterstützung" = "Windows support";
 "Günstigstes Angebot auf CheapShark" = "Cheapest offer on CheapShark";
+"Karten" = "Cards";
+"Poster" = "Posters";
+"Liste" = "List";
+"Noch nicht gespielt" = "Not played yet";
+"Steam konnte seine Dateien nicht laden. Prüfe die Internetverbindung und versuch es noch einmal." = "Steam could not load its files. Check your internet connection and try again.";

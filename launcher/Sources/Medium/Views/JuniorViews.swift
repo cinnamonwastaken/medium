@@ -221,7 +221,8 @@ private struct SoftHover: ViewModifier {
 }
 
 /// How a game got its age, and why.
-private struct AgeWhySheet: View {
+/// How and why a game got its age.
+struct AgeWhySheet: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     var entry: CatalogEntry
@@ -250,7 +251,7 @@ private struct AgeWhySheet: View {
                 }
             }
             VStack(alignment: .leading, spacing: 10) {
-                part(L("Was das für dich heißt"), forYou)
+                if store.family.isOn { part(L("Was das für dich heißt"), forYou) }
                 if let subject = store.topics(entry.appID).first(where: \.isSubject) { Label(L("Vermutlich gut für: \(subject.title)"), icon: subject.symbol).font(.ui(15, .semibold)) }
                 if let g = store.family.rules.grants[entry.playKey], g.until > .now {
                     Label(g.until == .distantFuture ? L("Deine Eltern haben es erlaubt") : L("Erlaubt bis \(g.until.formatted(date: Calendar.current.isDateInToday(g.until) ? .omitted : .abbreviated, time: .shortened))"), icon: "lock.open")

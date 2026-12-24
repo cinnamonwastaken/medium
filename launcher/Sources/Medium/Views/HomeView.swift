@@ -257,10 +257,11 @@ struct GameCaption: View {
     var large = false
     /// "Pick for me", beside the main action.
     var pick: (() -> Void)?
+    var way = FlowWay()
 
     var body: some View {
         VStack(spacing: 6) {
-            Text(entry.name).font(.ui(large ? 44 : 28, .bold)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.identity).animation(nil, value: entry.id)
+            PassingTitle(entry: entry, way: way, size: large ? 44 : 28)
             Text(facts).font(large ? .ui(15) : .ui(.callout)).foregroundStyle(QuietStyle()).lineLimit(1).contentTransition(.identity).animation(nil, value: entry.id).opacity(passing ? 0 : 1)
             HStack(spacing: 10) {
                 if let d = store.download(for: entry.appID), !d.isUpdate {
@@ -279,6 +280,7 @@ struct GameCaption: View {
                     ArtCircleButton(title: L("Such mir was aus"), systemImage: "dice") { Haptics.tick(); pick() }.frame(width: 34).offset(x: 48)
                 }
             }
+            .overlay(alignment: .leading) { if large { AgeSealButton(entry: entry).frame(width: 40).offset(x: -54) } }
             .controlSize(large ? .large : .regular)
             .frame(height: large ? 48 : 40)   // the same for every game: the covers above must not move
             .padding(.top, large ? 12 : 8)
@@ -292,6 +294,72 @@ struct GameCaption: View {
         var parts = [entry.detail]
         if let id = entry.gameID, store.games.first(where: { $0.id == id })?.lastPlayed != nil, let m = entry.appID.flatMap(store.steamPlaytime), m > 0 { parts.append(L("\(playtimeText(m)) Spielzeit")) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Which way the covers go. Read by a name while it leaves, so not part of the view's own values.
+@MainActor final class FlowWay {
+    private var last: String?
+    private(set) var forward = true
+    func follow(_ id: String?, in entries: [CatalogEntry]) {
+        guard id != last else { return }
+        if let a = entries.firstIndex(where: { $0.id == last }), let b = entries.firstIndex(where: { $0.id == id }) { forward = b > a }
+        last = id
+    }
+}
+
+/// The name goes along with the covers: the old one drifts off and dissolves, the next one comes in from the other side.
+/// Everything stays within its own line, away from the covers above and the words below.
+private struct PassingTitle: View {
+    @Environment(\.lessMotion) private var reduceMotion
+    var entry: CatalogEntry
+    var way: FlowWay
+    var size: CGFloat
+
+    var body: some View {
+        ZStack {
+            Text(entry.name).font(.ui(size, .bold)).lineLimit(1).minimumScaleFactor(0.6)
+                .id(entry.id)
+                .transition(.asymmetric(insertion: drift(1, .smooth(duration: 0.38)), removal: drift(-1, .easeOut(duration: 0.16))))
+        }
+        .frame(maxWidth: .infinity)
+        .animation(.smooth(duration: 0.38), value: entry.id)
+        .clipped()
+    }
+
+    private func drift(_ side: CGFloat, _ time: Animation) -> AnyTransition {
+        .modifier(active: Drift(way: reduceMotion ? nil : way, side: side, away: 1), identity: Drift(way: nil, side: side, away: 0)).animation(time)
+    }
+
+    private struct Drift: ViewModifier {
+        var way: FlowWay?
+        var side: CGFloat
+        var away: CGFloat
+        func body(content: Content) -> some View {
+            let on = way == nil ? 0 : away
+            content.scaleEffect(1 - 0.08 * on).blur(radius: 9 * on).offset(x: (way?.forward == false ? -90 : 90) * side * on).opacity(1 - away)
+        }
+    }
+}
+
+/// The age as Medium's coloured seal, left of the main action as the dice is on its right. A click tells how and why.
+private struct AgeSealButton: View {
+    @Environment(LibraryStore.self) private var store
+    var entry: CatalogEntry
+    @State private var opened = false
+
+    var body: some View {
+        let age = store.rating(entry)?.age
+        ZStack {
+            if age != nil {
+                Button { Haptics.tick(); opened = true } label: {
+                    AgeBadge(age: age, size: 40).contentShape(Rectangle()).keyStop(corner: 14, look: .soft)
+                }
+                .buttonStyle(.plain).help("Warum dieses Alter?").transition(.opacity)
+            }
+        }
+        .animation(.smooth(duration: 0.25), value: age == nil)
+        .sheet(isPresented: $opened) { AgeWhySheet(entry: entry) }
     }
 }
 

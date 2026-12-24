@@ -23,7 +23,7 @@ struct CatalogView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { if let b = nav.takeBottleFilter() { state.filter = .bottle(b) } }
         .task {
-            if item == .steam { await store.refreshSteamIfNeeded() }
+            if item == .steam || item == .allGames { await store.refreshSteamIfNeeded() }
         }
         .sheet(isPresented: $state.signsIn) { SteamSignInSheet() }
         .sheet(item: $state.collecting) { NewCollectionSheet(entry: $0) }
@@ -54,14 +54,13 @@ struct CatalogView: View {
 // MARK: - State
 
 enum CatalogMode: String, CaseIterable {
-    case covers, grid, list
+    case cards, covers, grid, list
 
-    var symbol: String {
-        switch self { case .covers: "rectangle.portrait.on.rectangle.portrait"; case .grid: "square.grid.2x2"; case .list: "list.bullet" }
-    }
     var title: String {
-        switch self { case .covers: L("Als Hüllen zeigen"); case .grid: L("Als Raster zeigen"); case .list: L("Als Liste zeigen") }
+        switch self { case .cards: L("Karten"); case .covers: L("Hüllen"); case .grid: L("Poster"); case .list: L("Liste") }
     }
+    /// Several games beside each other, for the arrow keys.
+    var isGrid: Bool { self == .cards || self == .grid }
 }
 
 private enum CatalogSort: String, CaseIterable {
@@ -121,7 +120,7 @@ private struct CatalogGames: View {
 
     var body: some View {
         let source = source, lines = lines(from: source)
-        let mode = chosenMode ?? (source.count > 30 ? .grid : .covers)
+        let mode = chosenMode ?? .cards
         Group {
             if mode == .covers {
                 VStack(spacing: 0) {
@@ -156,6 +155,8 @@ private struct CatalogGames: View {
 
     private var source: [CatalogEntry] {
         if item == .steam { return store.steamEntries }
+        // The library is everything the user has, installed or not.
+        if item == .allGames, state.filter == .all || state.filter == .installed { return store.allEntries }
         let place: Place = switch state.filter {
         case .recent: .recent
         case .favorites: .favorites
@@ -198,8 +199,8 @@ private struct CatalogGames: View {
                     header(lines.count, of: all, mode)
                     if lines.isEmpty {
                         empty.padding(.top, 90)
-                    } else if mode == .grid {
-                        PosterGrid(lines: lines, state: state, open: open)
+                    } else if mode.isGrid {
+                        PosterGrid(lines: lines, wide: mode == .cards, state: state, open: open).id(mode)
                     } else {
                         GameTable(lines: lines, inShop: item == .steam, sort: sort, state: state, open: open) { if !fixedOrder { chosenSort = $0 } }
                     }
@@ -211,15 +212,15 @@ private struct CatalogGames: View {
             .focusable().focusEffectDisabled().focused($focus, equals: .games)
             .onKeyPress(keys: [.upArrow, .downArrow, .leftArrow, .rightArrow, .return, .home, .end, .pageUp, .pageDown]) { press in
                 guard focus != .filter, !lines.isEmpty else { return .ignored }
-                let across = mode == .grid ? max(state.columns, 1) : 1
+                let across = mode.isGrid ? max(state.columns, 1) : 1
                 switch press.key {
                 case .upArrow where (lines.firstIndex { $0.id == state.selection.id } ?? 0) < across: return .ignored   // on to the bar
                 case .upArrow: move(-across, across, lines, proxy)
                 case .downArrow: move(across, across, lines, proxy)
-                case .pageUp: move(-across * (mode == .grid ? 2 : 8), across, lines, proxy)
-                case .pageDown: move(across * (mode == .grid ? 2 : 8), across, lines, proxy)
-                case .leftArrow where mode == .grid: move(-1, across, lines, proxy)
-                case .rightArrow where mode == .grid: move(1, across, lines, proxy)
+                case .pageUp: move(-across * (mode.isGrid ? 2 : 8), across, lines, proxy)
+                case .pageDown: move(across * (mode.isGrid ? 2 : 8), across, lines, proxy)
+                case .leftArrow where mode.isGrid: move(-1, across, lines, proxy)
+                case .rightArrow where mode.isGrid: move(1, across, lines, proxy)
                 case .home: choose(0, lines, proxy)
                 case .end: choose(lines.count - 1, lines, proxy)
                 case .return:
@@ -296,15 +297,9 @@ private struct CatalogGames: View {
                     ScrollView(.horizontal) { words }.scrollIndicators(.never).scrollClipDisabled()
                     if all > 12 || !state.text.isEmpty { nameFilter }
                     if !fixedOrder { sortMenu }
-                    HStack(spacing: 2) {
-                        ForEach(CatalogMode.allCases, id: \.self) { m in
-                            Button { withAnimation(.smooth(duration: 0.35)) { chosenMode = m } } label: {
-                                Icon(m.symbol).font(.system(size: 14, weight: .medium)).frame(width: 30, height: 30).contentShape(Rectangle())
-                            }
-                            .buttonStyle(WordButtonStyle(chosen: m == mode))
-                            .accessibilityLabel(m.title).help(m.title)
-                        }
-                    }
+                    ChoiceChips(selection: Binding { mode } set: { m in withAnimation(.smooth(duration: 0.35)) { chosenMode = m } },
+                                choices: CatalogMode.allCases.map { ($0, $0.title) })
+                        .fixedSize().accessibilityElement(children: .contain).accessibilityLabel("Ansicht")
                 }
                 .frame(height: 30)
             }
@@ -362,7 +357,7 @@ private struct CatalogGames: View {
             if item == .steam {
                 word(L("Alle"), .all); word(L("Installiert"), .installed)
             } else if item == .allGames {
-                word(L("Alle"), .all)
+                word(L("Alle"), .all); word(L("Installiert"), .installed)
                 word(L("Zuletzt gespielt"), .recent)
                 word(L("Favoriten"), .favorites)
                 if state.filter == .problems || !store.games(for: .problems).isEmpty { word(L("Probleme"), .problems) }
@@ -446,11 +441,11 @@ private struct CatalogGames: View {
 
     private var emptyLook: EmptyLook {
         if !state.text.isEmpty { return EmptyLook(title: L("Nichts gefunden"), text: L("Kein Spiel heißt so ähnlich wie „\(state.text)“.")) }
+        if state.filter == .installed { return EmptyLook(title: L("Noch nichts installiert"), text: L("Installiere ein Spiel, dann erscheint es hier.")) }
         if item == .steam {
             if !connected {
                 return EmptyLook(title: L("Steam verbinden"), text: L("Melde dich mit der Steam-App auf deinem Handy an. Medium zeigt dann alle deine Spiele."), button: L("Anmelden"), action: connect)
             }
-            if state.filter == .installed { return EmptyLook(title: L("Noch nichts installiert"), text: L("Installiere ein Spiel, dann erscheint es hier.")) }
             if let problem { return EmptyLook(title: L("Deine Spiele konnten nicht geladen werden"), text: problem, button: L("Erneut versuchen"), action: reload) }
             return EmptyLook(title: L("Noch keine Spiele"), text: L("Steam meldet für dein Konto keine Windows-Spiele."))
         }
@@ -498,35 +493,50 @@ private struct CoversArea<Menu: View>: View {
 
 // MARK: - Posters
 
+/// Posters, or wide cards as in the shop.
 private struct PosterGrid: View {
     var lines: [CatalogLine]
+    var wide: Bool
     var state: CatalogState
     var open: (CatalogEntry) -> Void
-    @State private var columns = Self.last
-    /// What the last grid had, so the next one is right in its first frame.
-    private static var last = 6
+    @State private var columns: Int
+    /// What the last grid of each kind had, so the next one is right in its first frame.
+    private static var last = [true: 4, false: 6]
     private static let gap: CGFloat = 22
 
+    init(lines: [CatalogLine], wide: Bool, state: CatalogState, open: @escaping (CatalogEntry) -> Void) {
+        self.lines = lines; self.wide = wide; self.state = state; self.open = open
+        _columns = State(initialValue: Self.last[wide] ?? 4)
+    }
+
     var body: some View {
+        let wide = wide
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Self.gap, alignment: .top), count: columns), spacing: 26) {
             ForEach(lines) { l in
-                PosterCell(entry: l.entry, selection: state.selection, open: open)
+                PosterCell(entry: l.entry, note: wide ? Self.note(l) : nil, selection: state.selection, open: open)
                     .contextMenu { EntryMenu(entry: l.entry, state: state) }
             }
         }
         // Counts only: the grid is laid out again when a column fits more or less, not for every point.
-        .onGeometryChange(for: Int.self) { Self.columns(in: $0.size.width) } action: { columns = $0; Self.last = $0; state.columns = $0 }
+        .onGeometryChange(for: Int.self) { Self.columns(in: $0.size.width, wide: wide) } action: { columns = $0; Self.last[wide] = $0; state.columns = $0 }
         .onAppear { state.columns = columns }
     }
 
-    private nonisolated static func columns(in width: CGFloat) -> Int {
-        let cover = min(max(width / 8, 146), 230), gap: CGFloat = 22
+    private static func note(_ l: CatalogLine) -> String {
+        let parts = [l.entry.installed ? L("Installiert") : nil, l.minutes > 0 ? playtimeText(l.minutes) : nil].compactMap(\.self)
+        return parts.isEmpty ? L("Noch nicht gespielt") : parts.joined(separator: " · ")
+    }
+
+    private nonisolated static func columns(in width: CGFloat, wide: Bool) -> Int {
+        let cover = wide ? min(max(width / 5.5, 220), 330) : min(max(width / 8, 146), 230), gap: CGFloat = 22
         return max(2, Int((width + gap) / (cover + gap)))
     }
 }
 
 private struct PosterCell: View {
     var entry: CatalogEntry
+    /// The second line of a wide card; nil = a poster.
+    var note: String?
     var selection: FlowSelection
     var open: (CatalogEntry) -> Void
     @State private var hovering = false
@@ -536,17 +546,23 @@ private struct PosterCell: View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         Button { open(entry) } label: {
             VStack(alignment: .leading, spacing: 9) {
-                Color.clear.aspectRatio(2 / 3, contentMode: .fit)
-                    .overlay { PosterArt(source: entry.art, name: entry.name) }
+                Color.clear.aspectRatio(note == nil ? 2 / 3 : 460 / 215, contentMode: .fit)
+                    .overlay {
+                        if note == nil { PosterArt(source: entry.art, name: entry.name) }
+                        else { SteamArtImage(source: entry.art).overlay { if entry.art.isEmpty { Icon("gamecontroller").font(.system(size: 26)).foregroundStyle(.white.opacity(0.7)) } } }
+                    }
                     .juniorLock(entry)
                     .clipShape(shape)
                     .overlay { shape.strokeBorder(.white.opacity(0.12)) }
                     .scaleEffect(hovering && !reduceMotion ? 1.025 : 1)
                     .modifier(ChosenGrows(id: entry.id, selection: selection))
-                HStack(spacing: 6) {
-                    Text(entry.name).font(.ui(13, .semibold)).lineLimit(1)
-                    Spacer(minLength: 0)
-                    EntryMark(entry: entry)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(entry.name).font(.ui(note == nil ? 13 : 15, .semibold)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        EntryMark(entry: entry)
+                    }
+                    if let note { Text(note).font(.ui(13)).foregroundStyle(QuietStyle()).lineLimit(1) }
                 }
             }
             .contentShape(Rectangle())

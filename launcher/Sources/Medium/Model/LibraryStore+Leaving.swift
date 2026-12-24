@@ -22,7 +22,7 @@ extension LibraryStore {
     }
 
     /// Something is being set up that must not be cut off.
-    var isWorking: Bool { rosetta.isBusy || !busy.isEmpty || !fixing.isEmpty }
+    var isWorking: Bool { rosetta.isBusy || !busy.isEmpty || !fixing.isEmpty || steamSettingUp }
 
     /// Asks one bottle's Steam to go. A start that comes meanwhile waits for the end of it (`steamGone`): a client on its way
     /// out forgets what it is asked.

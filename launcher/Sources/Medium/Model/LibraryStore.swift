@@ -81,7 +81,7 @@ final class LibraryStore {
     @ObservationIgnored var warming: Set<Game.ID> = []
     /// What Steam was last asked to do, repeated when it has to start again soon after.
     @ObservationIgnored var steamRequest: [Bottle.ID: [String]] = [:] { didSet { steamAsked = .now } }
-    @ObservationIgnored private(set) var steamAsked = Date.distantPast
+    @ObservationIgnored var steamAsked = Date.distantPast
     /// Updates whose mods are being put in, or could not be.
     @ObservationIgnored var modsTried: [Game.ID: String] = [:]
     @ObservationIgnored var rescanned: Set<Game.ID> = []
@@ -91,6 +91,7 @@ final class LibraryStore {
     /// Where in its Steam client's log a game's last start begins.
     @ObservationIgnored var logStart: [Game.ID: UInt64] = [:]
     /// Bottles whose Steam was started again once because its windows never came.
+    @ObservationIgnored var steamFetching: [Bottle.ID: Task<Void, Error>] = [:]
     @ObservationIgnored var steamUnstuck: Set<Bottle.ID> = []
     @ObservationIgnored private(set) var startedAt: [Game.ID: Date] = [:]
     var steamDetails: [Int: SteamStoreDetails] = [:]
@@ -435,6 +436,7 @@ final class LibraryStore {
             guard SteamLocal.hasSteam(bottle) else { throw RosettaError.noSteam }
         }
         try await RosettaRuntime.prepareBottle(bottle)
+        if game.steamAppID != nil { try await fetchSteamClient(in: bottle) }
         // Settings may have changed while Steam was being installed.
         let game = games.first { $0.id == game.id } ?? game
         // Steam waits with the settings of the game whose page was open. For another game with other ones it starts anew.

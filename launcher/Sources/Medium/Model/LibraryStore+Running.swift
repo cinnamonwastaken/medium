@@ -54,7 +54,7 @@ extension LibraryStore {
         guard asked, usesRosetta, let b = bottle(g.bottleID) else { return }
         cancelled[id] = .now
         steamRequest[b.id] = nil
-        guard steamRunning.isEmpty, steamDownloads.isEmpty, launching.isEmpty else { return }
+        guard steamRunning.isEmpty, steamDownloads.isEmpty, launching.isEmpty, !steamSettingUp else { return }   // cut off, Steam would have to fetch its files again
         Task { await quitSteam(in: b) }
     }
 

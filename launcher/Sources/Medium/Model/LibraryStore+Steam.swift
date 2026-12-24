@@ -168,10 +168,23 @@ extension LibraryStore {
             watchSteam()
             if !SteamLocal.hasSteam(b) {
                 lastError = L("Der Steam-Installer ist durchgelaufen, aber Steam fehlt danach in der Flasche „\(b.name)“.")
-            }
+            }   // its files come before the first start (`fetchSteamClient`)
         } catch {
             lastError = L("Steam konnte nicht installiert werden: \(error.localizedDescription)")
         }
+    }
+
+    /// Steam's own files, before its first start in a bottle and after an update. Whoever comes meanwhile waits for the same download.
+    func fetchSteamClient(in b: Bottle) async throws {
+        let root = SteamLocal.steamRoot(in: b)
+        guard usesRosetta, !RosettaRuntime.clientComplete(in: root) || RosettaRuntime.updateWaits(in: root) else { return }
+        if let t = steamFetching[b.id] { return try await t.value }
+        let t = Task.detached { try await RosettaRuntime.fetchClient(in: b) }
+        steamFetching[b.id] = t
+        busy.insert("steam-files")
+        defer { steamFetching[b.id] = nil; if steamFetching.isEmpty { busy.remove("steam-files") } }
+        watchSteam(expecting: 60)
+        try await t.value
     }
 
     /// Opens the Windows Steam client's install dialog for a game.
@@ -205,6 +218,7 @@ extension LibraryStore {
         do {
             try data.write(to: file, options: .withoutOverwriting)
             try await RosettaRuntime.prepareBottle(b)
+            try await fetchSteamClient(in: b)
             let args = try RosettaRuntime.steamArguments(preparing: b)
             steamRequest[b.id] = ["-silent"]
             try RosettaRuntime.process([SteamLocal.steamExe(in: b).path] + args + ["-silent"], bottle: b, cwd: root).run()
@@ -259,6 +273,7 @@ extension LibraryStore {
             case .rosetta:
                 await steamGone(in: b.id)
                 try await RosettaRuntime.prepareBottle(b)
+                try await fetchSteamClient(in: b)
                 if RosettaRuntime.steamStart(in: b) == nil {
                     // This client starts without a game's settings; the next result must not claim any.
                     try? FileManager.default.removeItem(at: SessionStore.framesDir(b).appending(path: "steam.json"))

@@ -462,14 +462,58 @@ final class RosettaRuntime {
         try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize
     }
 
-    /// Steam's switches for this start: without -noverifyfiles when its helper has to be restored.
+    /// Steam's switches for this start: without -noverifyfiles when its helper has to be restored, or while the
+    /// client is not all there.
     nonisolated static func steamArguments(preparing bottle: Bottle) throws -> [String] {
-        try prepareSteam(in: bottle) ? steamArguments : []
+        guard clientComplete(in: SteamLocal.steamRoot(in: bottle)) else { return [] }
+        return try prepareSteam(in: bottle) ? steamArguments : []
+    }
+
+    /// Steam's installer brings only a small starter, which fetches the client itself: first a 32-bit one, then the
+    /// 64-bit one. It does so because its check of the files fails. With -noverifyfiles there is no check, no
+    /// download, and it stops with "Failed to load steamui.dll" (reproduced in a fresh bottle, 2026-12-24).
+    nonisolated static func clientComplete(in root: URL) -> Bool {
+        let there = { (path: String) in FileManager.default.fileExists(atPath: root.appending(path: path).path) }
+        return there("steamui.dll") && there("package/steam_client_win64.installed")
+            && (there("bin/cef/cef.win64/steamwebhelper.exe") || there("bin/cef/cef.win64/steamwebhelper_real.exe"))
+    }
+
+    /// Lets Steam fetch its client and leave again, before it ever opens a window: its own window helper stays black
+    /// under Wine, so Medium's has to be in place first. Steam needs two rounds, the 32-bit client and the 64-bit one.
+    nonisolated static func fetchClient(in bottle: Bottle) async throws {
+        let root = SteamLocal.steamRoot(in: bottle)
+        if clientComplete(in: root) {
+            if updateWaits(in: root), steamStart(in: bottle) == nil { try await settleClient(["-noverifyfiles"], in: bottle) }
+            return
+        }
+        for _ in 0..<4 where !clientComplete(in: root) {
+            await endSteam(in: bottle, patience: 2)   // one that stopped with an error does nothing any more
+            try await settleClient(["-forcesteamupdate"], in: bottle)
+        }
+        guard clientComplete(in: root) else { throw RosettaError.steamFiles }
+    }
+
+    /// An update Steam loaded in the background and puts in at its next start. It brings Steam's own helper back.
+    nonisolated static func updateWaits(in root: URL) -> Bool {
+        FileManager.default.fileExists(atPath: root.appending(path: "package/steam_client_win64").path)
+    }
+
+    /// One start of Steam that only sees to its own files.
+    private nonisolated static func settleClient(_ switches: [String], in bottle: Bottle) async throws {
+        let root = SteamLocal.steamRoot(in: bottle), log = root.appending(path: "logs/bootstrap_log.txt"), began = Date.now
+        let p = process([SteamLocal.steamExe(in: bottle).path] + switches + ["-exitsteam", "-silent"], bottle: bottle, cwd: root)
+        try p.run()
+        repeat {
+            try await Task.sleep(for: .seconds(1))
+            // Steam writes its progress there all the time; silent for minutes, it hangs or waits for an answer.
+            let sign = (try? FileManager.default.attributesOfItem(atPath: log.path))?[.modificationDate] as? Date ?? began
+            if max(sign, began).timeIntervalSinceNow < -300 { await endSteam(in: bottle, patience: 2); throw RosettaError.steamFiles }
+        } while p.isRunning || steamStart(in: bottle) != nil
     }
 }
 
 enum RosettaError: LocalizedError {
-    case http(Int), checksum(String), untar, layout, notInstalled, noHelper, rosetta2, space, inUse, driver, noSteam
+    case http(Int), checksum(String), untar, layout, notInstalled, noHelper, rosetta2, space, inUse, driver, noSteam, steamFiles
 
     var errorDescription: String? {
         switch self {
@@ -483,6 +527,7 @@ enum RosettaError: LocalizedError {
         case .inUse: L("Es läuft noch ein Windows-Programm. Beende es und versuch es noch einmal.")
         case .driver: L("Medium konnte seinen Bildschirmtreiber nicht in Wine einsetzen. Prüfe, ob auf deinem Mac noch Platz frei ist.")
         case .noSteam: L("Ohne Steam für Windows startet dieses Spiel nicht.")
+        case .steamFiles: L("Steam konnte seine Dateien nicht laden. Prüfe die Internetverbindung und versuch es noch einmal.")
         case .noHelper: L("Medium fehlt seine Steam-Hilfsdatei (steamwebhelper.exe). Bitte Medium neu installieren.")
         }
     }
