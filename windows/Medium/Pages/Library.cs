@@ -1,0 +1,91 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using static Medium.Text;
+
+namespace Medium;
+
+/// <summary>A grid that only holds the tiles in sight and a row around them: hundreds of games cost no more than twenty.</summary>
+public sealed class TileGrid : Canvas
+{
+    private List<Game> games = [];
+    private readonly Dictionary<int, Tap> live = [];
+    private readonly Scroller list;
+    private readonly Func<double> top;
+    private int columns = 1;
+    private double tile, step;
+    private const double Gap = 22;
+    public TileGrid(Scroller list, Func<double> top)
+    {
+        this.list = list; this.top = top;
+        list.ScrollChanged += (_, _) => Place();
+        SizeChanged += (_, _) => Lay();
+    }
+    public void Show(List<Game> all) { games = all; foreach (var t in live.Values) Children.Remove(t); live.Clear(); Lay(); }
+    private void Lay()
+    {
+        if (Bounds.Width < 50) return;
+        columns = Math.Max(3, (int)((Bounds.Width + Gap) / (158 + Gap)));
+        var next = Math.Floor((Bounds.Width - Gap * (columns - 1)) / columns);
+        if (Math.Abs(next - tile) > 0.5) { tile = next; foreach (var t in live.Values) Children.Remove(t); live.Clear(); }
+        step = tile * 1.5 + 9 + 20 * Settings.Now.TextSize + 22;
+        Height = Math.Ceiling(games.Count / (double)columns) * step;
+        Place();
+    }
+    private void Place()
+    {
+        if (tile < 10 || step < 10) return;
+        double from = list.Offset.Y - top() - step * 1.2, to = list.Offset.Y - top() + Math.Max(list.Viewport.Height, 600) + step * 1.2;
+        int first = Math.Max(0, (int)(from / step)) * columns, end = Math.Min(games.Count, ((int)(to / step) + 1) * columns);
+        foreach (var i in live.Keys.Where(i => i < first || i >= end).ToList()) { if (live[i].Chosen) continue; Children.Remove(live[i]); live.Remove(i); }
+        for (var i = first; i < end; i++)
+        {
+            if (live.ContainsKey(i)) continue;
+            var t = live[i] = Tiles.Cover(games[i], tile);
+            SetLeft(t, i % columns * (tile + Gap)); SetTop(t, i / columns * step);
+            Children.Add(t);
+        }
+    }
+}
+
+public sealed class LibraryPage : Page
+{
+    private static string filter = "all", order = "recent";
+    private readonly TileGrid grid;
+    private readonly Scroller list;
+    private readonly StackPanel head = Kit.Col(18);
+    private readonly TextBlock count = Kit.T("", 14, FontWeight.Medium, 0.6);
+    private readonly TextBlock none = Kit.T("", 15, FontWeight.Medium, 0.6, true);
+    public override string Tab => "library";
+
+    public LibraryPage()
+    {
+        var lib = Library.Now;
+        var kinds = new List<(string, string)> { ("all", L("Alle", "All")), ("installed", L("Installiert", "Installed")), ("hearts", L("Favoriten", "Favorites")) };
+        kinds.AddRange(lib.Games.Select(g => g.Store).Distinct().Order().Select(s => (s.ToString(), s.Title())));
+        if (kinds.All(k => k.Item1 != filter)) filter = "all";
+        var title = Kit.Row(14, Kit.Title(L("Bibliothek", "Library")), count.With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(0, 0, 0, 6); }));
+        var add = Kit.Button(L("Programm hinzufügen", "Add a Program"), "plus", Look.Soft, Pick.Program, 13.5); add.HorizontalAlignment = HorizontalAlignment.Right;
+        var choices = new WrapPanel { Children = { Kit.Choice(kinds, filter, f => { filter = f; Fill(); }).Margin(0, 0, 14, 8), Kit.Choice<string>([("recent", L("Zuletzt", "Recent")), ("name", "A–Z"), ("time", L("Spielzeit", "Play Time"))], order, o => { order = o; Fill(); }).Margin(0, 0, 0, 8) } };
+        head.Children.Add(new Panel { Children = { title, add } }); head.Children.Add(choices); head.Children.Add(none);
+        var box = new StackPanel { Margin = new(48, 84, 48, 60) };
+        list = new Scroller(box);
+        grid = new TileGrid(list, () => 84 + head.Bounds.Height + 14);
+        box.Children.Add(head); box.Children.Add(grid.Margin(0, 14));
+        Children.Add(list);
+        Fill();
+    }
+    public override void Came() => Library.Now.Changed += Fill;
+    public override void Left() => Library.Now.Changed -= Fill;
+    private void Fill()
+    {
+        var lib = Library.Now;
+        var some = lib.Games.Where(g => filter switch { "all" => true, "installed" => g.Installed, "hearts" => lib.IsFavorite(g), _ => g.Store.ToString() == filter });
+        var all = (order switch { "name" => some.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase), "time" => some.OrderByDescending(g => g.Minutes), _ => some.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenByDescending(g => g.Installed) }).ToList();
+        count.Text = all.Count == 1 ? L("1 Spiel", "1 game") : L($"{all.Count} Spiele", $"{all.Count} games");
+        none.IsVisible = all.Count == 0;
+        none.Text = filter == "hearts" ? L("Tippe bei einem Spiel auf das Herz, dann steht es hier.", "Press the heart on a game and it shows up here.") : L("Hier ist noch nichts.", "Nothing here yet.");
+        grid.Show(all);
+    }
+}

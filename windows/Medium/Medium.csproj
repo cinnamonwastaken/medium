@@ -1,0 +1,47 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeFrameworkVersion>10.0.15</RuntimeFrameworkVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>Medium</AssemblyName>
+    <RootNamespace>Medium</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>Medium</Product>
+    <Company>Medium</Company>
+    <Description>Medium</Description>
+    <Copyright>MIT License</Copyright>
+    <ApplicationIcon>Assets/medium.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!-- No home folder names of the build machine inside the exe. -->
+    <PathMap>$(MSBuildProjectDirectory)=/medium</PathMap>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <DebugType>none</DebugType>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <PublishReadyToRun>false</PublishReadyToRun>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
+    <PackageReference Include="QRCoder" Version="1.9.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/Fonts/*.ttf" />
+    <EmbeddedResource Include="Assets/Icons/*.svg" LogicalName="icon.%(Filename)" />
+    <EmbeddedResource Include="Assets/Sounds/opening.wav" LogicalName="opening.wav" />
+    <EmbeddedResource Include="Assets/medium.ico" LogicalName="medium.ico" />
+    <InternalsVisibleTo Include="Medium.Tests" />
+  </ItemGroup>
+</Project>

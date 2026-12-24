@@ -2,158 +2,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct GameListView: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(WindowBackdrop.self) private var backdrop
-    var item: SidebarItem
-    var search: String
-    @Binding var selection: Game.ID?
-    @Binding var showAddGame: Bool
-    @State private var pendingRemoval: Game?
-
-    private var games: [Game] {
-        let all = store.games(for: item)
-        guard !search.isEmpty else { return all }
-        return all.filter { $0.name.localizedCaseInsensitiveContains(search) || $0.exeName.localizedCaseInsensitiveContains(search) }
-    }
-
-    var body: some View {
-        List(selection: $selection) {
-            ForEach(games) { game in
-                GameRow(game: game, isRunning: store.running[game.id] != nil, ranHot: store.ranHot.contains(game.id))
-                    .tag(game.id)
-                    .contextMenu {
-                        Button("Spielen") { store.play(game.id) }
-                            .disabled(store.running[game.id] != nil)
-                        Button(game.favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen") {
-                            var g = game; g.favorite.toggle(); store.update(g)
-                        }
-                        Button("Im Finder zeigen") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: game.exePath)])
-                        }
-                        Divider()
-                        Button("Aus Mediathek entfernen …", role: .destructive) { pendingRemoval = game }
-                    }
-            }
-        }
-        .listStyle(.inset)
-        .artTransparent(backdrop)
-        .navigationTitle(title)
-        .navigationSubtitle(games.count == 1 ? "1 Spiel" : "\(games.count) Spiele")
-        .overlay {
-            if games.isEmpty {
-                if !search.isEmpty {
-                    ContentUnavailableView.search(text: search)
-                } else {
-                    ContentUnavailableView {
-                        Label(emptyTitle, systemImage: emptySymbol)
-                    } description: {
-                        Text(emptyText)
-                    } actions: {
-                        if item == .allGames || isBottle {
-                            Button("Spiel hinzufügen …") { showAddGame = true }
-                        }
-                    }
-                }
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                Button("Spiel hinzufügen", systemImage: "plus") { showAddGame = true }
-                    .help("Eine Windows-.exe zur Mediathek hinzufügen (⌘O)")
-            }
-        }
-        .onDeleteCommand { pendingRemoval = games.first { $0.id == selection } }
-        .confirmationDialog("„\(pendingRemoval?.name ?? "")“ aus der Mediathek entfernen?",
-                            isPresented: Binding(get: { pendingRemoval != nil }, set: { if !$0 { pendingRemoval = nil } }),
-                            presenting: pendingRemoval) { game in
-            Button("Entfernen", role: .destructive) {
-                store.remove([game.id])
-                if selection == game.id { selection = nil }
-            }
-        } message: { _ in
-            Text("Die Spieldateien bleiben auf deinem Mac.")
-        }
-    }
-
-    private var isBottle: Bool { if case .bottle = item { true } else { false } }
-
-    private var title: String {
-        switch item {
-        case .allGames: "Alle Spiele"
-        case .recent: "Zuletzt gespielt"
-        case .favorites: "Favoriten"
-        case .problems: "Probleme"
-        case .bottle(let id): store.bottle(id)?.name ?? "Flasche"
-        default: ""
-        }
-    }
-
-    private var emptyTitle: String {
-        switch item {
-        case .favorites: "Keine Favoriten"
-        case .recent: "Noch nichts gespielt"
-        case .problems: "Keine Probleme"
-        default: "Noch keine Spiele"
-        }
-    }
-    private var emptySymbol: String {
-        switch item {
-        case .favorites: "star"
-        case .recent: "clock"
-        case .problems: "checkmark.circle"
-        default: "gamecontroller"
-        }
-    }
-    private var emptyText: String {
-        switch item {
-        case .favorites: "Markiere ein Spiel als Favorit, damit es hier erscheint."
-        case .recent: "Gestartete Spiele erscheinen hier."
-        case .problems: "Spiele, die nicht starten, erscheinen hier."
-        default: "Füge eine Windows-.exe hinzu oder übernimm Spiele aus Steam."
-        }
-    }
-}
-
-private struct GameRow: View {
-    var game: Game
-    var isRunning: Bool
-    var ranHot: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            GameArtwork(game: game, size: .row)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(game.name).font(.headline).lineLimit(1)
-                    if game.favorite {
-                        Image(systemName: "star.fill").font(.caption2).foregroundStyle(.yellow)
-                            .accessibilityLabel("Favorit")
-                    }
-                }
-                Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            if isRunning {
-                Image(systemName: "play.circle.fill").foregroundStyle(.green)
-                    .accessibilityLabel("Läuft").help("Läuft")
-            } else if case .failed = game.lastResult {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    .accessibilityLabel("Letzter Start fehlgeschlagen").help("Letzter Start fehlgeschlagen")
-            } else if ranHot {
-                Image(systemName: "thermometer.high").foregroundStyle(.orange)
-                    .accessibilityLabel("Wurde sehr warm").help("Der Mac wurde beim Spielen sehr warm")
-            }
-        }
-        .padding(.vertical, 4)
-    }
-
-    private var subtitle: String {
-        if let d = game.lastPlayed { return "Gespielt " + d.formatted(.relative(presentation: .named)) }
-        return game.steamAppID != nil ? "Steam" : game.exeName
-    }
-}
-
 // MARK: - Detail
 
 struct GameDetailView: View {
@@ -169,205 +17,349 @@ struct GameDetailView: View {
     }
 }
 
-/// The game page: key art first, one white Play button, a short info strip.
+/// The game page: art, one white Play button, a few facts, how the last session ran.
 /// Everything technical lives in the settings sheet.
 private struct GamePage: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
     @Binding var game: Game
     @State private var rec: Recommendation?
     @State private var details: SteamStoreDetails?
-    @State private var showSettings = false
+    @State private var achievements: AchievementProgress?
+    @State private var confirmUninstall = false
+    @State private var choosingCover = false
+    @Environment(\.isRehearsal) private var isRehearsal
 
-    private var isRunning: Bool { store.running[game.id] != nil }
+    /// Steam's actions are for games that came from Steam only.
+    private var steamID: Int? { game.steamAppID }
+
+    private var folder: URL {
+        steamID.flatMap { store.steamInstalled[$0]?.installDir } ?? URL(filePath: game.exePath).deletingLastPathComponent()
+    }
+
+    private var isRunning: Bool { store.isRunning(game.id) }
+    /// A Steam game whose files are gone: installing comes before playing.
+    private var needsInstall: Bool {
+        steamID.map { store.steamInstalled[$0] == nil && store.download(for: $0) == nil } == true && !store.usesVM
+    }
+
+    private var playHelp: String {
+        if !store.canRunWindows { return L("Die Windows-Unterstützung fehlt noch. Du findest sie in den Einstellungen.") }
+        if store.usesVM, !store.vm.isSetUp { return L("Richtet beim ersten Mal die Linux-VM ein und startet dann das Spiel (⌘R)") }
+        return L("Spiel starten (⌘R)")
+    }
 
     var body: some View {
-        ArtPage(appID: game.steamAppID, title: game.name) {
-            if isRunning {
-                Button("Beenden", systemImage: "stop.fill") { store.stop(game.id) }
+        @Bindable var nav = nav
+        ArtPage(art: game.art, title: game.name, facts: facts) {
+            if let lock = store.lock(store.entry(game)), !isRunning {
+                AskParentsButton(entry: store.entry(game), lock: lock)
+            } else if needsInstall, let id = steamID {
+                Button("Installieren", icon: "tray.and.arrow.down") { Task { await store.installSteamGame(id, in: game.bottleID) } }
                     .buttonStyle(PrimaryCapsuleButtonStyle())
-                    .help("Spiel beenden (⌘.)")
+                    .disabled(!store.canRunWindows)
             } else {
-                Button("Spielen", systemImage: "play.fill") { store.play(game.id) }
-                    .buttonStyle(PrimaryCapsuleButtonStyle())
-                    .help(store.runtimeReady ? "Spiel starten (⌘R)" : "Wine und FEX fehlen noch – siehe „Laufzeit“")
+                PlayButton(entry: store.entry(game), help: playHelp)
             }
-            ArtCircleButton(title: game.favorite ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen",
-                            systemImage: game.favorite ? "star.fill" : "star",
-                            tint: game.favorite ? .yellow : nil) { game.favorite.toggle() }
-            ArtCircleButton(title: "Spieleinstellungen", systemImage: "slider.horizontal.3",
-                            help: "Spieleinstellungen (⌘I)") { showSettings = true }
+            BesidePlay(entry: store.entry(game))
+            HStack(spacing: 10) {   // one group: they never part when the window is small
+            ArtCircleButton(title: game.favorite ? L("Aus Favoriten entfernen") : L("Zu Favoriten hinzufügen"),
+                            systemImage: game.favorite ? "star.fill" : "star") { game.favorite.toggle() }
+            if store.family.isOn {   // the age stands beside Play and needs the room
+                ArtCircleButton(title: L("Spieleinstellungen (⌘I)"), systemImage: "slider.horizontal.3") { nav.showGameSettings = true }
+            } else {
+                Button("Einstellungen", icon: "slider.horizontal.3") { nav.showGameSettings = true }
+                    .buttonStyle(SoftButtonStyle()).help(L("Spieleinstellungen (⌘I)"))
+            }
+            if let id = steamID, !store.family.isOn { SteamLinksMenu(appID: id) }
+            MoreActionsMenu(appID: steamID, folder: folder,
+                            log: store.logURL(game), game: game,
+                            chooseCover: { choosingCover = true }) { confirmUninstall = true }
+            }
         } content: {
             status
-            InfoStrip(items: infoItems)
-            if let text = details?.shortDescription, !text.isEmpty {
-                Text(text)
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 640, alignment: .leading)
+            if let d = store.download(for: steamID) { DownloadCard(download: d, named: false).frame(maxWidth: 640) }
+            AboutGame(appID: steamID, game: game, text: details?.shortDescription, facts: infoItems)
+            SmoothnessCard(game: game, sessions: store.sessions[game.id] ?? [])
+            if steamID == nil { SteamTwinPart(name: game.name) }
+            if let media = details?.media { MediaGallery(media: media) }
+            if let id = steamID {
+                NewsPart(appID: id, lastPlayed: game.lastPlayed)
+                AchievementsPart(appID: id)
+                FriendsPart(appID: id)
+                AlikePart(appID: id)
             }
         }
-        .navigationTitle(game.name)
-        .focusedSceneValue(\.showGameSettings, $showSettings)
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $nav.showGameSettings) {
             GameSettingsSheet(game: $game, rec: $rec)
+        }
+        .picksFile(isPresented: $choosingCover, kinds: ["jpg", "jpeg", "png", "heic", "webp", "tiff"], title: L("Eigenes Titelbild")) { store.setCover($0, for: game.id) }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let picture = urls.first(where: { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }) else { return false }
+            store.setCover(picture, for: game.id)
+            return true
+        }
+        .task(id: game.id) { await store.collectSessions() }
+        .task(id: game.id) {   // someone who only passes by starts nothing
+            guard !isRehearsal else { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            await store.headStart(game.id)
+        }
+        .uninstallConfirmation(game.name, isPresented: $confirmUninstall) {
+            if let id = steamID {
+                Task { await store.uninstallSteamGame(id) }
+            }
+        }
+        .task(id: game.id) {
+            if let id = steamID { achievements = await store.achievements(for: id) }
         }
         .task(id: game.id) {
             // Cheap verdict from what we already know; the full analysis only on request.
             if rec == nil, game.analysis != nil {
-                rec = ProfileAdvisor.recommend(analysis: game.analysis, store: nil, appID: game.steamAppID, chip: SystemInfo.chip)
+                rec = ProfileAdvisor.recommend(analysis: game.analysis, store: nil, appID: steamID, chip: SystemInfo.chip, rosetta: store.usesRosetta)
             }
-            if let id = game.steamAppID { details = await store.details(for: id) }
+            if let id = steamID { details = await store.details(for: id) }
         }
+    }
+
+    /// The line under the name.
+    private var facts: String {
+        var parts: [String] = []
+        let m = max(steamID.flatMap(store.steamPlaytime) ?? 0, store.countedMinutes[store.entry(game).playKey] ?? 0)
+        if m > 0 { parts.append(L("\(playtimeText(m)) Spielzeit")) }
+        if let d = game.lastPlayed { parts.append(playedText(d)) }
+        return parts.isEmpty ? L("Noch nicht gespielt") : parts.joined(separator: " · ")
     }
 
     private var infoItems: [InfoItem] {
-        let graphics = game.analysis?.graphics.max()
-        return [
-            Recommendation.Verdict.infoItem(rec?.verdict),
-            InfoItem(title: "Grafik", symbol: "cube", value: graphics?.title ?? "Unbekannt"),
-            PowerState.current.infoItem,
-            InfoItem(title: "Zuletzt", symbol: "clock",
-                     value: game.lastPlayed.map { $0.formatted(.relative(presentation: .named)) } ?? "Noch nie"),
+        var items = [
+            store.runsWith(GraphicsAPI.used(from: game.analysis?.graphics ?? [])),
         ]
+        if let achievements { items.append(achievements.infoItem) }
+        items += details?.facts ?? []
+        // Only when it changes how the game runs.
+        if PowerState.recent.saveEnergy { items.append(PowerState.recent.infoItem) }
+        return items
     }
 
     @ViewBuilder private var status: some View {
-        if isRunning {
-            Callout(text: "Läuft gerade.", symbol: "play.circle.fill", tint: .green)
+        if needsInstall, store.canRunWindows {
+            note(L("Dieses Spiel ist gerade nicht installiert."), "arrow.down.circle")
+        } else if isRunning {
+            note(store.usesVM ? L("Läuft gerade im Fenster „Medium“.") : L("Läuft gerade."), "play.circle")
+        } else if store.launching.contains(game.id) {
+            if store.usesVM { VMStatusView(showActions: false) }
+            else if store.steamSettingUp {
+                note(L("Steam lädt gerade seine eigenen Dateien. Das dauert beim ersten Mal ein paar Minuten."), "arrow.down.circle")
+            } else if store.slowStarts.contains(game.id) {
+                HStack(spacing: 14) {
+                    note(L("Steam antwortet noch nicht. Oft wartet dort eine Frage, zum Beispiel zu Spielständen."), "hourglass")
+                    if !store.family.isOn { Button("Steam zeigen") { Couch.shared.steamAsks = true; Task { await store.showSteam(for: game.id) } }.buttonStyle(SoftButtonStyle()) }
+                }
+            } else if steamID != nil {
+                note(L("Steam startet das Spiel. Fragt Steam etwas, erscheint sein Fenster."), "hourglass")
+            }
+        } else if let d = store.diagnoses[game.id], d.fix != .installRuntime || !store.canRunWindows {
+            // (A missing runtime that has been installed since is no problem any more.)
+            DiagnosisCallout(gameID: game.id, diagnosis: d)
         } else if case .failed(let msg)? = game.lastResult {
-            Callout(text: msg, symbol: "exclamationmark.triangle.fill", tint: .red)
+            Callout(text: msg, symbol: "exclamationmark.triangle", tint: .orange)
+        } else if let r = store.repairs[game.id] {
+            HStack(spacing: 14) {
+                note(r.text, "checkmark.circle")
+                if r.before != nil { Button("Rückgängig") { store.undoRepair(game.id) }.buttonStyle(SoftButtonStyle()) }
+            }
+        } else if let n = store.cooled[game.id] {
+            note(L("Der Mac wurde warm. Medium hat das Spiel zeitweise auf \(n) Bilder pro Sekunde gebremst."), "thermometer.high")
         } else if store.ranHot.contains(game.id) {
-            Callout(text: "Der Mac wurde beim Spielen sehr warm. Eine Bildraten-Grenze in den Einstellungen hilft.",
+            Callout(text: L("Der Mac wurde beim Spielen sehr warm. Eine Bildraten-Grenze in den Einstellungen hilft."),
                     symbol: "thermometer.high", tint: .orange)
-        } else if !store.runtimeReady {
-            Callout(text: "Wine und FEX fehlen noch. Unter „Laufzeit“ siehst du, was zu tun ist.",
-                    symbol: "info.circle.fill", tint: .blue)
+        } else if UpdateWatch.worse(store.sessions[game.id] ?? []) != nil, Preferences.Care.updates.isOn {
+            note(L("Seit dem letzten Update läuft es unruhiger. Medium sucht neue Einstellungen."), "clock.arrow.circlepath")
+        } else if !store.canRunWindows {
+            note(L("Zum Spielen fehlt noch die Windows-Unterstützung. Du installierst sie in den Einstellungen unter „Windows“."), "info.circle")
+        } else if store.usesVM, !store.vm.isSetUp {
+            note(L("Beim ersten Start richtet Medium einmalig eine Linux-VM ein (rund 2 GB, etwa 10 Minuten). Danach startet das Spiel von selbst."), "info.circle")
         }
     }
 
+    /// Plain news; colour is kept for problems.
+    private func note(_ text: String, _ symbol: String) -> Callout { Callout(text: text, symbol: symbol, tint: .secondary) }
 }
 
-/// Per-game settings: the everyday ones first, the technical ones behind "Erweitert".
+/// Per-game settings: the everyday ones first, the rare ones behind "Weitere Optionen".
+/// Everything applies at once, so there is nothing to confirm.
 private struct GameSettingsSheet: View {
     @Environment(LibraryStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @Binding var game: Game
     @Binding var rec: Recommendation?
     @State private var analyzing = false
-    @AppStorage("showAdvanced") private var showAdvanced = false
+    @State private var showReasons = false
+    @State private var editingPad = false
+    private var tuningText: String {
+        switch game.tuning?.state {
+        case .done?: L("Fertig: Diese Bildrate lief am gleichmäßigsten.")
+        case .off?: L("Aus. Medium lässt deine Bildrate, wie sie ist.")
+        default: L("Medium probiert beim Spielen verschiedene Bildraten und behält die gleichmäßigste.")
+        }
+    }
+    /// What the name field shows; the game never ends up without a name.
+    @State private var name = ""
 
     var body: some View {
-        Form {
-            Section {
-                HStack(spacing: 12) {
-                    GameArtwork(game: game, size: .row)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(game.name).font(.headline)
-                        Text(game.exeName).font(.subheadline).foregroundStyle(.secondary)
+        SheetFrame(game.name, subtitle: L("Spieleinstellungen"), width: 620, height: 600) {
+            SheetGroup(title: L("Leistung")) {
+                SettingsRow(title: L("Bildrate begrenzen"), text: L("Weniger Bilder pro Sekunde halten den Mac kühler und leiser.")) {
+                    ChoiceChips(selection: Binding { game.profile.fpsLimit } set: { game.profile.fpsLimit = $0; game.tuning = AutoTune(state: .off) },
+                                choices: [(0, L("Aus"))] + Preferences.fpsChoices(saved: game.profile.fpsLimit).map { ($0, "\($0)") })
+                }
+                if store.usesRosetta, Preferences.tunesGames {
+                    SettingsToggle(title: L("Selbst abstimmen"), text: tuningText,
+                                   isOn: Binding { game.tuning?.state != .off } set: { game.tuning = AutoTune(state: $0 ? .searching : .off) })
+                }
+                SettingsRow(title: L("Beste Einstellungen wählen"), text: L("Medium liest die Spieldateien und stellt die passenden Optionen ein.")) {
+                    if analyzing {
+                        ProgressView().controlSize(.small).accessibilityLabel("Wird geprüft …")
+                    } else {
+                        Button("Prüfen") { analyze() }.buttonStyle(SoftButtonStyle())
+                    }
+                }
+                if let rec { verdict(rec) }
+            }
+            if store.usesRosetta {
+                TrackpadGameSettings(gameID: game.id)
+                SheetGroup(title: L("Controller")) {
+                    ControllerList()
+                    SettingsRow(title: L("Tastenbelegung"), text: game.padMap.isEmpty ? L("Jede Taste wirkt wie aufgedruckt.") : L("Angepasst")) {
+                        Button("Anpassen …") { editingPad = true }.buttonStyle(SoftButtonStyle())
                     }
                 }
             }
-            Section("Allgemein") {
-                TextField("Name", text: $game.name)
-                Picker("Flasche", selection: $game.bottleID) {
-                    ForEach(store.bottles) { Text($0.name).tag($0.id) }
-                }
-                TextField("Startargumente", text: $game.arguments, prompt: Text("z. B. -dx11 -windowed"))
-                Picker("Bildrate begrenzen", selection: $game.profile.fpsLimit) {
-                    Text("Aus").tag(0)
-                    ForEach([30, 40, 60, 90, 120], id: \.self) { Text("\($0) FPS").tag($0) }
-                }
-                LabeledContent("Programm") {
-                    Button("Im Finder zeigen") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: game.exePath)])
-                    }
+            SheetGroup(title: L("Spiel")) {
+                SettingsRow(title: L("Name")) { PlainTextField(title: L("Name"), text: $name).frame(width: 280) }
+                bottleRow
+                SettingsRow(title: L("Programm"), text: game.exeName) {
+                    Button("Im Finder zeigen") { Finder.show(URL(filePath: game.exePath)) }.buttonStyle(SoftButtonStyle())
                 }
             }
-            Section {
-                LabeledContent("Kompatibilität") {
-                    if let rec { VerdictLabel(verdict: rec.verdict, title: rec.verdictTitle) }
-                    else if analyzing { ProgressView().controlSize(.small) }
-                    else { Text("Noch nicht geprüft").foregroundStyle(.secondary) }
-                }
-                if let rec, !rec.reasons.isEmpty {
-                    DisclosureGroup("Begründung") {
-                        ForEach(rec.reasons, id: \.self) { r in
-                            Label(r, systemImage: "info.circle").foregroundStyle(.secondary)
-                                .labelStyle(ReasonLabelStyle()).padding(.vertical, 2)
-                        }
-                    }
-                }
-                Button {
-                    Task {
-                        analyzing = true
-                        rec = await store.applyRecommendation(to: game.id)
-                        analyzing = false
-                    }
-                } label: {
-                    Label("Beste Einstellungen wählen", systemImage: "wand.and.sparkles")
-                }
-                .disabled(analyzing)
-            } header: {
-                Text("Automatisch")
-            } footer: {
-                Text("Medium liest die Spieldateien und stellt die passenden Optionen ein.").foregroundStyle(.secondary)
-            }
-            Section {
-                Toggle("Erweiterte Einstellungen", isOn: $showAdvanced.animation(.smooth))
-            }
-            if showAdvanced { advanced }
+            MoreOptions { rare }
         }
-        .formStyle(.grouped)
-        .frame(width: 520, height: 600)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Fertig") { dismiss() }
+        .sheet(isPresented: $editingPad) { PadMapSheet(map: $game.padMap) }
+        .onAppear { name = game.name }
+        .onChange(of: name) {
+            let new = name.trimmingCharacters(in: .whitespaces)
+            if !new.isEmpty { game.name = new }
+        }
+        .onAppear { if Preferences.Care.screens.isOn { game.fit(screen: PlayCare.screen) } }
+    }
+
+    private func analyze() {
+        Task {
+            analyzing = true
+            if let new = await store.applyRecommendation(to: game.id) { rec = new }
+            analyzing = false
+        }
+    }
+
+    @ViewBuilder private func verdict(_ rec: Recommendation) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SettingsRow(title: L("Kompatibilität"), text: rec.verdictTitle) {
+                if !rec.reasons.isEmpty {
+                    Button(showReasons ? "Weniger" : "Warum?") { withAnimation(.smooth(duration: 0.25)) { showReasons.toggle() } }
+                        .buttonStyle(SoftButtonStyle())
+                }
+            }
+            if showReasons {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(rec.reasons, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
+                }
+                .foregroundStyle(QuietStyle())
+                .transition(.opacity)
             }
         }
     }
 
-    @ViewBuilder private var advanced: some View {
-        Section {
-            Picker("x86-Speicherordnung", selection: $game.profile.tso) {
-                ForEach(TSOMode.allCases) { Text($0.title).tag($0) }
+    /// The files of store games lie inside their bottle, so only the user's own programs can move.
+    @ViewBuilder private var bottleRow: some View {
+        let own = game.steamAppID == nil
+        SettingsRow(title: L("Flasche"), text: own ? L("Die Windows-Umgebung, in der das Spiel läuft.") : L("Das Spiel ist in dieser Flasche installiert.")) {
+            if own || store.bottle(game.bottleID) == nil {
+                Picker("Flasche", selection: $game.bottleID) {
+                    ForEach(store.bottles) { Text($0.name).tag($0.id) }
+                }
+                .labelsHidden().fixedSize().menuStop()
+            } else {
+                Text(store.bottle(game.bottleID)?.name ?? "").foregroundStyle(QuietStyle())
             }
-            .pickerStyle(.segmented)
-            Toggle("Multiblock-JIT", isOn: $game.profile.multiblock)
-                .help("Übersetzt größere Code-Blöcke auf einmal. Selten instabil.")
-        } header: {
-            Text("Prozessor")
-        } footer: {
-            Text(game.profile.tso.help).foregroundStyle(.secondary)
         }
-        Section {
-            Picker("Direct3D 9–11", selection: $game.profile.d3d11) {
-                ForEach(D3D11Backend.allCases) { Text($0.title).tag($0) }
-            }
-            Picker("Vulkan-Treiber", selection: $game.profile.vulkanDriver) {
-                ForEach(VulkanDriver.allCases) { Text($0.title).tag($0) }
-            }
-            Toggle("MetalFX-Hochskalierung", isOn: $game.profile.metalFXUpscaling)
-            Toggle("Metal-Leistungsanzeige", isOn: $game.profile.metalHUD)
-            Toggle("Retina-Auflösung", isOn: $game.profile.retina)
-        } header: {
-            Text("Grafik")
-        } footer: {
-            Text("Direct3D 12 läuft über vkd3d-proton. Am Akku gelten automatisch ein FPS-Limit und keine Retina-Auflösung.")
-                .foregroundStyle(.secondary)
+    }
+
+    /// Only what the active backend reads: a switch without effect is worse than none.
+    @ViewBuilder private var rare: some View {
+        SettingsRow(title: L("Startargumente"), text: L("Zusätze, die das Spiel beim Start bekommt.")) {
+            PlainTextField(title: L("Startargumente"), prompt: L("z. B. -dx11 -windowed"), text: $game.arguments).frame(width: 240)
         }
-        Section("System") {
-            Toggle("Msync (Mach-Semaphoren)", isOn: $game.profile.msync)
-            Button("Profil im Finder zeigen") {
-                NSWorkspace.shared.activateFileViewerSelecting([Paths.profiles.appending(path: "\(game.exeName).toml")])
-            }
-            Button("Einstellungen zurücksetzen") { game.profile = GameProfile() }
+        switch store.backend {
+        case .native: nativeSettings
+        case .rosetta:
+            graphics
+            Text(game.steamAppID == nil
+                 ? L("Bildrate und MetalFX gelten für Spiele mit Direct3D 10 und 11.")
+                 : L("Bildrate und MetalFX gelten für Spiele mit Direct3D 10 und 11. MetalFX und die Leistungsanzeige gelten erst, wenn Steam für Windows neu startet."))
+                .foregroundStyle(QuietStyle())
+                .fixedSize(horizontal: false, vertical: true)
+        case .vm:
+            Text("In der Linux-VM gibt es noch keine weiteren Einstellungen.").foregroundStyle(QuietStyle())
         }
+        SettingsRow(title: L("Einstellungen zurücksetzen"), text: L("Leistung und Bild wie bei einem neuen Spiel.")) {
+            Button("Zurücksetzen") {
+                var fresh = GameProfile()
+                if let raw = UserDefaults.standard.string(forKey: Preferences.Key.defaultTSO), let tso = TSOMode(rawValue: raw) { fresh.tso = tso }
+                Preferences.applyDefaults(to: &fresh)
+                game.profile = fresh
+            }
+            .buttonStyle(SoftButtonStyle())
+        }
+    }
+
+    @ViewBuilder private var graphics: some View {
+        SettingsToggle(title: L("Bild mit MetalFX hochrechnen"), text: L("Das Spiel rechnet kleiner, Apples MetalFX macht das Bild wieder groß."),
+                       isOn: $game.profile.metalFXUpscaling)
+        SettingsToggle(title: L("Retina-Auflösung"), text: L("Schärfer, aber deutlich mehr Arbeit für den Mac. Am Akku kann sie pausieren."), isOn: $game.profile.retina)
+        SettingsToggle(title: L("Metal-Leistungsanzeige"), text: L("Zeigt Bildrate und Speicher über dem Spiel."), isOn: $game.profile.metalHUD)
+    }
+
+    @ViewBuilder private var nativeSettings: some View {
+        graphics
+        SettingsRow(title: L("Direct3D 9–11")) { ChoiceChips(selection: $game.profile.d3d11, choices: D3D11Backend.allCases.map { ($0, $0.title) }) }
+        SettingsRow(title: L("Vulkan-Treiber"), text: L("Direct3D 12 läuft auch darüber.")) {
+            Picker("Vulkan-Treiber", selection: $game.profile.vulkanDriver) { ForEach(VulkanDriver.allCases) { Text($0.title).tag($0) } }
+                .labelsHidden().fixedSize().menuStop()
+        }
+        SettingsRow(title: L("x86-Speicherordnung"), text: game.profile.tso.help) {
+            Picker("x86-Speicherordnung", selection: $game.profile.tso) { ForEach(TSOMode.allCases) { Text($0.title).tag($0) } }
+                .labelsHidden().fixedSize().menuStop()
+        }
+        SettingsToggle(title: L("Multiblock-JIT"), text: L("Übersetzt größere Code-Blöcke auf einmal. Selten instabil."), isOn: $game.profile.multiblock)
+        SettingsToggle(title: L("Msync"), text: L("Spiele warten über Mach-Semaphoren statt über den Wine-Server."), isOn: $game.profile.msync)
+        SettingsRow(title: L("Profildatei"), text: "\(game.exeName).toml") {
+            Button("Im Finder zeigen") { Finder.show(Paths.profiles.appending(path: "\(game.exeName).toml")) }.buttonStyle(SoftButtonStyle())
+        }
+    }
+}
+
+/// Shows a file in the Finder, or the nearest folder that is still there.
+@MainActor enum Finder {
+    static func show(_ url: URL) {
+        var u = url
+        while !FileManager.default.fileExists(atPath: u.path), u.pathComponents.count > 1 { u.deleteLastPathComponent() }
+        if u == url { NSWorkspace.shared.activateFileViewerSelecting([u]) } else { NSWorkspace.shared.open(u) }
     }
 }
 
 // MARK: - Sheets
 
+/// Return first asks for the program, then adds the game.
 struct AddGameSheet: View {
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -377,49 +369,116 @@ struct AddGameSheet: View {
     @State private var name = ""
     @State private var bottleID: Bottle.ID?
     @State private var picking = false
+    /// An installer runs, its work is done, or it went wrong.
+    @State private var installing: Task<Void, Never>?
+    @State private var programs: [URL] = []
+    @State private var problem: String?
+    /// The sheet went while the installer still runs: the game is added all the same.
+    private final class Closed { var isClosed = false }
+    @State private var closed = Closed()
+    /// A program that installs a game, by its name.
+    private var isInstaller: Bool { exe.map { LibraryStore.isInstaller($0.lastPathComponent) || $0.pathExtension.lowercased() == "msi" } ?? false }
+
+    /// Adding the same program twice only makes a second entry for the same game.
+    private var known: Game? { exe.flatMap { e in store.games.first { $0.exePath == e.path } } }
 
     var body: some View {
-        Form {
-            Section {
-                LabeledContent("Programm") {
-                    HStack {
-                        Text(exe?.lastPathComponent ?? "Keine Datei").foregroundStyle(exe == nil ? .secondary : .primary)
-                        Button("Auswählen …") { picking = true }
+        SheetFrame(L("Spiel hinzufügen"), subtitle: L("Wähle die .exe-Datei des Spiels oder ein Installationsprogramm, oder ziehe sie hierher.")) {
+            if let exe {
+                SheetField(title: L("Programm")) {
+                    HStack(spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(exe.lastPathComponent).lineLimit(1)
+                            Text(exe.deletingLastPathComponent().path(percentEncoded: false)).font(.ui(12.5)).foregroundStyle(QuietStyle())
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        Spacer(minLength: 0)
+                        Button("Ändern …") { picking = true }.buttonStyle(SoftButtonStyle()).disabled(installing != nil)
                     }
                 }
-                TextField("Name", text: $name, prompt: Text("Name des Spiels"))
-                Picker("Flasche", selection: $bottleID) {
-                    ForEach(store.bottles) { Text($0.name).tag(Optional($0.id)) }
+                if installing != nil {
+                    HStack(spacing: 12) {
+                        ProgressView().controlSize(.small)
+                        Text("Das Installationsprogramm läuft in seinem eigenen Fenster. Danach geht es hier weiter.").fixedSize(horizontal: false, vertical: true)
+                    }
+                } else if isInstaller {
+                    Text(problem ?? L("Das sieht nach einem Installationsprogramm aus. Medium startet es und findet danach das Spiel.")).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                } else if let known {
+                    Text("„\(known.name)“ ist schon in deiner Mediathek.").foregroundStyle(QuietStyle())
+                } else {
+                    if programs.count > 1 {
+                        SettingsRow(title: L("Gefunden"), text: L("Mehrere Programme sind neu. Welches ist das Spiel?")) {
+                            Picker("Gefunden", selection: Binding { exe } set: { self.exe = $0 }) { ForEach(programs.prefix(12), id: \.self) { Text($0.lastPathComponent).tag($0) } }
+                                .labelsHidden().fixedSize().menuStop()
+                        }
+                    }
+                    SheetField(title: L("Name")) { PlainTextField(title: L("Name"), prompt: L("Name des Spiels"), text: $name) }
+                    if store.bottles.count > 1 {
+                        SettingsRow(title: L("Flasche"), text: L("Die Windows-Umgebung, in der das Spiel läuft.")) {
+                            Picker("Flasche", selection: $bottleID) { ForEach(store.bottles) { Text($0.name).tag(Optional($0.id)) } }
+                                .labelsHidden().fixedSize().menuStop()
+                        }
+                    }
                 }
-            } footer: {
-                Text("Wähle die .exe-Datei des Spiels, zum Beispiel aus einem Steam- oder GOG-Ordner.")
-                    .foregroundStyle(.secondary)
+            }
+        } footer: {
+            Button("Abbrechen") { dismiss() }.buttonStyle(SoftButtonStyle())
+            Button(exe == nil ? L("Programm auswählen …") : isInstaller ? L("Installation starten") : known == nil ? L("Hinzufügen") : L("Zum Spiel")) { next() }
+                .buttonStyle(PrimaryCapsuleButtonStyle())
+                .keyboardShortcut(.defaultAction)
+                .disabled(exe != nil && bottleID == nil || installing != nil || isInstaller && !store.canRunWindows)
+            if exe != nil, !isInstaller, programs.isEmpty, known == nil {
+                Button("Es ist ein Installationsprogramm") { install() }.buttonStyle(SoftButtonStyle()).disabled(installing != nil || !store.canRunWindows)
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Hinzufügen") {
-                    guard let exe, let bottleID else { return }
-                    let g = store.addGame(name: name.isEmpty ? exe.deletingPathExtension().lastPathComponent : name,
-                                          exe: exe, bottleID: bottleID)
-                    onAdd(g.id)
-                    dismiss()
-                }
-                .disabled(exe == nil || bottleID == nil)
-            }
-        }
-        .fileImporter(isPresented: $picking,
-                      allowedContentTypes: [UTType(filenameExtension: "exe") ?? .item]) { result in
-            if case .success(let url) = result {
-                exe = url
-                if name.isEmpty { name = url.deletingPathExtension().lastPathComponent }
-            }
+        .onDisappear { closed.isClosed = true }
+        .picksFile(isPresented: $picking, kinds: ["exe", "msi"], title: L("Programm auswählen")) { choose($0) }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard let url = urls.first(where: { ["exe", "msi"].contains($0.pathExtension.lowercased()) }), installing == nil else { return false }
+            choose(url)
+            return true
         }
         .onAppear { bottleID = bottleID ?? store.bottles.first?.id }
+    }
+
+    private func choose(_ url: URL) {
+        // A second pick renames it too, unless the user typed something.
+        let own = name.isEmpty || name == exe?.deletingPathExtension().lastPathComponent
+        exe = url; programs = []; problem = nil
+        if own { name = url.deletingPathExtension().lastPathComponent }
+    }
+
+    private func install() {
+        guard let file = exe, let bottleID, installing == nil else { return }
+        problem = nil
+        installing = Task { [closed] in
+            defer { installing = nil }
+            do {
+                let found = try await store.runInstaller(file, in: bottleID)
+                guard let first = found.first else { problem = L("Es ist kein neues Programm dazugekommen. Wurde die Installation abgebrochen?"); return }
+                if closed.isClosed {
+                    let g = store.addGame(name: first.deletingLastPathComponent().lastPathComponent, exe: first, bottleID: bottleID)
+                    await Notices.send("added-\(g.id)", L("\(g.name) ist fertig"), L("Du kannst sofort spielen."), to: .game(g.id))
+                    return
+                }
+                let better = file.deletingPathExtension().lastPathComponent
+                exe = first; programs = found
+                if name.isEmpty || name == better { name = first.deletingLastPathComponent().lastPathComponent }
+            } catch is CancellationError {
+            } catch { problem = error.localizedDescription }
+        }
+    }
+
+    private func next() {
+        guard let exe else { picking = true; return }
+        if isInstaller { install(); return }
+        if let known {
+            onAdd(known.id)
+        } else if let bottleID {
+            let typed = name.trimmingCharacters(in: .whitespaces)
+            onAdd(store.addGame(name: typed.nonEmpty ?? exe.deletingPathExtension().lastPathComponent, exe: exe, bottleID: bottleID).id)
+        } else { return }
+        dismiss()
     }
 }
 
@@ -430,73 +489,29 @@ struct NewBottleSheet: View {
     @State private var name = ""
     @State private var version: WindowsVersion = .win10
 
+    private var finalName: String { name.trimmingCharacters(in: .whitespaces) }
+
     var body: some View {
-        Form {
-            TextField("Name", text: $name, prompt: Text("z. B. Steam"))
-            Picker("Windows-Version", selection: $version) {
-                ForEach(WindowsVersion.allCases) { Text($0.title).tag($0) }
+        SheetFrame(L("Neue Flasche"), subtitle: L("Eine eigene Windows-Umgebung. Hilft, wenn sich zwei Spiele nicht vertragen.")) {
+            SheetField(title: L("Name")) {
+                PlainTextField(title: L("Name"), prompt: L("z. B. Steam"), text: $name, starts: true)
             }
-        }
-        .formStyle(.grouped)
-        .frame(width: 400)
-        .fixedSize(horizontal: false, vertical: true)
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) { Button("Abbrechen") { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Erstellen") {
-                    let b = store.addBottle(name: name, version: version)
-                    onCreate(b.id)
-                    dismiss()
-                }
-                .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            SheetField(title: L("Windows-Version")) {
+                ChoiceChips(selection: $version, choices: WindowsVersion.allCases.map { ($0, $0.title) })
             }
+        } footer: {
+            Button("Abbrechen") { dismiss() }.buttonStyle(SoftButtonStyle())
+            Button("Erstellen") {
+                onCreate(store.addBottle(name: finalName, version: version).id)
+                dismiss()
+            }
+            .buttonStyle(PrimaryCapsuleButtonStyle())
+            .keyboardShortcut(.defaultAction)
+            .disabled(finalName.isEmpty)
         }
     }
 }
 
 extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
-}
-
-/// Steam art for Steam games, a neutral glass tile for everything else.
-struct GameArtwork: View {
-    enum Size { case row, icon, hero }
-    var game: Game
-    var size: Size
-
-    var body: some View {
-        switch size {
-        case .hero:
-            image(SteamApp(appID: game.steamAppID ?? 0, name: game.name).headerURL)
-                .aspectRatio(460.0 / 215.0, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .accessibilityHidden(true)
-        case .row, .icon:
-            let (w, h): (CGFloat, CGFloat) = size == .row ? (74, 28) : (48, 48)
-            Group {
-                if let id = game.steamAppID, size == .row {
-                    image(SteamApp(appID: id, name: game.name).capsuleURL)
-                } else {
-                    ZStack {
-                        Rectangle().fill(.quaternary.opacity(0.6))
-                        Image(systemName: "gamecontroller.fill")
-                            .font(.system(size: h * 0.42))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .frame(width: w, height: h)
-            .clipShape(RoundedRectangle(cornerRadius: size == .row ? 5 : 11, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: size == .row ? 5 : 11, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-            .accessibilityHidden(true)
-        }
-    }
-
-    private func image(_ url: URL) -> some View {
-        AsyncImage(url: url, transaction: Transaction(animation: .smooth(duration: 0.2))) { phase in
-            if let img = phase.image { img.resizable().aspectRatio(contentMode: .fill) }
-            else { Rectangle().fill(.quaternary.opacity(0.6)) }
-        }
-    }
 }

@@ -1,0 +1,143 @@
+diff -ruN a/dlls/winemac.drv/Makefile.in b/dlls/winemac.drv/Makefile.in
+--- a/dlls/winemac.drv/Makefile.in	2026-12-22 14:27:13
++++ b/dlls/winemac.drv/Makefile.in	2026-12-22 14:27:13
+@@ -19,6 +19,7 @@
+ 
+ SOURCES = \
+ 	dxmt.c \
++	frames.m \
+ 	clipboard.c \
+ 	cocoa_app.m \
+ 	cocoa_clipboard.m \
+diff -ruN a/dlls/winemac.drv/frames.m b/dlls/winemac.drv/frames.m
+--- a/dlls/winemac.drv/frames.m	1970-01-01 01:00:00
++++ b/dlls/winemac.drv/frames.m	2026-12-22 14:27:13
+@@ -0,0 +1,93 @@
++/*
++ * Medium: records when each frame of a game reached the screen, for the smoothness results on its page.
++ *
++ * Only active when Medium has created <WINEPREFIX>/.medium-frames. A process that shows Metal frames
++ * then writes <exe>-<unix time>-<pid>.frames there: the presented time of every frame in seconds, as
++ * little-endian doubles. Nothing is drawn and no picture is stored. Works for everything that ends in
++ * a CAMetalLayer (DXMT, MoltenVK).
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#import <Foundation/Foundation.h>
++#import <Metal/Metal.h>
++#import <QuartzCore/QuartzCore.h>
++#include <fcntl.h>
++#include <objc/runtime.h>
++#include <os/lock.h>
++#include <unistd.h>
++
++#define BUFFERED 128
++#define MAX_FRAMES (120 * 3600 * 4)   /* 4 hours at 120 fps, 14 MB */
++
++static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
++static double buffer[BUFFERED];
++static unsigned int used, total;
++static int fd = -1;
++static BOOL failed;
++static char path[PATH_MAX];
++static const void *current_layer;
++static double last_time;
++static id (*original_next_drawable)(CAMetalLayer *, SEL);
++
++static void flush(void)
++{
++    if (!used) return;
++    if (fd < 0 && !failed)
++    {
++        fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0644);
++        if (fd < 0) failed = YES;
++    }
++    if (fd >= 0 && write(fd, buffer, used * sizeof(double)) < 0) failed = YES;
++    used = 0;
++}
++
++static void presented(const void *layer, double time)
++{
++    if (time <= 0) return;   /* never reached the screen */
++    os_unfair_lock_lock(&lock);
++    /* One swap chain at a time: another layer takes over once the current one has been quiet. */
++    if (layer != current_layer && time - last_time > 1.0) current_layer = layer;
++    if (layer == current_layer && time > last_time && !failed && total < MAX_FRAMES)
++    {
++        last_time = time;
++        buffer[used++] = time;
++        total++;
++        if (used == BUFFERED) flush();
++    }
++    os_unfair_lock_unlock(&lock);
++}
++
++static void at_exit(void)
++{
++    if (!os_unfair_lock_trylock(&lock)) return;
++    flush();
++    os_unfair_lock_unlock(&lock);
++}
++
++static id next_drawable(CAMetalLayer *self, SEL sel)
++{
++    id<CAMetalDrawable> drawable = original_next_drawable(self, sel);
++    const void *layer = (__bridge const void *)self;
++    [drawable addPresentedHandler:^(id<MTLDrawable> d) { presented(layer, d.presentedTime); }];
++    return drawable;
++}
++
++/* exe: the program's file name, as UTF-8. Called once per process, before any window exists. */
++void medium_frames_init(const char *exe)
++{
++    const char *prefix = getenv("WINEPREFIX");
++    char dir[PATH_MAX];
++    Method m;
++
++    if (!prefix || !exe || !*exe || strchr(exe, '/')) return;
++    snprintf(dir, sizeof(dir), "%s/.medium-frames", prefix);
++    if (access(dir, W_OK)) return;
++    if (snprintf(path, sizeof(path), "%s/%s-%ld-%d.frames", dir, exe, (long)time(NULL), getpid()) >= (int)sizeof(path)) return;
++    if (!(m = class_getInstanceMethod([CAMetalLayer class], @selector(nextDrawable)))) return;
++    original_next_drawable = (void *)method_getImplementation(m);
++    method_setImplementation(m, (IMP)next_drawable);
++    atexit(at_exit);
++}
+diff -ruN a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c	2026-12-22 14:27:13
++++ b/dlls/winemac.drv/macdrv_main.c	2026-12-22 14:27:13
+@@ -416,6 +416,23 @@
+ /***********************************************************************
+  *              macdrv_init
+  */
++/* Medium: frame times for the smoothness results (frames.m) */
++extern void medium_frames_init(const char *exe);
++
++static void init_frames(void)
++{
++    WCHAR *p, *name = RtlGetCurrentPeb()->ProcessParameters->ImagePathName.Buffer;
++    char exe[MAX_PATH * 3];
++    int len;
++
++    if ((p = wcsrchr(name, '/'))) name = p + 1;
++    if ((p = wcsrchr(name, '\\'))) name = p + 1;
++    len = ntdll_wcstoumbs(name, lstrlenW(name), exe, sizeof(exe) - 1, FALSE);
++    if (len <= 0) return;
++    exe[len] = 0;
++    medium_frames_init(exe);
++}
++
+ static NTSTATUS macdrv_init(void *arg)
+ {
+     struct init_params *params = arg;
+@@ -433,6 +450,7 @@
+ 
+     init_win_context();
+     setup_options();
++    init_frames();
+     load_strings(params->strings);
+ 
+     if (macdrv_start_cocoa_app(NtGetTickCount()))

@@ -10,15 +10,15 @@ enum LaunchError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .wineMissing:
-            "Wine ist noch nicht installiert. Öffne „Laufzeit“ in der Seitenleiste, um zu sehen, was fehlt."
+            L("Wine ist noch nicht installiert. In den Einstellungen unter „Windows“ siehst du, was fehlt.")
         case .wineWrongArch(let a):
-            "Die installierte Wine-Version enthält \(a). Medium startet nur reine arm64-Programme."
+            L("Die installierte Wine-Version enthält \(a). Medium startet nur reine arm64-Programme.")
         case .exeMissing(let path):
-            "Die Datei „\(path)“ wurde nicht gefunden. Wähle sie in den Spieldetails neu aus."
+            L("Die Datei „\(path)“ wurde nicht gefunden. Wähle sie in den Spieldetails neu aus.")
         case .translated(let pid):
-            "Prozess \(pid) lief unter Rosetta und wurde beendet. Prüfe die installierte Laufzeit."
+            L("Prozess \(pid) lief unter Rosetta und wurde beendet. Prüfe die installierte Laufzeit.")
         case .couldNotStart(let msg):
-            "Das Spiel konnte nicht gestartet werden: \(msg)"
+            L("Das Spiel konnte nicht gestartet werden: \(msg)")
         }
     }
 }
@@ -36,7 +36,7 @@ enum GameLauncher {
         guard viaSteam || fm.fileExists(atPath: game.exePath) else { throw LaunchError.exeMissing(game.exePath) }
 
         try fm.createDirectory(at: Paths.logs, withIntermediateDirectories: true)
-        let log = Paths.logs.appending(path: "\(game.exeName).log")
+        let log = game.logURL
         fm.createFile(atPath: log.path, contents: nil)
         let handle = try FileHandle(forWritingTo: log)
 
@@ -45,7 +45,7 @@ enum GameLauncher {
 
         let p = Process()
         p.executableURL = runtime.wine
-        let extra = game.arguments.split(separator: " ").map(String.init)
+        let extra = words(game.arguments)
         if viaSteam, let id = game.steamAppID {
             // Steam DRM needs the client running; -applaunch starts it if needed.
             p.arguments = [SteamLocal.steamExe(in: bottle).path, "-applaunch", String(id)] + extra
@@ -67,6 +67,78 @@ enum GameLauncher {
             p.terminate()
             throw LaunchError.translated(p.processIdentifier)
         }
+        return p
+    }
+
+    /// Start arguments as Windows reads them: spaces divide, quotes hold together, \\" is a quote. Other backslashes belong to paths.
+    static func words(_ line: String) -> [String] {
+        var out: [String] = [], word = "", quoted = false, begun = false
+        var rest = Substring(line)
+        while let c = rest.popFirst() {
+            if c == "\\", rest.first == "\"" { word.append("\""); rest.removeFirst(); begun = true }
+            else if c == "\"" { quoted.toggle(); begun = true }
+            else if c.isWhitespace, !quoted { if begun { out.append(word); word = ""; begun = false } }
+            else { word.append(c); begun = true }
+        }
+        if begun { out.append(word) }
+        return out
+    }
+
+    /// Path B: starts the game in the Linux VM (booting it with its window if needed). The returned
+    /// ssh process ends when the game (or, for Steam games, the Steam client) exits.
+    @MainActor static func launchInVM(_ game: Game, bottle: Bottle, vm: VMManager) async throws -> Process {
+        try await vm.ensureRunning()
+        try await vm.prepare(bottle)
+        let viaSteam = game.steamAppID != nil && SteamLocal.hasSteam(bottle)
+        guard viaSteam || FileManager.default.fileExists(atPath: game.exePath) else { throw LaunchError.exeMissing(game.exePath) }
+        let extra = words(game.arguments)
+        // DXVK's own frame cap; the rest of the profile has no counterpart in the VM yet.
+        let cap = ProfileEnvironment.frameCap(game.profile, power: .current)
+        let env = cap > 0 ? ["DXVK_FRAME_RATE": String(cap)] : [:]
+        let command: String
+        if viaSteam, let id = game.steamAppID {
+            command = try VMManager.wineCommand([SteamLocal.steamExe(in: bottle).path] + SteamLocal.vmClientArguments
+                                                + ["-applaunch", String(id)] + extra,
+                                                bottle: bottle, cwd: SteamLocal.steamRoot(in: bottle), env: env, tool: "medium-steam")
+        } else {
+            let exe = URL(filePath: game.exePath)
+            command = try VMManager.wineCommand([exe.path] + extra, bottle: bottle, cwd: exe.deletingLastPathComponent(), env: env)
+        }
+        try FileManager.default.createDirectory(at: Paths.logs, withIntermediateDirectories: true)
+        return try vm.spawn(command, log: game.logURL)
+    }
+
+    /// Rosetta fallback: x86-64 Wine on the Mac itself (RosettaRuntime). Runs translated by design, so
+    /// the arm64 assertion of `launch` does not apply here. For Steam games the process lives as long
+    /// as the Steam client, and the game writes to whatever log that client has: always the bottle's.
+    /// `more`: arguments for this start only.
+    @MainActor static func launchWithRosetta(_ game: Game, bottle: Bottle, more: [String] = []) throws -> Process {
+        guard RosettaRuntime.wineInstalled else { throw RosettaError.notInstalled }
+        let fm = FileManager.default
+        let viaSteam = game.steamAppID != nil && SteamLocal.hasSteam(bottle)
+        guard viaSteam || fm.fileExists(atPath: game.exePath) else { throw LaunchError.exeMissing(game.exePath) }
+        let extra = words(game.arguments)
+        let p: Process
+        if viaSteam, let id = game.steamAppID {
+            // -silent: when this starts Steam, it stays in the background and only the game opens
+            // (Steam still shows its prompts, e.g. about cloud saves).
+            let steamArgs = try RosettaRuntime.steamArguments(preparing: bottle)
+            p = RosettaRuntime.process([SteamLocal.steamExe(in: bottle).path] + steamArgs
+                                       + ["-silent", "-applaunch", String(id)] + extra,
+                                       bottle: bottle, cwd: SteamLocal.steamRoot(in: bottle))
+        } else {
+            let exe = URL(filePath: game.exePath)
+            let handle = RosettaRuntime.openLog(game.logURL, fresh: true)
+            p = RosettaRuntime.process([exe.path] + extra + more, bottle: bottle, cwd: exe.deletingLastPathComponent(), output: handle)
+        }
+        // Saving energy is a limit Medium can change while playing; DXMT's own stays until the game ends.
+        var power = PowerState.current
+        if RosettaRuntime.hasLiveLimit { power.savingAllowed = false }
+        try ProfileEnvironment.writeDXMTConfig(game.profile, power: power, in: bottle)
+        // MetalFX and the HUD are read from the environment only. A Steam game inherits it from the
+        // Steam client, so they count when this launch starts Steam.
+        p.environment?.merge(ProfileEnvironment.rosetta(game.profile, power: .current)) { $1 }
+        do { try p.run() } catch { throw LaunchError.couldNotStart(error.localizedDescription) }
         return p
     }
 

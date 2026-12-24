@@ -1,0 +1,58 @@
+using System.Globalization;
+using System.Text.Json.Nodes;
+
+namespace Medium;
+
+/// <summary>A paid game that costs nothing for a while.</summary>
+public sealed record Offer(Store Store, string Key, string Name, string? Wide, string? Tall, string Link, int? SteamId, string? Before, DateTime? Ends);
+
+/// <summary>What is given away right now: Steam's from Steam, Epic's and GOG's from CheapShark. No account, no key.</summary>
+public static class Offers
+{
+    public sealed record Found(List<Offer> Now, List<Store> Missing);
+    private static (DateTime At, Found Value)? kept;
+
+    public static async Task<Found> Free()
+    {
+        if (kept is { } k && DateTime.UtcNow - k.At < TimeSpan.FromHours(1)) return k.Value;
+        var steam = Steam();
+        var others = Web.Json("https://www.cheapshark.com/api/1.0/deals?storeID=7,25&upperPrice=0&onSale=1&pageSize=60", 10);
+        await Task.WhenAll(steam, others).ConfigureAwait(false);
+        var o = ParseShark(others.Result, DateTime.UtcNow);
+        List<Store> missing = [];
+        if (steam.Result is null) missing.Add(Store.Steam);
+        if (o is null) missing.AddRange([Store.Epic, Store.Gog]);
+        var found = new Found([.. o ?? [], .. steam.Result ?? []], missing);
+        if (missing.Count < 3) kept = (DateTime.UtcNow, found);
+        return found;
+    }
+    public static void Forget() => kept = null;
+
+    private static async Task<List<Offer>?> Steam()
+    {
+        if (await SteamShop.FreeNow().ConfigureAwait(false) is not { } ids) return null;
+        if (ids.Length == 0) return [];
+        return (await SteamShop.Items(ids).ConfigureAwait(false))?.Where(i => i.Shown && i.Price?.Discount == 100)
+            .Select(i => new Offer(Store.Steam, $"{i.Id}", i.Name, i.Header, null, $"https://store.steampowered.com/app/{i.Id}", i.Id, i.Price!.Before, i.Price.Ends)).ToList();
+    }
+
+    /// <summary>Epic and GOG as CheapShark sees them. It lets anybody use its list, also for money; its one condition is that people
+    /// reach a deal through its link, so Link is never the shop's own address. Some things stay at "100 % off" for good: only
+    /// what became free within 8 days is a gift.</summary>
+    public static List<Offer>? ParseShark(JsonNode? root, DateTime now)
+    {
+        if (root is not JsonArray list) return null;
+        var found = new List<Offer>();
+        foreach (var d in list.List())
+        {
+            Store? store = d.At("storeID").Str() switch { "7" => Store.Gog, "25" => Store.Epic, _ => null };
+            if (store is not { } shop || d.At("title").Str() is not { } name || d.At("dealID").Str() is not { Length: > 0 } id || !id.All(c => char.IsAsciiLetterOrDigit(c) || "%-._~".Contains(c))) continue;
+            if (Money(d.At("salePrice").Str()) != 0 || Money(d.At("normalPrice").Str()) is not (> 0) || d.At("lastChange").Num() is not { } at || new DateTimeOffset(now).ToUnixTimeSeconds() - (double)at > 8 * 86400) continue;
+            var picture = d.At("thumb").Str();
+            found.Add(new(shop, d.At("gameID").Str() ?? id, name, Web.Https(picture) ? picture : null, null, "https://www.cheapshark.com/redirect?dealID=" + id,
+                int.TryParse(d.At("steamAppID").Str(), out var steam) ? steam : null, "$" + d.At("normalPrice").Str(), null));
+        }
+        return [.. found.DistinctBy(o => o.Key)];
+    }
+    private static decimal? Money(string? s) => decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
+}

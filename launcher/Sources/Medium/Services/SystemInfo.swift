@@ -25,7 +25,7 @@ enum SystemInfo {
     }
 
     static var chip: ChipInfo {
-        let brand = sysctlString("machdep.cpu.brand_string") ?? "Unbekannt"
+        let brand = sysctlString("machdep.cpu.brand_string") ?? L("Unbekannt")
         let gen = brand.split(separator: " ").first { $0.hasPrefix("M") }
             .flatMap { Int($0.dropFirst()) }
         return ChipInfo(brand: brand, generation: gen)
@@ -73,26 +73,26 @@ struct SystemCheck: Identifiable, Hashable {
         return [
             SystemCheck(id: "os", title: "macOS-Version", value: SystemInfo.osVersionString,
                         state: os.majorVersion >= 27 ? .pass : .fail,
-                        detail: "Native arm64-Wine und der x18-ABI-Modus brauchen macOS 27 oder neuer."),
-            SystemCheck(id: "chip", title: "Chip", value: chip.brand,
+                        detail: L("Native arm64-Wine und der x18-ABI-Modus brauchen macOS 27 oder neuer.")),
+            SystemCheck(id: "chip", title: L("Chip"), value: chip.brand,
                         state: isARM ? .pass : .fail,
-                        detail: "Medium läuft nur auf Apple Silicon. Intel-Macs werden nicht unterstützt."),
-            SystemCheck(id: "rosetta", title: "Rosetta", value: SystemInfo.selfTranslated ? "Aktiv" : "Nicht verwendet",
+                        detail: L("Medium läuft nur auf Apple Silicon. Intel-Macs werden nicht unterstützt.")),
+            SystemCheck(id: "rosetta", title: "Rosetta", value: SystemInfo.selfTranslated ? L("Aktiv") : L("Nicht verwendet"),
                         state: SystemInfo.selfTranslated ? .fail : .pass,
-                        detail: "Medium und jeder gestartete Prozess müssen nativ arm64 laufen. Medium prüft das bei jedem Start eines Spiels."),
-            SystemCheck(id: "d3d12", title: "D3D12- und Vulkan-Treiber",
+                        detail: L("Medium und jeder gestartete Prozess müssen nativ arm64 laufen. Medium prüft das bei jedem Start eines Spiels.")),
+            SystemCheck(id: "d3d12", title: L("D3D12- und Vulkan-Treiber"),
                         value: chip.supportsKosmicKrisp ? "KosmicKrisp" : "MoltenVK",
                         state: chip.supportsKosmicKrisp ? .pass : .warn,
-                        detail: "Ab M3 wird KosmicKrisp verwendet. M1 und M2 nutzen MoltenVK, dem einige Funktionen fehlen."),
-            SystemCheck(id: "lrcpc", title: "LRCPC / LRCPC2", value: lrcpc && lrcpc2 ? "Vorhanden" : "Fehlt",
+                        detail: L("Ab M3 wird KosmicKrisp verwendet. M1 und M2 nutzen MoltenVK, dem einige Funktionen fehlen.")),
+            SystemCheck(id: "lrcpc", title: "LRCPC / LRCPC2", value: lrcpc && lrcpc2 ? L("Vorhanden") : L("Fehlt"),
                         state: lrcpc && lrcpc2 ? .pass : .warn,
-                        detail: "FEX nutzt diese Befehle, um die x86-Speicherordnung (TSO) ohne teure Speicherbarrieren nachzubilden."),
-            SystemCheck(id: "page", title: "Seitengröße", value: page > 0 ? "\(page / 1024) KB" : "Unbekannt",
+                        detail: L("FEX nutzt diese Befehle, um die x86-Speicherordnung (TSO) ohne teure Speicherbarrieren nachzubilden.")),
+            SystemCheck(id: "page", title: L("Seitengröße"), value: page > 0 ? "\(page / 1024) KB" : L("Unbekannt"),
                         state: page == 16384 ? .warn : .pass,
-                        detail: "Windows erwartet 4-KB-Seiten. Mit 16 KB können einzelne Spiele oder Kopierschutz-Systeme Probleme haben."),
-            SystemCheck(id: "hv", title: "Hypervisor", value: hv ? "Verfügbar" : "Nicht verfügbar",
+                        detail: L("Windows erwartet 4-KB-Seiten. Mit 16 KB können einzelne Spiele oder Kopierschutz-Systeme Probleme haben.")),
+            SystemCheck(id: "hv", title: "Hypervisor", value: hv ? L("Verfügbar") : L("Nicht verfügbar"),
                         state: hv ? .pass : .warn,
-                        detail: "Nur für den Forschungspfad D (Hardware-TSO in einer vCPU) nötig, nicht für normales Spielen."),
+                        detail: L("Nur für den Forschungspfad D (Hardware-TSO in einer vCPU) nötig, nicht für normales Spielen.")),
         ]
     }
 }

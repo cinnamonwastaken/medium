@@ -1,0 +1,376 @@
+import AppKit
+import SwiftUI
+
+/// One page of the settings, in the order of the list. Links name a page.
+enum SettingsPage: String, CaseIterable, Identifiable {
+    case performance, trackpad, controllers
+    case look, accessibility, taste, stats, junior
+    case steam, windows, runtime, bottles, check, storage, general
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .performance: L("Leistung")
+        case .trackpad: "Trackpad"
+        case .controllers: L("Controller")
+        case .look: L("Aussehen und Töne")
+        case .accessibility: L("Bedienungshilfen")
+        case .taste: L("Dein Geschmack")
+        case .stats: L("Statistik")
+        case .junior: "Medium Mini"
+        case .steam: "Steam"
+        case .windows: "Windows"
+        case .runtime: L("Laufzeit")
+        case .bottles: L("Flaschen")
+        case .check: L("Systemcheck")
+        case .storage: L("Speicher")
+        case .general: L("Allgemein")
+        }
+    }
+
+    /// With Medium Mini on, a child changes how Medium looks and feels, nothing else.
+    var isForParents: Bool { ![.trackpad, .controllers, .look, .accessibility, .taste, .stats].contains(self) }
+
+    /// What Windows games need is one topic; links to its parts lead there.
+    var topic: SettingsPage { [.runtime, .bottles, .check].contains(self) ? .windows : self }
+
+    /// The list on the left: playing, yours, accounts and Mac.
+    static let groups: [[SettingsPage]] = [[.performance, .trackpad, .controllers], [.look, .accessibility, .taste, .stats, .junior], [.steam], [.windows, .storage, .general]]
+}
+
+/// Settings inside the window: the topics on the left, one topic at a time on the right.
+struct SettingsPageView: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
+    @FocusState private var focused: Bool
+    /// Until the settings close.
+    @State private var parentHere = false
+    @Namespace private var space
+
+    private var topic: SettingsPage { (nav.settingsPage ?? .performance).topic }
+
+    var body: some View {
+        let topic = topic
+        // With the keys on the list its panel is white, as everywhere; once they are on the right it steps back.
+        let hasKeys = KeyInput.shared.leads && !KeyInput.shared.onControl
+        HStack(alignment: .top, spacing: 60) {
+            VStack(alignment: .leading, spacing: 16) {
+                ForEach(SettingsPage.groups, id: \.self) { group in
+                    VStack(alignment: .leading, spacing: 1) {
+                        ForEach(group) { p in
+                            TopicWord(title: p.title, problem: problem(p), selected: p == topic, hasKeys: hasKeys, space: space) { show(p) }
+                        }
+                    }
+                }
+            }
+            .frame(width: 212, alignment: .leading)
+            .padding(.top, 17)   // its first word level with the title
+            ZStack {
+                SettingsTopic(page: topic, asksParents: store.family.isOn && !parentHere && topic.isForParents) { withAnimation(.smooth(duration: 0.3)) { parentHere = true } }
+                    .id(topic).transition(.opacity)
+            }
+            .frame(maxWidth: 700, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .focusable().focusEffectDisabled()
+        .focused($focused)
+        .onAppear { focused = true }
+        .onKeyPress(.upArrow) { step(-1) }
+        .onKeyPress(.downArrow) { step(1) }
+        .onKeyPress(.return) {   // into the topic
+            guard let w = PadInput.front, PageKeys.existing(w)?.walk(.right) == true else { return .ignored }
+            return .handled
+        }
+    }
+
+    /// What needs the user's attention, for the mark next to its word.
+    private func problem(_ p: SettingsPage) -> String? {
+        switch p {
+        case .steam: store.steamSignInExpired ? L("Bitte neu anmelden") : nil
+        case .windows:
+            if store.checks.contains(where: { $0.state == .fail }) { L("Problem gefunden") }
+            else if !store.canRunWindows, !store.rosetta.isBusy { L("Fehlt noch") }
+            else { nil }
+        default: nil
+        }
+    }
+
+    /// Past the first topic the key goes on to the bar.
+    private func step(_ n: Int) -> KeyPress.Result {
+        let all = SettingsPage.groups.flatMap { $0 }
+        guard let i = all.firstIndex(of: topic), all.indices.contains(i + n) else { return n < 0 ? .ignored : .handled }
+        show(all[i + n])
+        return .handled
+    }
+
+    /// Sets the page directly: changing the topic is no step on the way back.
+    private func show(_ p: SettingsPage) {
+        guard p != topic else { return }
+        Haptics.tick()
+        withAnimation(.smooth(duration: 0.25)) { nav.settingsPage = p }
+    }
+}
+
+private struct TopicWord: View {
+    var title: String
+    var problem: String?
+    var selected: Bool
+    var hasKeys: Bool
+    var space: Namespace.ID
+    var action: () -> Void
+    @State private var hovering = false
+    @Environment(\.moreContrast) private var contrast
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Text(title).font(.ui(16, .semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    .foregroundStyle(selected && hasKeys ? .black : .white.opacity(selected ? 1 : hovering ? 0.95 : contrast ? 0.88 : 0.66))
+                if problem != nil { Circle().fill(.orange).frame(width: 7, height: 7) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).frame(height: 36)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 11, style: .continuous).fill(.white.opacity(hasKeys ? 1 : 0.16))
+                        .matchedGeometryEffect(id: "topic", in: space)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).focusable(false)
+        .padding(.leading, -14)
+        .animation(.smooth(duration: 0.18), value: hasKeys)
+        .onPointer { hovering = $0 }
+        .animation(.smooth(duration: 0.15), value: hovering)
+        .help(problem ?? "")
+        .accessibilityLabel(title)
+        .accessibilityValue(problem ?? "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct SettingsTopic: View {
+    var page: SettingsPage
+    var asksParents = false
+    var parentCame: () -> Void = {}
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Text(page.title).font(.ui(32, .bold)).accessibilityAddTraits(.isHeader)
+                if asksParents { ParentGate(title: L("Dieser Teil ist für Eltern"), passed: parentCame).padding(.top, 20) } else { content }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 14).padding(.bottom, 48).padding(.horizontal, 20)   // room for the panel of the keys
+        }
+        .keyScrolls()
+        .scrollIndicators(.never)
+        .softEdges(top: 64, bottom: 30)
+        .padding(.horizontal, -20)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch page {
+        case .performance: PerformanceSettings()
+        case .trackpad: TrackpadSettings()
+        case .controllers: ControllerSettings()
+        case .look: LookSettings()
+        case .accessibility: AccessibilitySettings()
+        case .taste: TasteQuestions()
+        case .stats: StatsPage()
+        case .junior: JuniorSettings()
+        case .steam: SteamSettings()
+        case .windows, .runtime, .bottles, .check: WindowsSettings()
+        case .storage: StorageSettings()
+        case .general: GeneralSettings()
+        }
+    }
+}
+
+// MARK: - Building blocks
+
+/// A group of rows, directly on the art.
+struct SettingsCard<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        Group(subviews: content) { rows in
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(rows) { row in
+                    row.padding(.vertical, 12)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// Title, one plain sentence, and the control on the right.
+struct SettingsRow<Control: View>: View {
+    var title: String
+    var text: String? = nil
+    var symbol: String? = nil
+    @ViewBuilder var control: Control
+
+    var body: some View {
+        HStack(spacing: 14) {
+            if let symbol { Icon(symbol).font(.ui(17)).foregroundStyle(.white).frame(width: 24) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.ui(15, .semibold))
+                if let text { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true) }
+            }
+            .frame(minWidth: 190, alignment: .leading)
+            .layoutPriority(text == nil ? 1 : 0)   // a title alone never breaks, its control gives way; a sentence may
+            Spacer(minLength: 24)
+            control.layoutPriority(text == nil ? 0 : 1)
+        }
+    }
+}
+
+struct SettingsToggle: View {
+    var title: String
+    var text: String? = nil
+    @Binding var isOn: Bool
+    @State private var hovering = false
+    @Environment(\.isEnabled) private var isEnabled
+    var body: some View {
+        // The whole row is the switch: easier to hit, and the keys light up what they mean.
+        Button { Haptics.tick(); withAnimation(.smooth(duration: 0.2)) { isOn.toggle() } } label: {
+            SettingsRow(title: title, text: text) { SwitchPicture(isOn: isOn) }
+                .contentShape(Rectangle())
+                .keyStop(corner: 14, look: .soft)
+        }
+        .buttonStyle(.plain)
+        .background { if hovering { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(0.07)).padding(.horizontal, -12).padding(.vertical, -8) } }
+        .onPointer { hovering = $0 }
+        .animation(.smooth(duration: 0.15), value: hovering)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityRepresentation { Toggle(title, isOn: $isOn).accessibilityHint(text ?? "") }
+    }
+}
+
+/// A switch in white, without its label: the row already names it.
+struct PlainSwitchStyle: ToggleStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Button { Haptics.tick(); withAnimation(.smooth(duration: 0.2)) { configuration.isOn.toggle() } } label: {
+            SwitchPicture(isOn: configuration.isOn)
+                .contentShape(Capsule())
+                .keyStop(look: .soft)
+        }
+        .buttonStyle(.plain)
+        .opacity(isEnabled ? 1 : 0.4)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+/// A switch with its words, for a page's corner.
+struct WordSwitch: View {
+    var title: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button { Haptics.tick(); withAnimation(.smooth(duration: 0.2)) { isOn.toggle() } } label: {
+            HStack(spacing: 10) { Text(title).font(.ui(14, .medium)).lineLimit(1).fixedSize(); SwitchPicture(isOn: isOn) }
+                .contentShape(Capsule())
+                .keyStop(look: .soft)
+        }
+        .buttonStyle(.plain)
+        .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
+    }
+}
+
+private struct SwitchPicture: View {
+    @AppStorage(Preferences.Key.accent) private var accent = Accent.game
+    var isOn: Bool
+
+    var body: some View {
+        Capsule().fill(isOn ? accent.fill.opacity(0.94) : .white.opacity(0.16))
+            .frame(width: 42, height: 25)
+            .overlay(alignment: isOn ? .trailing : .leading) {
+                Circle().fill(isOn ? accent.ink.opacity(accent.ink == .black ? 0.85 : 1) : .white).padding(3.5)
+            }
+    }
+}
+
+/// A few choices side by side, the chosen one a little lighter.
+struct ChoiceChips<Value: Hashable>: View {
+    @Binding var selection: Value
+    var choices: [(value: Value, title: String)]
+    @Environment(\.isEnabled) private var isEnabled
+    @Namespace private var lens
+
+    var body: some View {
+        // With large text all words get smaller together.
+        ViewThatFits(in: .horizontal) { row(1); row(0.88); row(0.76); row(0.66) }
+    }
+
+    private func row(_ scale: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            ForEach(choices, id: \.value) { c in
+                let on = c.value == selection
+                Button { if !on { Haptics.tick() }; selection = c.value } label: {
+                    Text(c.title).font(.ui(13.5 * scale, .medium)).lineLimit(1)
+                        .opacity(on ? 1 : 0.6)
+                        .padding(.horizontal, 13).padding(.vertical, 6)
+                        .keyStop(corner: 7)
+                        .background {
+                            if on {
+                                RoundedRectangle(cornerRadius: 7, style: .continuous).fill(.white.opacity(0.2))
+                                    .matchedGeometryEffect(id: "lens", in: lens)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .opacity(isEnabled ? 1 : 0.4)
+        .animation(.smooth(duration: 0.25), value: selection)
+        .fixedSize()
+    }
+}
+
+/// Rarely used options, closed until asked for.
+struct MoreOptions<Content: View>: View {
+    @State private var open = false
+    @State private var hovering = false
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button { withAnimation(.smooth(duration: 0.3)) { open.toggle() } } label: {
+                HStack(spacing: 7) {
+                    Text("Weitere Optionen").font(.ui(14, .medium))
+                    Icon("chevron.right").font(.ui(11, .semibold)).foregroundStyle(.white).rotationEffect(.degrees(open ? 90 : 0))
+                }
+                .foregroundStyle(hovering ? .primary : .secondary)
+                .padding(.vertical, 4).padding(.horizontal, 9)
+                .contentShape(Rectangle())
+                .keyStop(corner: 8)
+                .padding(.horizontal, -9)
+            }
+            .buttonStyle(.plain)
+            .onPointer { hovering = $0 }
+            .accessibilityValue(open ? L("Geöffnet") : L("Geschlossen"))
+            if open { SettingsCard { content }.padding(.top, 8).transition(.opacity) }
+        }
+    }
+}
+
+/// "Aus, 30, 40 …", used here and in a game's settings.
+struct FPSLimitPicker: View {
+    @Binding var limit: Int
+
+    var body: some View {
+        Picker("Bildrate begrenzen", selection: $limit) {
+            Text("Aus").tag(0)
+            ForEach(Preferences.fpsChoices(saved: limit), id: \.self) { Text("\($0) FPS").tag($0) }
+        }
+    }
+}

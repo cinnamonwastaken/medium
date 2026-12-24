@@ -1,0 +1,79 @@
+# Interface
+
+← [Medium for Windows](../README.md)
+
+## Pages
+
+```mermaid
+stateDiagram-v2
+    [*] --> Opening
+    Opening --> Home
+    Home --> Library: Tab / RB
+    Library --> Shop: Tab / RB
+    Shop --> Wishlist: Tab / RB
+    Home --> Game: click a title, Y
+    Library --> Game
+    Shop --> Game
+    Wishlist --> Game
+    Game --> Home: Esc / B, back to where you were
+    Home --> Search: Ctrl F / View
+    Home --> Settings: Ctrl ,
+    Home --> BigPicture: F11 / Menu
+    BigPicture --> Home: F11 / Menu
+```
+
+The four pages of the bar stand side by side. Everything else lies on a stack, so Back always leads to the page before,
+with the same game chosen and the same scroll position.
+
+## The disc
+
+The disc belongs to its case. It slides out when a case comes to rest in the middle, turns slowly, and slides in
+completely before the next case moves.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    Inside --> Out: case rests in the middle
+    Out --> Turning
+    Turning --> Inside: another game is chosen
+    Turning --> OnGamePage: page opens, case and disc fly along
+    OnGamePage --> Turning: back, disc returns behind its cover
+```
+
+## Arrow keys and controller
+
+`KeyCursor` looks for the control that lies in the pressed direction. Up and down keep their column. Whatever is chosen
+turns into a white panel with black content, covers grow instead.
+
+```mermaid
+flowchart LR
+    K["key, stick or D-pad"] --> D{"a dialog open?"}
+    D -- yes --> O["move only inside it"]
+    D -- no --> F["nearest control<br/>in that direction"]
+    F -- found --> C["choose it, scroll it into view"]
+    F -- none --> S["stay"]
+    M["mouse moves"] --> N["panel disappears"]
+```
+
+The controller is only read while Medium's window is in front, so a game never shares its buttons with Medium.
+
+## Rules for the look
+
+These come from the Mac edition and hold here too:
+
+- The games' art gives the colours. No coloured boxes, no flat black dialogs.
+- One white thing at a time. No outlines or rings around what is chosen.
+- Icons white, black on white panels.
+- Home shows games: no greeting, no numbers.
+- Discs carry art only, no names.
+- Motion everywhere, and all of it can be switched off (Settings → Look → Motion). Windows' own setting "Animation effects" is **not** read.
+
+> [!TIP]
+> Text size goes up to 125 %. Pages were looked at with it in a 900 × 600 window; labels wrap instead of being cut off.
+
+## Adding a page
+
+1. A class derived from `Page` in `Pages/`, content inside a `Scroller`.
+2. Everything that can be pressed is a `Tap` (or made by `Kit.Button`), so mouse, keys and controller work by themselves.
+3. Texts always through `Text.L("Deutsch", "English")`.
+4. Animate through `Clock`, never with a timer of your own: it respects the motion switch and rests when nothing moves.

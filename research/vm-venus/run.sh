@@ -6,6 +6,7 @@
 #   research/vm-venus/run.sh stop
 #   research/vm-venus/run.sh setup-fex  # FEX + x86 RootFS + Vulkan thunk in the guest
 #   research/vm-venus/run.sh setup-wine # x86 Wine 11.23 as FEX RootFS + prefix (after setup-fex)
+#   research/vm-venus/run.sh setup-display # weston + Xwayland desktop for medium-vm's window
 # HOST_KRUN=new: our libkrun/krunkit from host/build.sh; HOST_VULKAN=kosmickrisp|moltenvk.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -103,5 +104,42 @@ case "${1:-}" in
   stop)
     "${SSH[@]}" sudo poweroff 2>/dev/null || true; sleep 3
     for p in krunkit gvproxy; do [ -f "$VM/$p.pid" ] && kill "$(cat "$VM/$p.pid")" 2>/dev/null || true; done ;;
+  setup-display)
+    # Desktop for medium-vm's window: weston (DRM, pixman) with Xwayland on the virtio-gpu scanout,
+    # started at boot through seatd (the cloud image's logind sessions have no seat). kmscon would
+    # hold DRM master, so it is masked. Wine then draws through Xwayland (DISPLAY=:0).
+    "${SSH[@]}" 'set -e
+      sudo dnf install -y -q --setopt=install_weak_deps=False weston seatd xorg-x11-server-Xwayland foot
+      sudo systemctl mask -q kmsconvt@tty1.service kmsconvt@.service
+      sudo usermod -aG video,render,input medium   # Vulkan/GL on /dev/dri for Wine and Xwayland
+      mkdir -p ~/.config
+      printf "[core]\nidle-time=0\nxwayland=true\n[shell]\nlocking=false\npanel-position=none\nbackground-color=0xff000000\n" > ~/.config/weston.ini
+      sudo tee /etc/systemd/system/medium-seatd.service >/dev/null <<UNIT
+[Unit]
+Description=seatd for the Medium desktop
+[Service]
+ExecStart=/usr/bin/seatd -g medium
+[Install]
+WantedBy=multi-user.target
+UNIT
+      sudo tee /etc/systemd/system/medium-desktop.service >/dev/null <<UNIT
+[Unit]
+Description=Medium desktop (weston + Xwayland on the VM display)
+After=medium-seatd.service systemd-user-sessions.service
+Requires=medium-seatd.service
+[Service]
+User=medium
+Environment=LIBSEAT_BACKEND=seatd XDG_RUNTIME_DIR=/run/user/1000
+ExecStartPre=+/usr/bin/install -d -o medium -g medium -m 700 /run/user/1000
+ExecStart=/usr/bin/weston --backend=drm --renderer=pixman --log=/tmp/weston.log
+Restart=on-failure
+[Install]
+WantedBy=multi-user.target
+UNIT
+      sudo systemctl daemon-reload
+      sudo systemctl enable -q medium-seatd medium-desktop
+      sudo systemctl stop kmsconvt@tty1 2>/dev/null || true
+      sudo systemctl restart medium-seatd medium-desktop
+      sleep 5; systemctl is-active medium-desktop; ls /tmp/.X11-unix/' ;;
   *) sed -n 2,10p "$0" ;;
 esac

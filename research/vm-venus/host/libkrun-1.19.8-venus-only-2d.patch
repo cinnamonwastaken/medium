@@ -1,0 +1,95 @@
+--- a/src/devices/src/virtio/gpu/virtio_gpu.rs
++++ b/src/devices/src/virtio/gpu/virtio_gpu.rs
+@@ -530,6 +530,10 @@
+             offset: 0,
+         };
+ 
++        if rutabaga.read_guest_backing(resource.id, resource.width, resource.height, transfer,
++                                       IoSliceMut::new(output))? {
++            return Ok(());
++        }
+         rutabaga.transfer_read(0, resource.id, transfer, Some(IoSliceMut::new(output)))
+     }
+ 
+@@ -713,8 +717,25 @@
+     /// Creates a fence with the RutabagaFence that can be used to determine when the previous
+     /// command completed.
+     pub fn create_fence(&mut self, rutabaga_fence: RutabagaFence) -> VirtioGpuResult {
+-        self.rutabaga.create_fence(rutabaga_fence)?;
+-        Ok(OkNoData)
++        match self.rutabaga.create_fence(rutabaga_fence) {
++            Ok(()) => Ok(OkNoData),
++            // A Venus-only virglrenderer (VIRGLRENDERER_NO_VIRGL) has no context-0 timeline, so
++            // fences on 2D commands (dumb-buffer transfers and flushes) fail. Those commands have
++            // already completed synchronously: signal the fence now instead of leaving the guest
++            // waiting for it forever.
++            Err(_) if rutabaga_fence.ctx_id == 0 => {
++                let ring = if rutabaga_fence.flags & super::protocol::VIRTIO_GPU_FLAG_INFO_RING_IDX != 0 {
++                    VirtioGpuRing::ContextSpecific { ctx_id: 0, ring_idx: rutabaga_fence.ring_idx }
++                } else {
++                    VirtioGpuRing::Global
++                };
++                let mut fence_state = self.fence_state.lock().unwrap();
++                let done = fence_state.completed_fences.entry(ring).or_insert(0);
++                *done = (*done).max(rutabaga_fence.fence_id);
++                Ok(OkNoData)
++            }
++            Err(e) => Err(e.into()),
++        }
+     }
+ 
+     pub fn process_fence(
+--- a/src/rutabaga_gfx/src/rutabaga_core.rs
++++ b/src/rutabaga_gfx/src/rutabaga_core.rs
+@@ -604,6 +604,40 @@
+         let resource = component.create_3d(resource_id, resource_create_3d)?;
+         self.resources.insert(resource_id, resource);
+         Ok(())
++    }
++
++    /// Copies a 2D region of a non-blob resource straight from the guest pages attached to it.
++    /// A Venus-only virglrenderer (VIRGLRENDERER_NO_VIRGL) keeps no host copy of 2D resources,
++    /// so its transfers do nothing; the guest's backing is where the pixels are. Returns false
++    /// when the resource is a blob or has no backing.
++    pub fn read_guest_backing(
++        &self,
++        resource_id: u32,
++        width: u32,
++        height: u32,
++        transfer: Transfer3D,
++        buf: IoSliceMut,
++    ) -> RutabagaResult<bool> {
++        let resource = self
++            .resources
++            .get(&resource_id)
++            .ok_or(RutabagaError::InvalidResourceId)?;
++        if resource.blob {
++            return Ok(false);
++        }
++        let Some(iovecs) = resource.backing_iovecs.as_ref() else {
++            return Ok(false);
++        };
++        // SAFETY: the iovecs point into guest memory that stays mapped while attached.
++        let srcs: Vec<&[u8]> = iovecs
++            .iter()
++            .map(|v| unsafe { std::slice::from_raw_parts(v.base as *const u8, v.len) })
++            .collect();
++        crate::rutabaga_2d::transfer_2d(
++            width, height, transfer.x, transfer.y, transfer.w, transfer.h, transfer.stride, 0, buf,
++            width * 4, 0, &srcs,
++        )?;
++        Ok(true)
+     }
+ 
+     /// Attaches `vecs` to the resource.
+--- a/src/rutabaga_gfx/src/rutabaga_2d.rs
++++ b/src/rutabaga_gfx/src/rutabaga_2d.rs
+@@ -16,7 +16,7 @@
+ 
+ /// Transfers a resource from potentially many chunked src slices to a dst slice.
+ #[allow(clippy::too_many_arguments)]
+-fn transfer_2d(
++pub(crate) fn transfer_2d(
+     resource_w: u32,
+     resource_h: u32,
+     rect_x: u32,

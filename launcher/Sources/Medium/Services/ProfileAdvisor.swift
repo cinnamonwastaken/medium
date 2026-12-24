@@ -3,6 +3,13 @@ import Foundation
 enum GraphicsAPI: String, Codable, CaseIterable, Comparable {
     case ddraw, opengl, d3d9, d3d10, d3d11, d3d12, vulkan
     static func < (a: Self, b: Self) -> Bool { allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)! }
+    /// The API a game that loads several will most likely run on here: engines that offer D3D11 next
+    /// to D3D12 (UE4/5, Unity) take D3D11 when D3D12 is missing or weak, which is the DXMT path.
+    static func used<S: Sequence>(from apis: S) -> GraphicsAPI? where S.Element == GraphicsAPI {
+        let set = Set(apis)
+        return set.contains(.d3d11) ? .d3d11 : set.max()
+    }
+
     var title: String {
         switch self {
         case .ddraw: "DirectDraw"
@@ -23,7 +30,7 @@ enum CPUArch: String, Codable { case x86, x64, arm64, arm64ec, unknown
         case .x64: "64-Bit x64"
         case .arm64: "ARM64"
         case .arm64ec: "ARM64EC"
-        case .unknown: "Unbekannt"
+        case .unknown: L("Unbekannt")
         }
     }
 }
@@ -35,7 +42,7 @@ enum GameEngine: String, Codable { case unityMono, unityIL2CPP, unreal, source, 
         case .unityIL2CPP: "Unity (IL2CPP)"
         case .unreal: "Unreal Engine"
         case .source: "Source"
-        case .other: "Unbekannt"
+        case .other: L("Unbekannt")
         }
     }
 }
@@ -144,6 +151,19 @@ enum PEReader {
     }
 
     /// Picks the most likely game executable in an install folder.
+    /// Programs an installer left, the likeliest game first; helpers and uninstallers are left out.
+    static func likely(_ all: [URL], name: String) -> [URL] {
+        let skip = ["unins", "crash", "redist", "setup", "dotnet", "prereq", "cleanup", "report", "helper", "touchup", "installer", "update"]
+        let key = name.lowercased().filter(\.isLetter)
+        func points(_ u: URL) -> Int {
+            let n = u.deletingPathExtension().lastPathComponent.lowercased().filter(\.isLetter)
+            let size = ((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1_000_000
+            return size + (n.count > 2 && key.contains(n) ? 5_000 : 0) + (u.path.contains("/Engine/") ? -20_000 : 0)
+        }
+        return all.filter { u in !skip.contains { u.lastPathComponent.lowercased().contains($0) } }
+            .map { ($0, points($0)) }.sorted { ($0.1, $1.0.path) > ($1.1, $0.0.path) }.map(\.0)
+    }
+
     static func mainExecutable(in root: URL, gameName: String) -> URL? {
         let skip = ["unins", "crash", "redist", "setup", "vc_redist", "dxsetup", "dotnet", "ue4prereq", "ueprereq",
                     "cleanup", "report", "helper", "eac", "easyanticheat", "beservice", "touchup", "installer"]
@@ -178,11 +198,11 @@ struct Recommendation: Hashable {
 
     var verdictTitle: String {
         switch verdict {
-        case .native: "Nativ für Mac verfügbar"
-        case .good: "Sollte gut laufen"
-        case .likely: "Läuft wahrscheinlich"
-        case .uncertain: "Unklar"
-        case .blocked: "Läuft voraussichtlich nicht"
+        case .native: L("Nativ für Mac verfügbar")
+        case .good: L("Sollte gut laufen")
+        case .likely: L("Läuft wahrscheinlich")
+        case .uncertain: L("Unklar")
+        case .blocked: L("Läuft voraussichtlich nicht")
         }
     }
 }
@@ -191,14 +211,14 @@ struct Recommendation: Hashable {
 /// Rules are a starting point; bench/ numbers and per-appid files in profiles/steam/ win.
 enum ProfileAdvisor {
 
-    static func recommend(analysis a: ExeAnalysis?, store: SteamStoreDetails?, appID: Int?, chip: ChipInfo) -> Recommendation {
+    static func recommend(analysis a: ExeAnalysis?, store: SteamStoreDetails?, appID: Int?, chip: ChipInfo, rosetta: Bool = false) -> Recommendation {
         var p = GameProfile()
         var why: [String] = []
         var verdict: Recommendation.Verdict = .uncertain
         var hint: String?
 
         if store?.nativeMac == true {
-            why.append("Es gibt eine native Mac-Version. Sie läuft ohne Übersetzung: in Steam für Mac installieren.")
+            why.append(L("Es gibt eine native Mac-Version. Sie läuft ohne Übersetzung: in Steam für Mac installieren."))
             verdict = .native
         }
 
@@ -206,29 +226,36 @@ enum ProfileAdvisor {
         var apis = a?.graphics ?? []
         if apis.isEmpty, let dx = store?.directXVersion {
             apis.insert(dx >= 12 ? .d3d12 : dx >= 11 ? .d3d11 : dx >= 10 ? .d3d10 : .d3d9)
-            why.append("Grafik laut Steam-Shop: DirectX \(dx) (Spieldateien noch nicht geprüft).")
+            why.append(L("Grafik laut Steam-Shop: DirectX \(dx) (Spieldateien noch nicht geprüft)."))
         }
         if store?.mentionsVulkan == true, a == nil { apis.insert(.vulkan) }
         let top = apis.max()
         switch top {
         case .d3d12?:
-            why.append("Direct3D 12 läuft über vkd3d-proton und " + (chip.supportsKosmicKrisp ? "KosmicKrisp." : "MoltenVK; auf M1/M2 fehlen dafür Funktionen."))
+            why.append(rosetta ? L("Direct3D 12 läuft hier über Wine und MoltenVK, mit mehr Zwischenschritten als Direct3D 11.")
+                       : chip.supportsKosmicKrisp ? L("Direct3D 12 läuft über vkd3d-proton und KosmicKrisp.")
+                       : L("Direct3D 12 läuft über vkd3d-proton und MoltenVK; auf M1/M2 fehlen dafür Funktionen."))
             if apis.contains(.d3d11) {
+                let unity = a?.engine == .unityMono || a?.engine == .unityIL2CPP
+                let flag = unity ? "-force-d3d11" : "-dx11"
                 p.d3d11 = .dxmt
-                why.append("Das Spiel kann auch Direct3D 11. Damit geht es über DXMT direkt nach Metal statt über Vulkan: Startargument -dx11 probieren.")
-                hint = "-dx11"
+                why.append(L("Das Spiel kann auch Direct3D 11. Damit geht es über DXMT direkt nach Metal statt über Vulkan: Startargument \(flag)."))
+                hint = flag
             }
             if verdict != .native { verdict = chip.supportsKosmicKrisp ? .likely : .uncertain }
+        case .d3d9? where rosetta:
+            why.append(L("Direct3D 9 übersetzt Wine selbst (WineD3D)."))
+            if verdict != .native { verdict = .good }
         case .d3d11?, .d3d10?, .d3d9?:
             p.d3d11 = .dxmt
-            why.append("\(top!.title) geht mit DXMT in einem Schritt nach Metal, ohne Umweg über Vulkan.")
+            why.append(L("\(top!.title) geht mit DXMT in einem Schritt nach Metal, ohne Umweg über Vulkan."))
             if verdict != .native { verdict = .good }
         case .vulkan?:
-            why.append("Vulkan geht direkt an " + (chip.supportsKosmicKrisp ? "KosmicKrisp." : "MoltenVK."))
+            why.append(L("Vulkan geht direkt an \(chip.supportsKosmicKrisp && !rosetta ? "KosmicKrisp" : "MoltenVK")."))
             if verdict != .native { verdict = .likely }
         case .opengl?, .ddraw?:
             p.d3d11 = .wined3d
-            why.append("\(top!.title) läuft über Wines eigene Übersetzung (WineD3D/OpenGL).")
+            why.append(L("\(top!.title) läuft über Wines eigene Übersetzung (WineD3D/OpenGL)."))
             if verdict != .native { verdict = .likely }
         case nil:
             break
@@ -237,37 +264,38 @@ enum ProfileAdvisor {
         // CPU: FEX's own default is TSO on, vector and memcpy TSO off ("Gelockert").
         p.tso = .relaxed
         switch a?.engine {
+        case _ where rosetta: break   // Rosetta 2 has the x86 memory order in hardware
         case .unityMono?:
             p.tso = .full
-            why.append("Unity mit Mono erzeugt Code zur Laufzeit. Vollständige TSO-Emulation ist hier sicherer, kostet aber Tempo.")
+            why.append(L("Unity mit Mono erzeugt Code zur Laufzeit. Vollständige TSO-Emulation ist hier sicherer, kostet aber Tempo."))
         case .unreal?, .unityIL2CPP?, .source?:
-            why.append("\(a!.engine.title): vorkompilierter Code. Gelockerte TSO (FEX-Standard) reicht hier meist aus.")
+            why.append(L("\(a!.engine.title): vorkompilierter Code. Gelockerte TSO (FEX-Standard) reicht hier meist aus."))
         default:
             if a?.dotNet == true {
                 p.tso = .full
-                why.append(".NET-Programm: der JIT braucht die strenge x86-Speicherordnung, daher vollständige TSO.")
+                why.append(L(".NET-Programm: der JIT braucht die strenge x86-Speicherordnung, daher vollständige TSO."))
             } else if a != nil {
-                why.append("Gelockerte TSO (FEX-Standard): für die meisten Spiele ausreichend.")
+                why.append(L("Gelockerte TSO (FEX-Standard): für die meisten Spiele ausreichend."))
             }
         }
-        if a?.arch == .x86 { why.append("32-Bit-Spiel: läuft über FEX im WoW64-Modus.") }
-        if a?.arch == .arm64 || a?.arch == .arm64ec { why.append("Das Programm ist bereits ARM-Code und braucht keine x86-Übersetzung.") }
+        if a?.arch == .x86, !rosetta { why.append(L("32-Bit-Spiel: läuft über FEX im WoW64-Modus.")) }
+        if a?.arch == .arm64 || a?.arch == .arm64ec { why.append(L("Das Programm ist bereits ARM-Code und braucht keine x86-Übersetzung.")) }
 
         p.multiblock = true
         p.msync = true
         p.retina = false
-        why.append("Retina-Auflösung bleibt aus: weniger Pixel, mehr Bilder pro Sekunde.")
+        why.append(L("Retina-Auflösung bleibt aus: weniger Pixel, mehr Bilder pro Sekunde."))
 
         // Anti-cheat decides whether it runs at all.
         if let ac = a?.antiCheat, !ac.isEmpty {
             verdict = .blocked
-            why.insert("\(ac.joined(separator: " und ")) gefunden. Diese Systeme laufen unter Wine auf macOS nicht; Online-Modi starten deshalb meist nicht.", at: 0)
+            why.insert(L("\(ac.formatted(.list(type: .and))) gefunden. Diese Systeme laufen unter Wine auf macOS nicht; Online-Modi starten deshalb meist nicht."), at: 0)
         }
 
         // A checked-in profile beats every heuristic.
         if let appID, let text = bundledSteamProfile(appID) {
             p = ProfileEnvironment.profile(fromTOML: text)
-            why.insert("Geprüftes Profil aus profiles/steam/\(appID).toml verwendet.", at: 0)
+            why.insert(L("Geprüftes Profil aus profiles/steam/\(appID).toml verwendet."), at: 0)
         }
         return Recommendation(profile: p, verdict: verdict, reasons: why, suggestedArguments: hint)
     }

@@ -57,6 +57,45 @@ enum ProfileEnvironment {
         return p
     }
 
+    /// Frames per second to stay under: the game's limit or the battery limit, whichever is lower. 0 = none.
+    static func frameCap(_ p: GameProfile, power: PowerState?) -> Int {
+        guard let power, power.saveEnergy else { return p.fpsLimit }
+        return p.fpsLimit == 0 ? power.batteryFPSLimit : min(p.fpsLimit, power.batteryFPSLimit)
+    }
+
+    /// DXMT's switches. Names read from the DXMT v0.81 binaries (DXMT_CONFIG takes dxmt.conf keys,
+    /// separated by ";"); there is no DXMT_FRAME_RATE.
+    static func dxmt(_ p: GameProfile, cap: Int) -> [String: String] {
+        var env: [String: String] = [:]
+        if cap > 0 { env["DXMT_CONFIG"] = "d3d11.preferredMaxFrameRate=\(cap)" }
+        if p.metalFXUpscaling { env["DXMT_METALFX_SPATIAL_SWAPCHAIN"] = "1" }
+        return env
+    }
+
+    /// The part of a profile that means something on the Rosetta path (no FEX, no Vulkan driver
+    /// choice, no msync in that Wine build).
+    static func rosetta(_ p: GameProfile, power: PowerState) -> [String: String] {
+        var env = dxmt(p, cap: 0).merging(steamClient) { $1 }   // the cap is in the file
+        if p.metalHUD && !power.saveEnergy { env["MTL_HUD_ENABLED"] = "1" }
+        return env
+    }
+
+    /// A game started by a running Steam gets that Steam's environment, not the launch's. So the
+    /// environment only names a file, which DXMT reads when a game starts, and each launch writes it.
+    /// Tested with a small D3D11 program: a limit of 30 in the file was followed.
+    static let steamClient = ["DXMT_CONFIG_FILE": #"C:\medium\dxmt.conf"#]
+
+    static func dxmtConfig(_ p: GameProfile, power: PowerState) -> String {
+        let cap = frameCap(p, power: power)
+        return cap > 0 ? "d3d11.preferredMaxFrameRate = \(cap)\n" : "\n"
+    }
+
+    static func writeDXMTConfig(_ p: GameProfile, power: PowerState, in bottle: Bottle) throws {
+        let dir = bottle.prefixURL.appending(path: "drive_c/medium", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try dxmtConfig(p, power: power).write(to: dir.appending(path: "dxmt.conf"), atomically: true, encoding: .utf8)
+    }
+
     static func environment(for p: GameProfile, prefix: URL, runtime: RuntimeLayout, chip: ChipInfo,
                             power: PowerState? = nil, cacheKey: String = "default") -> [String: String] {
         var env: [String: String] = [
@@ -72,13 +111,12 @@ enum ProfileEnvironment {
         let saving = power?.saveEnergy == true
         if p.metalHUD && !saving { env["MTL_HUD_ENABLED"] = "1" }
 
-        // Frame cap: the game's own limit, lowered on battery / Low Power Mode. Each layer
-        // has its own knob; DXMT's name is unverified (V4), the others follow upstream docs.
-        var cap = p.fpsLimit
-        if saving, let power { cap = cap == 0 ? power.batteryFPSLimit : min(cap, power.batteryFPSLimit) }
+        // Frame cap: the game's own limit, lowered on battery / Low Power Mode.
+        let cap = frameCap(p, power: power)
         if cap > 0 {
-            for key in ["MEDIUM_FPS_LIMIT", "DXMT_FRAME_RATE", "VKD3D_FRAME_RATE", "DXVK_FRAME_RATE"] { env[key] = String(cap) }
+            for key in ["MEDIUM_FPS_LIMIT", "VKD3D_FRAME_RATE", "DXVK_FRAME_RATE"] { env[key] = String(cap) }
         }
+        env.merge(dxmt(p, cap: cap)) { $1 }
         // Retina costs up to 4x the pixels; never on battery.
         env["MEDIUM_RETINA"] = (p.retina && !saving) ? "1" : "0"
 

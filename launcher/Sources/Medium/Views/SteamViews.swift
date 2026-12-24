@@ -1,249 +1,282 @@
 import AppKit
 import SwiftUI
 
-struct SteamListView: View {
-    @Environment(LibraryStore.self) private var store
-    @Environment(WindowBackdrop.self) private var backdrop
-    var search: String
-    @Binding var selection: SteamApp.ID?
-    @State private var filter: Filter = .all
-    @State private var showSignIn = false
-
-    enum Filter: String, CaseIterable, Identifiable {
-        case all, installed
-        var id: String { rawValue }
-        var title: String { self == .all ? "Alle" : "Installiert" }
-    }
-
-    private var signedIn: Bool { SteamAuth.isSignedIn || Keychain.exists() }
-
-    private var subtitle: String {
-        if store.steamLoading { return "Wird geladen …" }
-        if !signedIn { return "Nicht angemeldet" }
-        if store.steamError != nil && !store.steamOwned.isEmpty { return "Offline · \(apps.count) Spiele" }
-        return apps.count == 1 ? "1 Spiel" : "\(apps.count) Spiele"
-    }
-
-    private var apps: [SteamApp] {
-        store.steamOwned.filter { app in
-            (filter == .all || store.steamInstalled[app.appID] != nil)
-                && (search.isEmpty || app.name.localizedCaseInsensitiveContains(search))
-        }
-    }
-
-    var body: some View {
-        List(selection: $selection) {
-            ForEach(apps) { app in
-                SteamRow(app: app, installed: store.steamInstalled[app.appID] != nil)
-                    .tag(app.id)
-                    .contextMenu {
-                        Button("Im Steam-Shop öffnen") { NSWorkspace.shared.open(app.storeURL) }
-                    }
-            }
-        }
-        .listStyle(.inset)
-        .artTransparent(backdrop)
-        .navigationTitle("Steam")
-        .navigationSubtitle(subtitle)
-        .overlay {
-            if store.steamOwned.isEmpty && !store.steamLoading {
-                ContentUnavailableView {
-                    Label("Steam verbinden", systemImage: "person.crop.circle.badge.questionmark")
-                } description: {
-                    Text("Melde dich mit der Steam-App auf deinem Handy an. Medium zeigt dann alle deine Spiele.")
-                } actions: {
-                    Button("Mit QR-Code anmelden …") { showSignIn = true }
-                        .buttonStyle(.borderedProminent)
-                }
-            } else if apps.isEmpty && !search.isEmpty {
-                ContentUnavailableView.search(text: search)
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("Filter", selection: $filter) {
-                    ForEach(Filter.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-            ToolbarItem(placement: .primaryAction) {
-                if store.steamLoading {
-                    ProgressView().controlSize(.small)
-                } else if !signedIn {
-                    Button("Anmelden", systemImage: "qrcode") { showSignIn = true }
-                        .help("Mit der Steam-App per QR-Code anmelden")
-                } else {
-                    Button("Aktualisieren", systemImage: "arrow.clockwise") { Task { await store.refreshSteam() } }
-                        .help("Spieleliste von Steam neu laden")
-                }
-            }
-        }
-        .task { if store.steamOwned.isEmpty { await store.refreshSteam() } }
-        .sheet(isPresented: $showSignIn) {
-            VStack(spacing: 18) {
-                Text("Bei Steam anmelden").font(.title2.weight(.bold))
-                SteamSignInView {
-                    showSignIn = false
-                    Task { await store.refreshSteam() }
-                }
-                Button("Abbrechen") { showSignIn = false }.keyboardShortcut(.cancelAction)
-            }
-            .padding(32)
-        }
-    }
-}
-
-private struct SteamRow: View {
-    var app: SteamApp
-    var installed: Bool
-
-    var body: some View {
-        HStack(spacing: 10) {
-            AsyncImage(url: app.capsuleURL) { img in
-                img.resizable().aspectRatio(contentMode: .fill)
-            } placeholder: {
-                Rectangle().fill(.quaternary)
-            }
-            .frame(width: 74, height: 28)
-            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-            .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(app.name).font(.headline).lineLimit(1)
-                Text(playtime).font(.subheadline).foregroundStyle(.secondary)
-            }
-            Spacer()
-            if installed {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                    .accessibilityLabel("Installiert")
-                    .help("In einer Flasche installiert")
-            }
-        }
-        .padding(.vertical, 2)
-    }
-
-    private var playtime: String {
-        let h = app.playtimeMinutes / 60
-        return app.playtimeMinutes == 0 ? "Noch nicht gespielt" : h > 0 ? "\(h) Std. gespielt" : "\(app.playtimeMinutes) Min. gespielt"
-    }
-}
-
+/// The page of a Steam game the user owns that is not in the library.
 struct SteamDetailView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
     var app: SteamApp
-    var onOpenGame: (Game.ID) -> Void
     @State private var rec: Recommendation?
     @State private var details: SteamStoreDetails?
     @State private var bottleID: Bottle.ID?
+    @State private var achievements: AchievementProgress?
+    @State private var confirmUninstall = false
+    /// Steam for Windows has its own sign-in, apart from Medium's.
+    @State private var signedIn = true
 
     private var installed: InstalledSteamApp? { store.steamInstalled[app.appID] }
     private var inLibrary: Game? { store.games.first { $0.steamAppID == app.appID } }
-    private var bottle: Bottle? { bottleID.flatMap(store.bottle) }
-    private var needsSteamClient: Bool { bottle.map { !SteamLocal.hasSteam($0) } ?? false }
+    /// The bottle a new install goes to.
+    private var target: Bottle? { bottleID.flatMap(store.bottle) ?? store.bottles.first }
+    private var isNative: Bool { installed == nil && rec?.verdict == .native }
+    private var needsSetUp: Bool { !store.canRunWindows && !isNative }
 
     var body: some View {
-        ArtPage(appID: app.appID, title: app.name) {
-            primaryAction
-            ArtCircleButton(title: "Im Steam-Shop öffnen", systemImage: "bag") { NSWorkspace.shared.open(app.storeURL) }
-        } content: {
-            if !store.runtimeReady && installed == nil && inLibrary == nil && rec?.verdict != .native {
-                Callout(text: "Zum Installieren braucht Medium Wine und FEX. Unter „Laufzeit“ siehst du, was fehlt.",
-                        symbol: "info.circle.fill", tint: .blue)
-            }
-            InfoStrip(items: infoItems)
-            if installed == nil, inLibrary == nil, rec?.verdict != .native, store.bottles.count > 1 {
-                Picker("Installieren in", selection: $bottleID) {
-                    ForEach(store.bottles) { Text($0.name).tag(Optional($0.id)) }
+        let download = store.download(for: app.appID)
+        ArtPage(art: ArtSource(appID: app.appID), title: app.name) {
+            primaryAction(download)
+            BesidePlay(entry: store.entry(app))
+            if let g = inLibrary {
+                Button("Zur Spielseite") { nav.open(game: g.id) }.buttonStyle(SoftButtonStyle())
+            } else if installed != nil {
+                Button("Zur Mediathek hinzufügen") {
+                    Task { if let id = await store.importSteamGame(app) { nav.open(game: id) } }
                 }
-                .fixedSize()
+                .buttonStyle(SoftButtonStyle())
             }
-            if let text = details?.shortDescription, !text.isEmpty {
-                Text(text)
-                    .foregroundStyle(.secondary)
-                    .lineSpacing(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 640, alignment: .leading)
+            FavoriteButton(entry: store.entry(app))
+            if !store.family.isOn { SteamLinksMenu(appID: app.appID) }
+            if installed != nil {
+                MoreActionsMenu(appID: app.appID, folder: installed?.installDir) { confirmUninstall = true }
             }
-            if let rec {
-                DisclosureGroup("Warum diese Einschätzung?") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        ForEach(rec.reasons, id: \.self) { r in
-                            Label(r, systemImage: "info.circle").foregroundStyle(.secondary).labelStyle(ReasonLabelStyle())
+        } content: {
+            if let download { DownloadCard(download: download, named: false).frame(maxWidth: 640) }
+            if store.usesVM, store.vm.phase.isBusy { VMStatusView(showActions: false) }
+            if let note { PageText(note) }
+            AboutGame(appID: app.appID, text: details?.shortDescription, facts: facts)
+            if let media = details?.media { MediaGallery(media: media) }
+            NewsPart(appID: app.appID, lastPlayed: app.lastPlayed)
+            AchievementsPart(appID: app.appID)
+            FriendsPart(appID: app.appID)
+            AlikePart(appID: app.appID)
+            if let rec, !isNative {
+                MoreDetails {
+                    if installed == nil, !isNative, store.bottles.count > 1 {
+                        Picker("Installieren in", selection: Binding(get: { target?.id }, set: { bottleID = $0 })) {
+                            ForEach(store.bottles) { Text($0.name).tag(Optional($0.id)) }
                         }
-                        Divider().padding(.vertical, 2)
-                        Text("Empfohlene Einstellungen").font(.headline)
-                        LabeledContent("x86-Speicherordnung", value: rec.profile.tso.title)
-                        LabeledContent("Direct3D 9–11", value: rec.profile.d3d11.title)
-                        LabeledContent("Vulkan-Treiber", value: rec.profile.vulkanDriver.title)
-                        if let a = rec.suggestedArguments { LabeledContent("Startargumente", value: a) }
-                        Text("Medium übernimmt diese Werte, wenn du das Spiel zur Mediathek hinzufügst.")
-                            .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize().menuStop()
                     }
-                    .padding(.top, 8)
-                    .frame(maxWidth: 640, alignment: .leading)
+                    VerdictReasons(rec: rec, details: details,
+                                   bottle: store.bottles.count > 1 ? installed.flatMap { store.bottle($0.bottleID)?.name } : nil)
                 }
             }
         }
-        .navigationTitle(app.name)
-        .task(id: app.appID) {
+        .uninstallConfirmation(app.name, isPresented: $confirmUninstall) {
+            Task { await store.uninstallSteamGame(app.appID) }
+        }
+        .task(id: store.steamOpen) { if let b = target { signedIn = await Task.detached { SteamLocal.isSignedIn(b) }.value } }
+        .task(id: app.appID) { achievements = await store.achievements(for: app.appID) }
+        // Again once it is installed: then the files say more than the store page.
+        .task(id: "\(app.appID) \(installed != nil)") {
             rec = nil
-            bottleID = bottleID ?? store.bottles.first?.id
             details = await store.details(for: app.appID)
             rec = await store.recommendation(for: app)
         }
     }
 
-    @ViewBuilder private var primaryAction: some View {
-        if let g = inLibrary {
-            Button("In der Mediathek öffnen", systemImage: "arrow.right") { onOpenGame(g.id) }
+    /// The one thing that is worth knowing right now.
+    private var note: String? {
+        if store.steamSettingUp {
+            return L("Steam lädt gerade seine eigenen Dateien. Das dauert beim ersten Mal ein paar Minuten, danach öffnet sich sein Fenster.")
+        }
+        if needsSetUp { return L("Zum Spielen fehlt noch die Windows-Unterstützung. Du installierst sie in den Einstellungen.") }
+        if !signedIn, installed == nil, !isNative { return L("Beim ersten Mal öffnet sich Steam für Windows. Melde dich dort einmal an, dann lädt das Spiel.") }
+        return nil
+    }
+
+    @ViewBuilder private func primaryAction(_ download: SteamDownload?) -> some View {
+        if let lock = store.lock(store.entry(app)) {
+            AskParentsButton(entry: store.entry(app), lock: lock)
+        } else if let download, installed == nil {
+            Button("Download ansehen", icon: "tray.and.arrow.down") { nav.go(.downloads) }
                 .buttonStyle(PrimaryCapsuleButtonStyle())
+                .help(download.title)
+        } else if needsSetUp {
+            Button("Windows-Unterstützung holen") { nav.open(settings: .runtime) }.buttonStyle(PrimaryCapsuleButtonStyle())
         } else if installed != nil {
-            Button("Zur Mediathek hinzufügen", systemImage: "plus") {
-                Task { if let id = await store.importSteamGame(app) { onOpenGame(id) } }
+            PlayButton(entry: store.entry(app))
+        } else if isNative {
+            if let link = URL(string: "steam://install/\(app.appID)"), NSWorkspace.shared.urlForApplication(toOpen: link) != nil {
+                Button("In Steam für Mac öffnen", icon: "arrow.up.forward") { NSWorkspace.shared.open(link) }
+                    .buttonStyle(PrimaryCapsuleButtonStyle())
+                    .help("Die Mac-Version läuft ohne Übersetzung")
+            } else if let page = URL(string: "https://store.steampowered.com/about/") {
+                Button("Steam für Mac laden", icon: "arrow.up.forward") { Links.open(page, "Steam") }
+                    .buttonStyle(PrimaryCapsuleButtonStyle())
+                    .help("Dieses Spiel gibt es für den Mac. Dafür brauchst du Steam für Mac.")
             }
-            .buttonStyle(PrimaryCapsuleButtonStyle())
-        } else if rec?.verdict == .native {
-            Button("In Steam für Mac öffnen", systemImage: "arrow.up.forward.app") {
-                NSWorkspace.shared.open(URL(string: "steam://install/\(app.appID)")!)
-            }
-            .buttonStyle(PrimaryCapsuleButtonStyle())
-            .help("Die Mac-Version läuft ohne Übersetzung")
-        } else if let b = bottle, needsSteamClient {
-            Button(store.busy.contains("steam-install") ? "Steam wird installiert …" : "Steam für Windows installieren",
-                   systemImage: "arrow.down.circle") {
-                Task { await store.installSteamClient(in: b.id) }
-            }
-            .buttonStyle(PrimaryCapsuleButtonStyle())
-            .disabled(store.busy.contains("steam-install") || !store.runtimeReady)
-            .help("Installiert Steam für Windows in der Flasche „\(b.name)“")
         } else {
-            Button("Installieren", systemImage: "arrow.down.circle") {
-                if let b = bottleID { Task { await store.installSteamGame(app.appID, in: b) } }
+            // Brings Steam for Windows along when the bottle has none yet.
+            let steam = store.busy.contains("steam-install"), busy = steam || store.busy.contains("install-\(app.appID)")
+            Button(steam ? "Steam wird installiert …" : busy ? "Wird vorbereitet …" : "Installieren", icon: "tray.and.arrow.down") {
+                if let id = target?.id { Task { await store.installSteamGame(app.appID, in: id) } }
             }
             .buttonStyle(PrimaryCapsuleButtonStyle())
-            .disabled(!store.runtimeReady)
+            .disabled(busy || target == nil)
             .help("Öffnet den Installationsdialog von Steam für Windows")
         }
     }
 
-    private var infoItems: [InfoItem] {
-        let graphics: String = if let v = details?.directXVersion { "DirectX \(v)" }
-            else if details?.mentionsVulkan == true { "Vulkan" }
-            else { "Unbekannt" }
-        let h = app.playtimeMinutes / 60
-        let playtime = app.playtimeMinutes == 0 ? "Noch nie" : h > 0 ? "\(h) Std." : "\(app.playtimeMinutes) Min."
-        let state: InfoItem = if let installed {
-            InfoItem(title: "Status", symbol: "checkmark.circle.fill",
-                     value: "In „\(store.bottle(installed.bottleID)?.name ?? "–")“", tint: .green)
-        } else {
-            InfoItem(title: "Status", symbol: "arrow.down.circle", value: "Nicht installiert")
+    private var facts: [InfoItem] {
+        var items = [InfoItem(title: L("Spielzeit"), symbol: "clock", value: playtimeText(app.playtimeMinutes))]
+        if let achievements {
+            items.append(InfoItem(title: L("Erfolge"), symbol: "trophy", value: L("\(achievements.unlocked) von \(achievements.total)")))
         }
-        return [
-            Recommendation.Verdict.infoItem(rec?.verdict, analyzing: rec == nil),
-            InfoItem(title: "Grafik", symbol: "cube", value: graphics),
-            InfoItem(title: "Spielzeit", symbol: "clock", value: playtime),
-            state,
-        ]
+        return items + (details?.facts ?? [])
+    }
+}
+
+/// The page of a suggested game the user does not have: what it is, how it should run, and the way to
+/// its shop page.
+struct SteamSuggestionView: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
+    var entry: CatalogEntry
+    @State private var details: SteamStoreDetails?
+    @State private var item: ShopItem?
+    @State private var buying = false
+
+    var body: some View {
+        ArtPage(art: entry.art, title: entry.name.isEmpty ? item?.name ?? "" : entry.name, facts: line) {
+            if let id = entry.appID {
+                Button(buyTitle, icon: "bag") { Haptics.thump(); buying = true }
+                    .buttonStyle(PrimaryCapsuleButtonStyle())
+                    .help("Öffnet die Shop-Seite von Steam in Medium")
+                if let p = item?.price, p.discount > 0 {
+                    PriceText(tag: ShopTag(price: "", before: p.before, discount: p.discount, level: .unsure), size: 15)
+                }
+                BesidePlay(entry: entry)
+                WishButton(appID: id)
+                if !store.family.isOn { SteamLinksMenu(appID: id, dislike: { store.dislike(id); nav.back() }) }
+            }
+        } content: {
+            if let ends = item?.price?.ends, ends > .now {
+                Callout(text: L("Im Angebot bis \(ends.formatted(date: .long, time: .omitted))"), symbol: "tag", tint: .secondary)
+            }
+            if let id = entry.appID, let p = item?.price { PricePart(appID: id, price: p) }
+            AboutGame(appID: entry.appID, text: details?.shortDescription ?? item?.summary, facts: details?.facts ?? [])
+            if let media = details?.media { MediaGallery(media: media) }
+            if let id = entry.appID {
+                NewsPart(appID: id)
+                AchievementsPart(appID: id)
+                FriendsPart(appID: id)
+                AlikePart(appID: id)
+            }
+        }
+        .sheet(isPresented: $buying) { SteamShopSheet(appID: entry.appID ?? 0, name: entry.name) }
+        .task(id: entry.appID) {
+            details = nil; item = nil
+            guard let id = entry.appID else { return }
+            item = store.shop.items[id]
+            async let page = store.details(for: id)
+            async let fresh = store.shop.item(id)
+            let (d, i) = await (page, fresh)
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.3)) { details = d; item = i }
+        }
+    }
+
+    private var buyTitle: String {
+        guard let item else { return L("Auf Steam ansehen") }
+        if let p = item.price { return L("Kaufen · \(p.text)") }
+        return item.isFree ? L("Kostenlos holen") : L("Auf Steam ansehen")
+    }
+
+    private var line: String {
+        guard let item else { return "" }
+        return [item.developer, item.comingSoon ? L("Erscheint bald") : item.rating.isEmpty ? nil : L("\(item.rating), \(item.facts.percentPositive) % positiv")]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+extension SteamStoreDetails {
+    /// What the shop page says about the game, for the row of facts.
+    var facts: [InfoItem] {
+        var items: [InfoItem] = []
+        if !genres.isEmpty { items.append(InfoItem(title: L("Genre"), symbol: "square.grid.2x2", value: genres.prefix(2).joined(separator: ", "))) }
+        if let d = releaseDate, !d.isEmpty { items.append(InfoItem(title: L("Erschienen"), symbol: "calendar", value: d)) }
+        if let d = developers.first { items.append(InfoItem(title: L("Entwickler"), symbol: "person.2", value: d)) }
+        return items
+    }
+}
+
+/// The settings Medium would take, for those who want to know.
+private struct VerdictReasons: View {
+    @Environment(LibraryStore.self) private var store
+    var rec: Recommendation
+    var details: SteamStoreDetails?
+    var bottle: String?
+
+    var body: some View {
+        if rec.verdict != .native {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Empfohlene Einstellungen").font(.ui(15, .semibold)).padding(.bottom, 4)
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                    if i > 0 { Rectangle().fill(.white.opacity(0.1)).frame(height: 1) }
+                    HStack(spacing: 16) {
+                        Text(row.0).foregroundStyle(QuietStyle())
+                        Spacer(minLength: 0)
+                        Text(row.1).multilineTextAlignment(.trailing)
+                    }
+                    .font(.ui(14)).padding(.vertical, 9)
+                    .accessibilityElement(children: .combine)
+                }
+            }
+        }
+    }
+
+    /// Only what the way games run on this Mac reads.
+    private var rows: [(String, String)] {
+        var r = [(L("Läuft mit"), store.runsWith(details?.graphicsAPI).value)]
+        if !store.usesRosetta {
+            r.append((L("x86-Speicherordnung"), rec.profile.tso.title))
+            r.append((L("Direct3D 9–11"), rec.profile.d3d11.title))
+            r.append((L("Vulkan-Treiber"), rec.profile.vulkanDriver.title))
+        }
+        if let a = rec.suggestedArguments { r.append((L("Startargumente"), a)) }
+        if let bottle { r.append((L("Flasche"), bottle)) }
+        return r
+    }
+}
+
+/// A paragraph at a width that reads well.
+private struct PageText: View {
+    var text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.ui(14)).foregroundStyle(QuietStyle()).lineSpacing(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 640, alignment: .leading)
+    }
+}
+
+/// "Weitere Optionen": closed until asked for.
+private struct MoreDetails<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    @State private var open = false
+    @State private var hovering = false
+    @Environment(\.lessMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Button { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { open.toggle() } } label: {
+                HStack(spacing: 7) {
+                    Text("Weitere Optionen").font(.ui(14, .semibold))
+                    Icon("chevron.right").font(.system(size: 11, weight: .semibold)).rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
+                }
+                .foregroundStyle(.white.opacity(hovering || open ? 1 : 0.6))
+                .padding(.vertical, 4).padding(.horizontal, 9).contentShape(Rectangle()).keyStop(corner: 8).padding(.horizontal, -9)
+            }
+            .buttonStyle(.plain)
+            .onPointer { hovering = $0 }
+            .accessibilityValue(open ? Text("Geöffnet") : Text("Geschlossen"))
+            if open { content().transition(.opacity) }
+        }
+        .frame(maxWidth: 640, alignment: .leading)
     }
 }
 
@@ -252,7 +285,7 @@ struct VerdictLabel: View {
     var title: String
 
     var body: some View {
-        Label(title, systemImage: verdict.symbol).foregroundStyle(verdict.tint).fontWeight(.semibold)
+        Label(title, icon: verdict.symbol).foregroundStyle(.white).fontWeight(.semibold)
     }
 }
 
@@ -260,52 +293,8 @@ struct VerdictLabel: View {
 struct ReasonLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            configuration.icon.font(.callout)
-            configuration.title.font(.callout).fixedSize(horizontal: false, vertical: true)
+            configuration.icon.font(.ui(.callout))
+            configuration.title.font(.ui(.callout)).fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-struct SteamSettingsPane: View {
-    @Environment(LibraryStore.self) private var store
-    @State private var signedIn = SteamAuth.isSignedIn
-    @State private var key = Keychain.read() ?? ""
-    @State private var steamID = ""
-
-    var body: some View {
-        Form {
-            if signedIn {
-                Section {
-                    LabeledContent("Angemeldet als", value: UserDefaults.standard.string(forKey: "steamAccount") ?? "–")
-                    LabeledContent("Spiele", value: "\(store.steamOwned.count)")
-                    Button("Abmelden", role: .destructive) { SteamAuth.signOut(); signedIn = false }
-                }
-            } else {
-                Section {
-                    SteamSignInView {
-                        signedIn = true
-                        Task { await store.refreshSteam() }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                }
-            }
-            Section {
-                DisclosureGroup("Mit Web-API-Schlüssel anmelden") {
-                    SecureField("Schlüssel", text: $key, prompt: Text("32 Zeichen"))
-                    TextField("Steam-ID", text: $steamID, prompt: Text(SteamLocal.detectSteamID() ?? "7656119…"))
-                    Button("Sichern") {
-                        Keychain.write(key.trimmingCharacters(in: .whitespacesAndNewlines))
-                        store.steamID = steamID.trimmingCharacters(in: .whitespaces)
-                        Task { await store.refreshSteam() }
-                    }
-                }
-            } footer: {
-                Text("Nur nötig, wenn die QR-Anmeldung nicht geht. Den Schlüssel gibt es auf steamcommunity.com/dev/apikey.")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        .onAppear { steamID = UserDefaults.standard.string(forKey: "steamID") ?? "" }
     }
 }

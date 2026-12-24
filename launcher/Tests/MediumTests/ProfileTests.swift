@@ -39,18 +39,32 @@ import Foundation
     let battery = PowerState(onBattery: true, lowPowerMode: false, displayMaxFPS: 120)
     let env = ProfileEnvironment.environment(for: p, prefix: URL(filePath: "/tmp/x"), runtime: RuntimeLayout(),
                                              chip: chip, power: battery, cacheKey: "test")
-    #expect(env["DXMT_FRAME_RATE"] == "60")
+    #expect(env["DXMT_CONFIG"] == "d3d11.preferredMaxFrameRate=60")
     #expect(env["MEDIUM_RETINA"] == "0" && env["MTL_HUD_ENABLED"] == nil)
     #expect(env["VKD3D_SHADER_CACHE_PATH"]?.hasSuffix("/test") == true)
 
     let ac = PowerState(onBattery: false, lowPowerMode: false, displayMaxFPS: 120)
     let full = ProfileEnvironment.environment(for: p, prefix: URL(filePath: "/tmp/x"), runtime: RuntimeLayout(), chip: chip, power: ac)
-    #expect(full["DXMT_FRAME_RATE"] == nil && full["MEDIUM_RETINA"] == "1")
+    #expect(full["DXMT_CONFIG"] == nil && full["MEDIUM_RETINA"] == "1")
 
     p.fpsLimit = 40
     let capped = ProfileEnvironment.environment(for: p, prefix: URL(filePath: "/tmp/x"), runtime: RuntimeLayout(), chip: chip, power: battery)
-    #expect(capped["DXMT_FRAME_RATE"] == "40")
+    #expect(capped["DXMT_CONFIG"] == "d3d11.preferredMaxFrameRate=40")
     #expect(PowerState(onBattery: true, lowPowerMode: false, displayMaxFPS: 60).batteryFPSLimit == 60)
+}
+
+@Test func rosettaAppliesTheProfile() {
+    var p = GameProfile(); p.metalHUD = true; p.metalFXUpscaling = true; p.fpsLimit = 90
+    let ac = PowerState(onBattery: false, lowPowerMode: false, displayMaxFPS: 120)
+    let env = ProfileEnvironment.rosetta(p, power: ac)
+    #expect(env["DXMT_CONFIG"] == nil && ProfileEnvironment.dxmtConfig(p, power: ac) == "d3d11.preferredMaxFrameRate = 90\n")
+    #expect(env["DXMT_METALFX_SPATIAL_SWAPCHAIN"] == "1" && env["MTL_HUD_ENABLED"] == "1")
+
+    let battery = PowerState(onBattery: true, lowPowerMode: false, displayMaxFPS: 120)
+    #expect(ProfileEnvironment.dxmtConfig(p, power: battery) == "d3d11.preferredMaxFrameRate = 60\n")
+    // "Save energy on battery" switched off in the settings: the game's own limit counts.
+    let off = PowerState(onBattery: true, lowPowerMode: true, displayMaxFPS: 120, savingAllowed: false)
+    #expect(ProfileEnvironment.dxmtConfig(p, power: off) == "d3d11.preferredMaxFrameRate = 90\n")
 }
 
 @Test func olderLibraryFileStillLoads() throws {

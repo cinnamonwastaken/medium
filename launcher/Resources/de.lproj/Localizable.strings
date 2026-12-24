@@ -1,0 +1,2 @@
+/* German is the source language: the texts in the code are the German ones. This file only tells
+   macOS that German exists. Step texts of vm/guest/setup.sh are German as well. */

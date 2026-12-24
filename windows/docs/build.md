@@ -1,0 +1,79 @@
+# Building and releasing
+
+← [Medium for Windows](../README.md)
+
+## One command
+
+```bash
+ci/build-windows.sh
+```
+
+```mermaid
+flowchart LR
+    T["50 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
+    C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Windows.zip"]
+    C -- anything wrong --> X["stops, nothing<br/>is packed"]
+```
+
+Works on a Mac, Linux and in Git Bash on Windows (only tried on a Mac). `MEDIUM_OFFLINE=1` uses only packages already on the computer.
+
+| Part of the exe | Why |
+|---|---|
+| .NET inside (`SelfContained`) | nobody has to install .NET |
+| one compressed file | easy to pass on; unpacks its graphics libraries to a temporary folder at the first start |
+| no trimming | Avalonia needs parts a trimmer would remove; the price is size (about 49 MB) |
+| `PathMap`, no debug files | no folder names of the build computer |
+
+## Developing
+
+```bash
+dotnet test windows/Tests
+```
+
+```bash
+dotnet run --project windows/Medium
+```
+
+The program also opens on a Mac. There it finds no stores (except through `MEDIUM_STEAM`), keeps no sign-in and starts no games.
+If only a newer .NET is installed than 10, put `DOTNET_ROLL_FORWARD=Major` in front.
+
+Pictures of pages without a hand on the mouse, development build only:
+
+```bash
+dotnet run --project windows/Medium -- --shots script.txt pictures
+```
+
+with a script like
+
+```
+size 1240 800
+ready
+shot home
+settings look
+wait 800
+shot settings
+```
+
+## Assets
+
+| Asset | Made by |
+|---|---|
+| `Assets/Fonts` | `ci/windows-fonts.py` from the Mac edition's variable Bricolage Grotesque: Avalonia needs one file per weight. Renamed, because the licence wants modified fonts to be recognisable |
+| `Assets/medium.ico` | `ci/windows-icon.py` |
+| `Assets/Icons` | Phosphor icons, copied from `launcher/Resources/Icons`, only the ones used |
+
+## A new version
+
+- [ ] Raise `Version` in `windows/Medium/Medium.csproj`
+- [ ] Raise `RuntimeFrameworkVersion` to the newest .NET 10
+
+> [!CAUTION]
+> .NET is *inside* the exe. Security updates from Windows Update don't reach it: whoever passes on Medium has to build it anew
+> when .NET 10 gets one.
+
+- [ ] `ci/build-windows.sh`
+- [ ] Open the exe on a real Windows PC and go through the list in [status.md](status.md)
+
+> [!IMPORTANT]
+> To get rid of "Windows protected your PC" the exe needs a code-signing certificate (paid, issued to a person or company).
+> Until then every new version starts without a reputation.

@@ -4,6 +4,8 @@ import SwiftUI
 /// Shows a Steam QR code, waits for approval in the Steam mobile app, then calls `onDone`.
 /// Expired codes are replaced silently; only real failures are shown.
 struct SteamSignInView: View {
+    /// The text stands next to the code instead of below it.
+    var beside = false
     var onDone: () -> Void
     @State private var url: String?
     @State private var scanned = false
@@ -11,51 +13,54 @@ struct SteamSignInView: View {
     @State private var attempt = 0
 
     var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(url == nil || error != nil ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.white))
-                if let url, error == nil, let img = SteamAuth.qrImage(url, size: 172) {
-                    Image(nsImage: img)
-                        .interpolation(.none)
-                        .blur(radius: scanned ? 6 : 0)
-                        .opacity(scanned ? 0.25 : 1)
-                        .transition(.opacity)
-                        .accessibilityLabel("QR-Code für die Steam-Anmeldung")
-                } else if error == nil {
-                    ProgressView()
-                } else {
-                    Image(systemName: "qrcode").font(.system(size: 54)).foregroundStyle(.tertiary)
-                }
-                if scanned {
-                    Image(systemName: "iphone.gen3.radiowaves.left.and.right")
-                        .font(.system(size: 46, weight: .medium))
-                        .foregroundStyle(.tint)
-                        .symbolEffect(.pulse)
-                        .transition(.scale.combined(with: .opacity))
-                }
-            }
-            .frame(width: 196, height: 196)
-            .shadow(color: .black.opacity(0.12), radius: 10, y: 4)
-            .animation(.smooth(duration: 0.3), value: url)
-            .animation(.smooth(duration: 0.3), value: scanned)
-
-            VStack(spacing: 8) {
+        let layout = beside ? AnyLayout(HStackLayout(alignment: .center, spacing: 32)) : AnyLayout(VStackLayout(spacing: 18))
+        layout {
+            code
+            VStack(alignment: beside ? .leading : .center, spacing: 12) {
                 if let error {
-                    Text(error).foregroundStyle(.secondary)
-                    Button("Neuen Code anzeigen") { self.error = nil; attempt += 1 }
+                    Text(error)
+                    Button("Neuen Code anzeigen") { self.error = nil; attempt += 1 }.buttonStyle(SoftButtonStyle())
                 } else if scanned {
                     Text("Bestätige die Anmeldung in der Steam-App.")
                 } else {
                     Text("Öffne die Steam-App auf deinem Handy, tippe auf das Schild-Symbol und scanne den Code.")
                 }
             }
-            .font(.callout)
-            .foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
-            .frame(width: 300, height: 56, alignment: .top)
+            .font(.ui(14))
+            .foregroundStyle(QuietStyle())
+            .multilineTextAlignment(beside ? .leading : .center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 300, height: 76, alignment: beside ? .leading : .top)
         }
         .task(id: attempt) { await run() }
+    }
+
+    /// The code needs its white ground: phones read it from there.
+    private var code: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(url == nil || error != nil ? 0.08 : 1))
+            if let url, error == nil, let img = SteamAuth.qrImage(url, size: 172) {
+                Image(nsImage: img)
+                    .interpolation(.none)
+                    .opacity(scanned ? 0.08 : 1)
+                    .transition(.opacity)
+                    .accessibilityLabel("QR-Code für die Steam-Anmeldung")
+            } else if error == nil {
+                ProgressView()
+            } else {
+                Icon("qrcode").font(.system(size: 54)).foregroundStyle(.white)
+            }
+            if scanned {
+                Icon("iphone.gen3.radiowaves.left.and.right")
+                    .font(.system(size: 46, weight: .medium))
+                    .foregroundStyle(.black)
+                    .transition(.opacity)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(width: 196, height: 196)
+        .animation(.smooth(duration: 0.3), value: url)
+        .animation(.smooth(duration: 0.3), value: scanned)
     }
 
     private func run() async {
@@ -75,221 +80,420 @@ struct SteamSignInView: View {
         } catch let SteamAuthError.eresult(code) where SteamAuthError.expiredCodes.contains(code) {
             attempt += 1                                   // code timed out: show a fresh one
         } catch let e as URLError where e.code == .notConnectedToInternet {
-            error = "Keine Internetverbindung."
+            error = L("Keine Internetverbindung.")
         } catch {
             self.error = error.localizedDescription
         }
     }
 }
 
-/// First-launch welcome: what Medium does, Steam sign-in, the runtime download, a summary.
+/// The welcome: one question per page about what the user likes, then Steam, other stores and what Windows
+/// games need, and at the end games that fit. Every page can be passed over; answers are saved at once.
+/// Fills whatever it is given, a sheet or the whole window. It ends by setting `didOnboard`.
 struct WelcomeView: View {
+    /// Shown again after an update: one short page, everything else on request.
+    var renewed = false
+    /// Asked for all of it again: then the first page is the one with the name.
+    @State private var all = false
+    private var short: Bool { renewed && !all }
+    var close: () -> Void = {}
+    private enum Step: Int, CaseIterable { case hello, who, genres, tags, company, pace, mood, input, steam, runtime, picks }
+
     @Environment(LibraryStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
+    @Environment(Navigation.self) private var nav
+    @Environment(\.lessMotion) private var reduceMotion
     @AppStorage("didOnboard") private var didOnboard = false
-    @State private var page = 0
+    @State private var step = Step.hello
     @State private var forward = true
-    @State private var signedIn = SteamAuth.isSignedIn
+    @State private var signedIn = false
+    @State private var searching = false
+    @State private var settingUpJunior = false
+    /// The answer the trackpad preset was last matched to.
+    @State private var input: Taste.Input?
+    @FocusState private var typing: Bool
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Group {
-                    switch page {
-                    case 0: intro
-                    case 1: steam
-                    case 2: runtime
-                    default: ready
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 48)
-                .padding(.top, 36)
-                .id(page)
-                .transition(.push(from: forward ? .trailing : .leading))
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            ZStack(alignment: .topLeading) {
+                page
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .id(step)
+                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: forward ? 48 : -48)),
+                                                                      removal: .opacity.animation(.smooth(duration: 0.12))))
             }
-            .clipped()
-
-            HStack {
-                PageDots(count: 4, current: page)
-                Spacer()
-                if page > 0 {
-                    Button("Zurück") { go(page - 1) }
-                }
-                if page == 1 && !signedIn {
-                    Button("Später") { go(2) }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
-                } else if page == 2 && store.canDownloadRuntime {
-                    Button("Später") { go(3) }
-                    Button(store.downloadButtonTitle) { store.downloadRuntime() }
-                        .buttonStyle(.borderedProminent)
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button(page == 3 ? "Los geht’s" : "Weiter") {
-                        if page == 3 { didOnboard = true; dismiss() } else { go(page + 1) }
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                }
-            }
-            .controlSize(.large)
-            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, 30)
+            footer
         }
-        .frame(width: 580, height: 540)
+        .frame(maxWidth: 900, maxHeight: 700)
+        .padding(.horizontal, 40).padding(.top, max(28, FullScreen.shared.strip + 18)).padding(.bottom, 24)
+        .frame(minWidth: 720, idealWidth: 860, maxWidth: .infinity, minHeight: 540, idealHeight: 620, maxHeight: .infinity)
+        .background {
+            HomeScene(image: nil, tint: Self.tints[step.rawValue % Self.tints.count], moving: !reduceMotion, alone: true).ignoresSafeArea()
+        }
+        .startsWithKeys(step.rawValue)
+        .onAppear { input = store.taste.input; PadInput.shared.welcoming = true }
+        .onDisappear { PadInput.shared.welcoming = false }
         .task { await store.checkForRuntime() }
+        .task { signedIn = await Task.detached { SteamAuth.isSignedIn }.value }   // asks the keychain
     }
 
-    private func go(_ p: Int) {
-        forward = p > page
-        withAnimation(.smooth(duration: 0.35)) { page = p }
+    private enum Who: Identifiable, CaseIterable {
+        case me, child
+        var id: Self { self }
+        var title: String { self == .me ? L("Ich selbst") : L("Ein Kind") }
+        var detail: String { self == .me ? L("Alles bleibt, wie du es einstellst.") : L("Mit Altersangaben, Sperren und Spielzeiten. Eine PIN gehört den Eltern.") }
     }
 
-    private var intro: some View {
-        VStack(spacing: 30) {
-            VStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage)
-                    .resizable().frame(width: 96, height: 96)
-                    .accessibilityHidden(true)
-                Text("Willkommen bei Medium").font(.largeTitle.weight(.bold))
-                Text("Windows-Spiele auf deinem Mac.").font(.title3).foregroundStyle(.secondary)
+    /// Each page has a light of its own.
+    private static let tints: [Color] = [.indigo, .purple, .pink, .orange, .teal, .blue]
+
+    // MARK: Frame
+
+    private var header: some View {
+        HStack(spacing: 20) {
+            Capsule().fill(.white.opacity(0.14))
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(.white)
+                        .scaleEffect(x: CGFloat(step.rawValue + 1) / CGFloat(Step.allCases.count), anchor: .leading)
+                }
+                .clipShape(Capsule())
+                .frame(height: 2)
+                .accessibilityElement()
+                .accessibilityLabel("Seite \(step.rawValue + 1) von \(Step.allCases.count)")
+            if step != .picks {
+                Button("Später") { finish() }
+                    .buttonStyle(QuietButtonStyle())
+                    .help("Willkommensbildschirm schließen. Die Fragen stehen auch in den Einstellungen.")
             }
-            VStack(alignment: .leading, spacing: 20) {
-                Feature(symbol: "cpu", title: "Nativ auf Apple Silicon",
-                        text: "Ohne Rosetta, mit offenen Bausteinen wie Wine, FEX und DXMT.")
-                Feature(symbol: "cloud", title: "Deine Steam-Bibliothek",
-                        text: "Per QR-Code anmelden und alle Spiele sofort sehen.")
-                Feature(symbol: "gauge.with.dots.needle.67percent", title: "Passend eingestellt, sparsam am Akku",
-                        text: "Medium wählt pro Spiel die passenden Einstellungen und spart am Akku Energie.")
-            }
-            .frame(width: 400)
         }
+        .frame(height: 20)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 16) {
+            if step != .hello {
+                Button("Zurück") { go(-1) }.buttonStyle(QuietButtonStyle()).keyboardShortcut(.cancelAction)
+            }
+            Spacer()
+            if step == .genres || step == .tags {
+                Text("Pfeiltasten und Eingabetaste wählen").font(.ui(12)).foregroundStyle(.tertiary)
+            }
+            // The page has its own main action: installing.
+            if step == .runtime, needsInstall {
+                Button("Später") { go(1) }.buttonStyle(SoftButtonStyle())
+            } else if short, step == .hello {
+                Button("Einrichtung noch einmal ansehen") { Haptics.snap(); withAnimation(.smooth(duration: 0.4)) { all = true } }.buttonStyle(SoftButtonStyle())
+                Button("Los geht’s") { finish() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+            } else {
+                Button(nextTitle) { step == .picks ? finish() : go(1) }
+                    .buttonStyle(PrimaryCapsuleButtonStyle())
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .frame(height: 40)
+        .padding(.top, 20)
+    }
+
+    private var nextTitle: String {
+        let open = switch step {
+        case .genres: store.taste.genres.isEmpty
+        case .tags: store.taste.tags.isEmpty
+        case .input: store.taste.input == nil
+        case .steam: !signedIn
+        default: false
+        }
+        return step == .picks ? L("Los geht’s") : open ? L("Überspringen") : L("Weiter")
+    }
+
+    private func go(_ by: Int) {
+        guard let next = Step(rawValue: step.rawValue + by) else { return }
+        if step == .input { matchTrackpad() }
+        if step == .steam { Task { await store.refreshPicks() } }   // ready when the last page shows
+        forward = by > 0
+        Haptics.snap()
+        withAnimation(.smooth(duration: 0.4)) { step = next }
+    }
+
+    /// Goes on by itself after a click on the one answer, once it could be seen.
+    private func goOn(from here: Step) {
+        Task {
+            try? await Task.sleep(for: .milliseconds(320))
+            if step == here { go(1) }
+        }
+    }
+
+    /// Whoever shows this view watches `didOnboard`.
+    private func finish() {
+        matchTrackpad()
+        if !store.taste.isEmpty { Task { await store.refreshPicks() } }
+        Haptics.thump()
+        didOnboard = true
+        close()
+    }
+
+    private func matchTrackpad() {
+        Taste.matchTrackpad(from: input, to: store.taste.input)
+        input = store.taste.input
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder private var page: some View {
+        @Bindable var store = store
+        switch step {
+        case .hello: if short { news } else { hello }
+        case .who:
+            Question(title: L("Wer spielt hier?"), text: store.family.isOn ? L("Medium Mini ist an. Ändern können das die Eltern in den Einstellungen.") : L("Für Kinder sortiert Medium anders und passt auf, was sie spielen.")) {
+                Choices(options: Who.allCases, arrangement: .list, single: true, takesFocus: true, title: \.title, detail: \.detail) {
+                    $0 == (store.family.isOn ? .child : .me)
+                } pick: { v, chosen in
+                    if store.family.isOn { return goOn(from: .who) }
+                    if v == .child { settingUpJunior = true } else if chosen { goOn(from: .who) }
+                }
+                .padding(.leading, -18)
+            }
+            .sheet(isPresented: $settingUpJunior) { JuniorSetupSheet { goOn(from: .who) } }
+        case .genres:
+            Question(title: store.taste.name.isEmpty ? L("Was spielst du gern?") : L("Was spielst du gern, \(store.taste.name)?"),
+                     text: L("Wähle so viel, wie du magst.")) {
+                Choices(options: Taste.Genre.allCases, arrangement: .grid, takesFocus: true, title: \.title) {
+                    store.taste.genres.contains($0)
+                } pick: { g, _ in store.taste.genres.formSymmetricDifference([g]) }
+                .padding(.leading, -18)
+            }
+        case .tags:
+            Question(title: L("Und was genau?"), text: L("Tipp alles an, was dich anspricht. Je mehr, desto besser die Vorschläge.")) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 22) {
+                        ForEach(TasteTag.groups) { g in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(g.title).font(.ui(14, .semibold)).foregroundStyle(QuietStyle())
+                                Choices(options: g.tags, arrangement: .row, filled: true, title: \.title) { store.taste.tags.contains($0.id) } pick: { t, _ in
+                                    store.taste.tags.formSymmetricDifference([t.id])
+                                }
+                            }
+                        }
+                    }
+                    .padding(.vertical, 10)
+                }
+                .scrollIndicators(.never)
+                .scrollClipDisabled()   // the pills reach out past the words' edge
+                .fadesOutBelow()
+            }
+        case .company: single(L("Allein oder mit anderen?"), Taste.Company.allCases, \.title, { _ in "" }, $store.taste.company)
+        case .pace: single(L("Wie lange spielst du am Stück?"), Taste.Pace.allCases, \.title, \.detail, $store.taste.pace)
+        case .mood: single(L("Worauf hast du meistens Lust?"), Taste.Mood.allCases, \.title, { _ in "" }, $store.taste.mood)
+        case .input:
+            Question(title: L("Womit spielst du?")) {
+                VStack(alignment: .leading, spacing: 24) {
+                    Choices(options: Taste.Input.allCases, arrangement: .list, single: true, takesFocus: true, title: \.title, detail: \.detail) {
+                        store.taste.input == $0
+                    } pick: { v, chosen in
+                        store.taste.input = v
+                        // The trackpad has a note to read.
+                        if chosen, v != .trackpad { goOn(from: .input) }
+                    }
+                    .padding(.leading, -18)
+                    Text("Manche Windows-Spiele sind auf dem Trackpad schwierig. Medium passt sie für dich an, du musst nichts einstellen.")
+                        .font(.ui(14)).foregroundStyle(QuietStyle()).frame(maxWidth: 480, alignment: .leading)
+                        .opacity(store.taste.input == .trackpad ? 1 : 0)
+                        .accessibilityHidden(store.taste.input != .trackpad)
+                        .animation(.smooth(duration: 0.25), value: store.taste.input)
+                }
+            }
+        case .steam: steam
+        case .runtime: runtime
+        case .picks: picks
+        }
+    }
+
+    private func single<O: Identifiable & Equatable>(_ title: String, _ options: [O], _ name: @escaping (O) -> String, _ detail: @escaping (O) -> String,
+                                                     _ value: Binding<O>) -> some View {
+        let here = step
+        return Question(title: title) {
+            Choices(options: options, arrangement: .list, single: true, takesFocus: true, title: name, detail: detail) { value.wrappedValue == $0 } pick: { v, chosen in
+                value.wrappedValue = v
+                if chosen { goOn(from: here) }
+            }
+            .padding(.leading, -18)
+        }
+    }
+
+    /// What is new, in as few words as possible.
+    private var news: some View {
+        Question(title: store.taste.name.isEmpty ? L("Medium ist neu") : L("Medium ist neu, \(store.taste.name)"), text: L("Das ist dazugekommen:")) {
+            VStack(alignment: .leading, spacing: 20) {
+                ForEach([("bag", L("Shop und Wunschliste"), L("Steam-Spiele finden, kaufen und auf Angebote warten.")),
+                         ("checkmark.seal", L("Läuft das?"), L("Vor dem Kauf sehen, wie gut ein Spiel auf deinem Mac läuft.")),
+                         ("trophy", L("Erfolge und Freunde"), L("Direkt in Medium, ohne Steam zu öffnen.")),
+                         ("square.stack", L("Neue Hüllen"), L("Von der CD-Hülle bis zum Steckmodul, unter Einstellungen, Aussehen."))], id: \.1) { symbol, title, text in
+                    HStack(alignment: .top, spacing: 16) {
+                        Icon(symbol).font(.system(size: 19, weight: .medium)).frame(width: 28)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(.ui(16, .semibold))
+                            Text(text).font(.ui(14)).foregroundStyle(QuietStyle())
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            }
+            .frame(maxWidth: 430, alignment: .leading)
+        }
+    }
+
+    private var hello: some View {
+        @Bindable var store = store
+        return Question(title: L("Willkommen bei Medium"), text: L("Ein paar kurze Fragen, dann sucht Medium Spiele aus, die zu dir passen.")) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Wie heißt du?").font(.ui(20, .bold)).padding(.top, 20)
+                TextField("Wie heißt du?", text: $store.taste.name, prompt: Text("Dein Name"))
+                    .textFieldStyle(.plain)
+                    .labelsHidden()
+                    .font(.ui(20))
+                    .focused($typing)
+                    .frame(height: 40)
+                Rectangle().fill(.white.opacity(typing ? 0.5 : 0.1)).frame(height: 1)
+                Text("Du kannst das Feld auch leer lassen. Dein Name bleibt auf diesem Mac.").font(.ui(12)).foregroundStyle(QuietStyle())
+            }
+            .frame(maxWidth: 420, alignment: .leading)
+        }
+        .onAppear { typing = true }
     }
 
     private var steam: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 6) {
-                Text("Mit Steam verbinden").font(.title.weight(.bold))
-                Text("Ohne Passwort: Die Anmeldung bestätigst du in der Steam-App.")
-                    .foregroundStyle(.secondary)
-            }
+        Question(title: L("Mit Steam verbinden"), text: L("Ohne Passwort: Die Anmeldung bestätigst du in der Steam-App.")) {
             if signedIn {
-                Label("Angemeldet als \(UserDefaults.standard.string(forKey: "steamAccount") ?? "Steam-Nutzer")",
-                      systemImage: "checkmark.circle.fill")
-                    .font(.title3).foregroundStyle(.green)
-                    .padding(.top, 40)
+                Label(UserDefaults.standard.string(forKey: "steamAccount").map { L("Angemeldet als \($0)") } ?? L("Angemeldet"), icon: "checkmark")
+                    .font(.ui(15, .semibold))
             } else {
-                SteamSignInView {
+                SteamSignInView(beside: true) {
                     signedIn = true
                     Task { await store.refreshSteam() }
-                    go(2)
+                    go(1)
                 }
             }
         }
     }
+
+    // MARK: Runtime
+
+    private var needsInstall: Bool { !store.nativeReady && !store.rosetta.isReady && !store.rosetta.isBusy }
 
     private var runtime: some View {
-        VStack(spacing: 22) {
-            VStack(spacing: 6) {
-                Text("Laufzeit laden").font(.title.weight(.bold))
-                Text("Alles, was Windows-Spiele auf deinem Mac brauchen, in einem Paket.")
-                    .foregroundStyle(.secondary).multilineTextAlignment(.center)
-            }
-            VStack(spacing: 0) {
-                let parts = runtimeParts
-                ForEach(Array(parts.enumerated()), id: \.offset) { i, c in
-                    HStack(spacing: 10) {
-                        Image(systemName: c.symbol).foregroundStyle(.tint).frame(width: 22)
-                        Text(c.title)
-                        Spacer()
-                        Text(c.role).foregroundStyle(.secondary)
+        Question(title: L("Windows-Unterstützung installieren"), text: L("Alles, was Windows-Spiele auf deinem Mac brauchen, in einem Paket.")) {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(spacing: 0) {
+                    ForEach(runtimeParts, id: \.title) { c in
+                        HStack {
+                            Text(c.title).font(.ui(15, .semibold))
+                            Spacer()
+                            Text(c.role).font(.ui(14)).foregroundStyle(QuietStyle())
+                        }
+                        .padding(.vertical, 12)
+                        .accessibilityElement(children: .combine)
+                        Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
                     }
-                    .padding(.vertical, 9).padding(.horizontal, 14)
-                    if i < parts.count - 1 { Divider().padding(.leading, 46) }
+                }
+                if store.nativeReady || store.runtimeInstall != .idle { RuntimePackageStatus() } else { rosettaStatus }
+                if store.runtimeInstall.isBusy || store.rosetta.isBusy {
+                    Text("Du kannst schon weitermachen. Der Download läuft im Hintergrund weiter.")
+                        .font(.ui(12)).foregroundStyle(QuietStyle())
                 }
             }
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .frame(width: 420)
-            RuntimePackageStatus(centered: true)
-                .frame(width: 420)
-            if store.runtimeInstall.isBusy {
-                Text("Du kannst schon weitermachen. Der Download läuft im Hintergrund weiter.")
-                    .font(.footnote).foregroundStyle(.tertiary)
+            .frame(maxWidth: 560, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private var rosettaStatus: some View {
+        switch store.rosetta.phase {
+        case .installing(let step):
+            VStack(alignment: .leading, spacing: 10) {
+                ProgressBar(fraction: store.rosetta.progress)
+                HStack {
+                    Text(step).font(.ui(14)).foregroundStyle(QuietStyle())
+                    Spacer()
+                    Button("Abbrechen") { store.rosetta.cancel() }.buttonStyle(QuietButtonStyle())
+                }
+            }
+        case .failed(let msg):
+            VStack(alignment: .leading, spacing: 14) {
+                Label(msg, icon: "exclamationmark.triangle").font(.ui(14)).foregroundStyle(.white)
+                installButton
+            }
+        case .idle:
+            if store.rosetta.isReady {
+                Label("Alles installiert.", icon: "checkmark").font(.ui(15, .semibold))
+            } else {
+                installButton
             }
         }
     }
 
-    /// The pieces this Mac gets: KosmicKrisp from M3, MoltenVK below.
-    private var runtimeParts: [RuntimeComponent] {
-        let kk = SystemInfo.chip.supportsKosmicKrisp
-        return RuntimeComponent.Kind.allCases
-            .filter { kk ? $0 != .moltenvk : $0 != .kosmickrisp }
-            .map { RuntimeComponent(kind: $0, status: .missing) }
+    private var installButton: some View {
+        RosettaInstallButton().buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
     }
 
-    private var ready: some View {
-        VStack(spacing: 24) {
-            VStack(spacing: 6) {
-                Text(store.runtimeReady ? "Alles bereit" : "Fast geschafft").font(.title.weight(.bold))
-                Text("So sieht dein Mac für Medium aus.").foregroundStyle(.secondary)
-            }
-            VStack(spacing: 0) {
-                ForEach(Array(summary.enumerated()), id: \.offset) { i, item in
-                    HStack(spacing: 10) {
-                        Image(systemName: item.ok ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                            .foregroundStyle(item.ok ? .green : .orange)
-                        Text(item.title)
-                        Spacer()
-                        Text(item.value).foregroundStyle(.secondary)
-                    }
-                    .padding(.vertical, 10).padding(.horizontal, 14)
-                    if i < summary.count - 1 { Divider().padding(.leading, 40) }
+    /// The pieces a Windows game runs on here.
+    private var runtimeParts: [(title: String, role: String)] {
+        [("Rosetta 2", L("Übersetzt x86-Programme (von Apple)")),
+         ("Wine", L("Windows-Schnittstellen")),
+         ("DXMT", L("Direct3D 10 und 11 → Metal"))]
+    }
+
+    // MARK: The result
+
+    private var picks: some View {
+        let found = Array(store.picks.prefix(12))
+        return Question(title: !found.isEmpty ? L("Das passt zu dir") : searching ? L("Medium sucht Spiele für dich") : L("Alles bereit"),
+                        text: !found.isEmpty ? L("Du findest sie auch auf der Startseite. Deine Antworten änderst du in den Einstellungen.")
+                            : searching ? "" : L("Deine Antworten änderst du jederzeit in den Einstellungen.")) {
+            VStack(alignment: .leading, spacing: 16) {
+                if found.isEmpty, searching {
+                    ProgressView().controlSize(.small)
+                } else if !found.isEmpty {
+                    CoverChoices(entries: found, takesFocus: true) { _ in false } pick: { e in finish(); nav.open(e) }
+                        .fadesOutBelow()
+                }
+                if !store.canRunWindows, !store.runtimeInstall.isBusy, !store.rosetta.isBusy {
+                    Text("Ohne Windows-Unterstützung starten noch keine Spiele. Du findest sie jederzeit in den Einstellungen.")
+                        .font(.ui(14)).foregroundStyle(QuietStyle())
                 }
             }
-            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .frame(width: 420)
-            if !store.runtimeReady && !store.runtimeInstall.isBusy {
-                Text("Ohne Laufzeit starten noch keine Spiele. Du findest sie jederzeit unter „Laufzeit“ in der Seitenleiste.")
-                    .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(width: 400)
-            }
         }
-    }
-
-    private var summary: [(title: String, value: String, ok: Bool)] {
-        [
-            ("Mac", SystemInfo.chip.brand, (SystemInfo.chip.generation ?? 0) >= 1),
-            ("System", SystemInfo.osVersionString, SystemInfo.osVersion.majorVersion >= 27),
-            ("Steam", signedIn ? (UserDefaults.standard.string(forKey: "steamAccount") ?? "Angemeldet") : "Nicht verbunden", signedIn),
-            ("Laufzeit", store.runtimeReady ? "Bereit" : store.runtimeInstall.isBusy ? "Wird geladen …" : "Fehlt noch", store.runtimeReady),
-        ]
+        .task {
+            searching = true
+            await store.refreshPicks()
+            searching = false
+        }
     }
 }
 
-private struct Feature: View {
-    var symbol: String, title: String, text: String
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(text).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+private extension View {
+    /// Covers that go on below dissolve instead of being cut.
+    func fadesOutBelow() -> some View {
+        mask {
+            VStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
             }
+            .padding(.horizontal, -24)
         }
     }
 }
 
-private struct PageDots: View {
-    var count: Int, current: Int
+/// A page of the welcome: the question large, its answers below.
+private struct Question<Answers: View>: View {
+    var title: String
+    var text = ""
+    @ViewBuilder var answers: Answers
+
     var body: some View {
-        HStack(spacing: 7) {
-            ForEach(0..<count, id: \.self) { i in
-                Capsule()
-                    .fill(i == current ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary))
-                    .frame(width: i == current ? 18 : 7, height: 7)
-            }
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.ui(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+            if !text.isEmpty { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).padding(.top, 6) }
+            answers.padding(.top, 24)
         }
-        .animation(.smooth(duration: 0.25), value: current)
-        .accessibilityElement()
-        .accessibilityLabel("Seite \(current + 1) von \(count)")
     }
 }

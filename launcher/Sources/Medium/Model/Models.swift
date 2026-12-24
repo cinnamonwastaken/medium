@@ -36,8 +36,31 @@ struct Game: Identifiable, Codable, Hashable {
     /// Set for games that came from Steam; they start through the Windows Steam client.
     var steamAppID: Int?
     var analysis: ExeAnalysis?
+    /// Remapped controller buttons (Rosetta path).
+    var padMap = PadMap()
+    /// Trackpad gestures made fit for the game (Rosetta path).
+    var trackpad = TrackpadMode()
+    /// The search for the frame limit that fits; nil until it has begun.
+    var tuning: AutoTune?
+    /// The screen it was last set up for, and what it keeps for the others.
+    var screen: String?
+    var screens: [String: ScreenSettings] = [:]
+    /// The build whose worse running has been reported.
+    var watched: String?
+    /// The trackpad layout was chosen by hand.
+    var trackpadChosen: Bool?
+    /// Achievements to aim for, at most three.
+    var goals: [String] = []
+    /// Steam's build the mods were put into.
+    var modsBuild: String?
+    /// File name of the user's own cover in CoverStore.
+    var cover: String?
 
+    var coverURL: URL? { cover.map(CoverStore.url) }
+    var art: ArtSource { ArtSource(appID: steamAppID, cover: coverURL) }
     var exeName: String { URL(filePath: exePath).lastPathComponent }
+    /// Per game, not per program name: "Game.exe" is common.
+    var logURL: URL { Paths.logs.appending(path: "\(exeName)-\(id.uuidString.prefix(8)).log") }
 }
 
 enum LaunchResult: Codable, Hashable {
@@ -52,16 +75,16 @@ enum TSOMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .full: "Vollständig"
-        case .relaxed: "Gelockert"
-        case .off: "Aus"
+        case .full: L("Vollständig")
+        case .relaxed: L("Gelockert")
+        case .off: L("Aus")
         }
     }
     var help: String {
         switch self {
-        case .full: "Emuliert die x86-Speicherordnung überall. Am sichersten, am langsamsten."
-        case .relaxed: "Keine TSO-Emulation für Vektor-Zugriffe und memcpy/memset."
-        case .off: "Keine TSO-Emulation. Nur für Spiele, die nachweislich stabil laufen."
+        case .full: L("Emuliert die x86-Speicherordnung überall. Am sichersten, am langsamsten.")
+        case .relaxed: L("Keine TSO-Emulation für Vektor-Zugriffe und memcpy/memset.")
+        case .off: L("Keine TSO-Emulation. Nur für Spiele, die nachweislich stabil laufen.")
         }
     }
 }
@@ -77,7 +100,7 @@ enum VulkanDriver: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .auto: "Automatisch"
+        case .auto: L("Automatisch")
         case .kosmickrisp: "KosmicKrisp"
         case .moltenvk: "MoltenVK"
         }
@@ -108,6 +131,9 @@ enum Paths {
     static let profiles = support.appending(path: "profiles", directoryHint: .isDirectory)
     static let library = support.appending(path: "library.json")
     static let logs = support.appending(path: "Logs", directoryHint: .isDirectory)
+    /// Small lookups that can be fetched again.
+    static let artCache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appending(path: "app.medium.launcher/Art", directoryHint: .isDirectory)
     /// Persistent shader/pipeline caches per game, so shaders compile once, not every launch.
     static let shaderCache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appending(path: "app.medium.launcher/Shaders", directoryHint: .isDirectory)
@@ -153,6 +179,16 @@ extension Game {
         profile = c.value(.profile, or: profile)
         steamAppID = (try? c.decodeIfPresent(Int.self, forKey: .steamAppID)) ?? nil
         analysis = (try? c.decodeIfPresent(ExeAnalysis.self, forKey: .analysis)) ?? nil
+        padMap = c.value(.padMap, or: padMap)
+        trackpad = c.value(.trackpad, or: trackpad)
+        tuning = (try? c.decodeIfPresent(AutoTune.self, forKey: .tuning)) ?? nil
+        screen = (try? c.decodeIfPresent(String.self, forKey: .screen)) ?? nil
+        screens = c.value(.screens, or: screens)
+        watched = (try? c.decodeIfPresent(String.self, forKey: .watched)) ?? nil
+        trackpadChosen = (try? c.decodeIfPresent(Bool.self, forKey: .trackpadChosen)) ?? nil
+        goals = c.value(.goals, or: goals)
+        modsBuild = (try? c.decodeIfPresent(String.self, forKey: .modsBuild)) ?? nil
+        cover = (try? c.decodeIfPresent(String.self, forKey: .cover)) ?? nil
     }
 }
 
@@ -170,22 +206,30 @@ extension Bottle {
 struct LibrarySnapshot: Codable {
     var games: [Game]
     var bottles: [Bottle]
+    var collections: [GameCollection] = []
+    /// Favourites without an entry of their own (Marks.swift).
+    var starred: Set<String>?
     var skipped = 0
 
-    enum CodingKeys: String, CodingKey { case games, bottles }
+    enum CodingKeys: String, CodingKey { case games, bottles, collections, starred }
 
-    init(games: [Game], bottles: [Bottle]) {
+    init(games: [Game], bottles: [Bottle], collections: [GameCollection] = [], starred: Set<String> = []) {
+        self.starred = starred.isEmpty ? nil : starred
         self.games = games
         self.bottles = bottles
+        self.collections = collections
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let g = try c.decodeIfPresent([Lossy<Game>].self, forKey: .games) ?? []
         let b = try c.decodeIfPresent([Lossy<Bottle>].self, forKey: .bottles) ?? []
+        let k = try c.decodeIfPresent([Lossy<GameCollection>].self, forKey: .collections) ?? []
         games = g.compactMap(\.value)
+        collections = k.compactMap(\.value)
         bottles = b.compactMap(\.value)
-        skipped = (g.count - games.count) + (b.count - bottles.count)
+        starred = (try? c.decodeIfPresent(Set<String>.self, forKey: .starred)) ?? nil
+        skipped = (g.count - games.count) + (b.count - bottles.count) + (k.count - collections.count)
     }
 }
 

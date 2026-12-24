@@ -1,0 +1,112 @@
+--- a/dlls/winemac.drv/frames.m	2026-12-23 14:17:12
++++ b/dlls/winemac.drv/frames.m	2026-12-23 14:17:12
+@@ -5,6 +5,9 @@
+  * then writes <exe>-<unix time>-<pid>.frames there: the presented time of every frame in seconds, as
+  * little-endian doubles. Nothing is drawn and no picture is stored. Works for everything that ends in
+  * a CAMetalLayer (DXMT, MoltenVK).
++ *
++ * It also holds the frame rate Medium asks for while the game runs: C:\\medium\\limit\\<exe> contains the
++ * number of frames per second, 0 or no file means no limit. Looked at once a second.
+  */
+ 
+ #if 0
+@@ -17,6 +20,7 @@
+ #include <fcntl.h>
+ #include <objc/runtime.h>
+ #include <os/lock.h>
++#include <sys/stat.h>
+ #include <unistd.h>
+ 
+ #define BUFFERED 128
+@@ -30,6 +34,12 @@
+ static char path[PATH_MAX];
+ static const void *current_layer;
+ static double last_time;
++static BOOL recording;
++static char limit_path[PATH_MAX];
++static double limit_checked, next_slot, paced_time;
++static struct timespec limit_changed;
++static int limit;
++static const void *paced_layer;
+ static id (*original_next_drawable)(CAMetalLayer *, SEL);
+ 
+ static void flush(void)
+@@ -67,14 +77,62 @@
+     os_unfair_lock_unlock(&lock);
+ }
+ 
+-static id next_drawable(CAMetalLayer *self, SEL sel)
++static void read_limit(void)
+ {
+-    id<CAMetalDrawable> drawable = original_next_drawable(self, sel);
++    struct stat st;
++    char text[16];
++    int file;
++    ssize_t len;
++
++    if (stat(limit_path, &st)) { limit = 0; limit_changed.tv_sec = 0; return; }
++    if (st.st_mtimespec.tv_sec == limit_changed.tv_sec && st.st_mtimespec.tv_nsec == limit_changed.tv_nsec) return;
++    if ((file = open(limit_path, O_RDONLY | O_CLOEXEC)) < 0) return;
++    len = read(file, text, sizeof(text) - 1);
++    close(file);
++    if (len < 0) return;
++    text[len] = 0;
++    limit = atoi(text);
++    if (limit < 10 || limit > 1000) limit = 0;
++    limit_changed = st.st_mtimespec;
++}
++
++/* Waits until this frame's turn. Frames that are late do not make the next ones hurry. */
++static void pace(const void *layer)
++{
++    double now = CACurrentMediaTime(), until = 0;
++
++    os_unfair_lock_lock(&lock);
++    if (now - limit_checked > 1.0) { limit_checked = now; read_limit(); }
++    /* One swap chain at a time, as above: a second one would halve the rate of both. */
++    if (layer != paced_layer && now - paced_time > 1.0) paced_layer = layer;
++    if (layer == paced_layer)
++    {
++        paced_time = now;
++        if (limit)
++        {
++            if (next_slot < now || next_slot > now + 1.0) next_slot = now;
++            until = next_slot;
++            next_slot += 1.0 / limit;
++        }
++    }
++    os_unfair_lock_unlock(&lock);
++    if (until > now) usleep((useconds_t)((until - now) * 1e6));
++}
++
++static id record(CAMetalLayer *self, id<CAMetalDrawable> drawable)
++{
+     const void *layer = (__bridge const void *)self;
+     [drawable addPresentedHandler:^(id<MTLDrawable> d) { presented(layer, d.presentedTime); }];
+     return drawable;
+ }
+ 
++static id next_drawable(CAMetalLayer *self, SEL sel)
++{
++    pace((__bridge const void *)self);
++    if (!recording) return original_next_drawable(self, sel);
++    return record(self, original_next_drawable(self, sel));
++}
++
+ /* exe: the program's file name, as UTF-8. Called once per process, before any window exists. */
+ void medium_frames_init(const char *exe)
+ {
+@@ -84,10 +142,11 @@
+ 
+     if (!prefix || !exe || !*exe || strchr(exe, '/')) return;
+     snprintf(dir, sizeof(dir), "%s/.medium-frames", prefix);
+-    if (access(dir, W_OK)) return;
++    recording = !access(dir, W_OK);
++    if (snprintf(limit_path, sizeof(limit_path), "%s/drive_c/medium/limit/%s", prefix, exe) >= (int)sizeof(limit_path)) return;
+     if (snprintf(path, sizeof(path), "%s/%s-%ld-%d.frames", dir, exe, (long)time(NULL), getpid()) >= (int)sizeof(path)) return;
+     if (!(m = class_getInstanceMethod([CAMetalLayer class], @selector(nextDrawable)))) return;
+     original_next_drawable = (void *)method_getImplementation(m);
+     method_setImplementation(m, (IMP)next_drawable);
+-    atexit(at_exit);
++    if (recording) atexit(at_exit);
+ }

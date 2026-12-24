@@ -1,0 +1,617 @@
+diff -ruN a/dlls/winemac.drv/Makefile.in b/dlls/winemac.drv/Makefile.in
+--- a/dlls/winemac.drv/Makefile.in
++++ b/dlls/winemac.drv/Makefile.in
+@@ -42,6 +42,7 @@
+ 	opengl.c \
+ 	surface.c \
+ 	systray.c \
++	trackpad.m \
+ 	vulkan.c \
+ 	window.c \
+ 	winemac.rc
+diff -ruN a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+--- a/dlls/winemac.drv/cocoa_app.h
++++ b/dlls/winemac.drv/cocoa_app.h
+@@ -148,3 +148,9 @@
+ 
+ 
+ void OnMainThreadAsync(dispatch_block_t block);
++
++/* Medium: playing with the trackpad (trackpad.m) */
++BOOL medium_trackpad_event(NSEvent *event, WineWindow *capture, BOOL cursor_hidden);
++BOOL medium_trackpad_relative(BOOL cursor_hidden);
++void medium_trackpad_synced(void);
++NSUInteger medium_trackpad_modifiers(NSUInteger flags);
+diff -ruN a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m
++++ b/dlls/winemac.drv/cocoa_app.m
+@@ -1161,6 +1161,8 @@
+         {
+             WineEventQueue* queue;
+ 
++            medium_trackpad_synced();
++
+             // Discard all pending mouse move events.
+             [eventQueuesLock lock];
+             for (queue in eventQueues)
+@@ -1347,8 +1349,13 @@
+                 forceNextMouseMoveAbsolute = TRUE;
+             }
+ 
+-            if (forceNextMouseMoveAbsolute || targetWindow != lastTargetWindow)
++            if (medium_trackpad_relative(cursorHidden))
+             {
++                absolute = FALSE;
++                forceNextMouseMoveAbsolute = FALSE;
++            }
++            else if (forceNextMouseMoveAbsolute || targetWindow != lastTargetWindow)
++            {
+                 absolute = TRUE;
+                 forceNextMouseMoveAbsolute = FALSE;
+             }
+@@ -1555,6 +1562,7 @@
+                 event->mouse_button.pressed = pressed;
+                 event->mouse_button.x = floor(pt.x);
+                 event->mouse_button.y = floor(pt.y);
++                event->mouse_button.no_move = medium_trackpad_relative(cursorHidden);
+                 event->mouse_button.time_ms = [self ticksForEventTime:[theEvent timestamp]];
+ 
+                 [window.queue postEvent:event];
+@@ -1758,6 +1766,9 @@
+     {
+         BOOL ret = FALSE;
+         NSEventType type = [anEvent type];
++
++        if (medium_trackpad_event(anEvent, mouseCaptureWindow, cursorHidden))
++            return TRUE;
+ 
+         if (type == NSEventTypeFlagsChanged)
+             self.lastFlagsChanged = anEvent;
+diff -ruN a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m
++++ b/dlls/winemac.drv/cocoa_window.m
+@@ -1990,7 +1990,7 @@
+         [self flagsChanged:theEvent];
+         [self postKey:[theEvent keyCode]
+               pressed:[theEvent type] == NSEventTypeKeyDown
+-            modifiers:adjusted_modifiers_for_settings([theEvent modifierFlags])
++            modifiers:adjusted_modifiers_for_settings(medium_trackpad_modifiers([theEvent modifierFlags]))
+                 event:theEvent];
+     }
+ 
+@@ -2565,7 +2565,7 @@
+             { NX_DEVICERCMDKEYMASK,     kVK_RightCommand },
+         };
+ 
+-        NSUInteger modifierFlags = adjusted_modifiers_for_settings([theEvent modifierFlags]);
++        NSUInteger modifierFlags = adjusted_modifiers_for_settings(medium_trackpad_modifiers([theEvent modifierFlags]));
+         NSUInteger changed;
+         int i, last_changed;
+ 
+diff -ruN a/dlls/winemac.drv/macdrv_cocoa.h b/dlls/winemac.drv/macdrv_cocoa.h
+--- a/dlls/winemac.drv/macdrv_cocoa.h
++++ b/dlls/winemac.drv/macdrv_cocoa.h
+@@ -325,6 +325,7 @@
+             bool            pressed;
+             int             x;
+             int             y;
++            bool            no_move;    /* Medium: at the pointer's place, without moving it */
+             unsigned long   time_ms;
+         }                                           mouse_button;
+         struct {
+@@ -338,6 +339,7 @@
+             int             y_scroll;
+             int             x;
+             int             y;
++            bool            no_move;    /* Medium: see mouse_button */
+             unsigned long   time_ms;
+         }                                           mouse_scroll;
+         struct {
+diff -ruN a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c
++++ b/dlls/winemac.drv/macdrv_main.c
+@@ -418,6 +418,8 @@
+  */
+ /* Medium: frame times for the smoothness results (frames.m) */
+ extern void medium_frames_init(const char *exe);
++/* Medium: playing with the trackpad (trackpad.m) */
++extern void medium_trackpad_init(const char *exe);
+ 
+ static void init_frames(void)
+ {
+@@ -431,6 +433,7 @@
+     if (len <= 0) return;
+     exe[len] = 0;
+     medium_frames_init(exe);
++    medium_trackpad_init(exe);
+ }
+ 
+ static NTSTATUS macdrv_init(void *arg)
+diff -ruN a/dlls/winemac.drv/mouse.c b/dlls/winemac.drv/mouse.c
+--- a/dlls/winemac.drv/mouse.c
++++ b/dlls/winemac.drv/mouse.c
+@@ -865,6 +865,11 @@
+         }
+     }
+ 
++    if (event->mouse_button.no_move)
++    {
++        send_mouse_input(hwnd, event->window, flags, 0, 0, data, FALSE, event->mouse_button.time_ms);
++        return;
++    }
+     send_mouse_input(hwnd, event->window, flags | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
+                      event->mouse_button.x, event->mouse_button.y,
+                      data, FALSE, event->mouse_button.time_ms);
+@@ -905,6 +910,12 @@
+           event->mouse_scroll.x, event->mouse_scroll.y,
+           event->mouse_scroll.time_ms, (NtGetTickCount() - event->mouse_scroll.time_ms));
+ 
++    if (event->mouse_scroll.no_move)
++    {
++        send_mouse_input(hwnd, event->window, MOUSEEVENTF_WHEEL, 0, 0, event->mouse_scroll.y_scroll, FALSE,
++                         event->mouse_scroll.time_ms);
++        return;
++    }
+     if (event->mouse_scroll.y_scroll)
+         send_mouse_input(hwnd, event->window, MOUSEEVENTF_WHEEL | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_MOVE,
+                          event->mouse_scroll.x, event->mouse_scroll.y,
+diff -ruN a/dlls/winemac.drv/trackpad.m b/dlls/winemac.drv/trackpad.m
+--- /dev/null
++++ b/dlls/winemac.drv/trackpad.m
+@@ -0,0 +1,456 @@
++/*
++ * Medium: plays a game with the trackpad. What the fingers and a few keys do in one program stands in
++ * C:\medium\trackpad\<exe, lower case>.conf, written by Medium:
++ *
++ *   look=off|hold|move       two fingers turn the camera; "hold" keeps the right mouse button down meanwhile,
++ *                            unless the program hides the pointer: then moving is enough, and the button aims
++ *   speed=1.00               how far
++ *   smooth=0|1               evens out shaky movement
++ *   wheel=normal|steps|off   two fingers when they do not turn the camera; "steps": one notch per swipe
++ *   pinch=off|wheel          pinching turns the mouse wheel
++ *   threefinger=off|middle   three fingers drag with the middle mouse button
++ *   leftkey= rightkey= middlekey=   macOS key codes that act as mouse buttons
++ *
++ * Without the file nothing changes. A running program picks up changes. Everything here runs on the
++ * main thread, except medium_trackpad_init, which comes before any window.
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#import <AppKit/AppKit.h>
++#import <Carbon/Carbon.h>
++#import <IOKit/hidsystem/IOLLEvent.h>
++#include <sys/stat.h>
++
++#include "macdrv_cocoa.h"
++#import "cocoa_app.h"
++#import "cocoa_event.h"
++#import "cocoa_window.h"
++
++enum { LOOK_OFF, LOOK_HOLD, LOOK_MOVE };
++enum { WHEEL_NORMAL, WHEEL_STEPS, WHEEL_OFF };
++enum { BY_KEY = 1, BY_LOOK = 2, BY_FINGERS = 4 };
++
++static struct
++{
++    BOOL on, smooth, pinch, three;
++    int look, wheel;
++    double speed;
++    int keys[3];        /* for the left, right and middle button; -1 = none */
++} conf;
++
++static char path[PATH_MAX];
++static struct timespec file_time;
++static ino_t file_ino;
++static NSTimeInterval last_check;
++
++static int held[3];                 /* who holds each button: BY_* */
++static WineWindow *held_window[3];
++static BOOL drifted;                /* Windows' pointer went somewhere the Mac's did not */
++static double rest_x, rest_y;       /* less than a pixel, still to go */
++static double late_x, late_y;       /* held back while smoothing */
++static BOOL looking;
++static unsigned int look_count;
++static double swipe, pinched;
++static BOOL swiped;
++static NSUInteger fingers;
++static BOOL dragging;
++static NSPoint finger_spot;
++
++/* exe: the program's file name, as UTF-8. Called once per process, before any window exists. */
++void medium_trackpad_init(const char *exe)
++{
++@autoreleasepool
++{
++    const char *prefix = getenv("WINEPREFIX");
++    const char *name;
++
++    if (!prefix || !exe || !*exe || strchr(exe, '/')) return;
++    if (!(name = [[[NSString stringWithUTF8String:exe] lowercaseString] UTF8String])) return;
++    if (snprintf(path, sizeof(path), "%s/drive_c/medium/trackpad/%s.conf", prefix, name) >= (int)sizeof(path)) path[0] = 0;
++}
++}
++
++static int read_key(const char *s)
++{
++    char *end;
++    long n = strtol(s, &end, 10);
++    return end != s && n >= 0 && n < 128 && n != kVK_Escape ? (int)n : -1;
++}
++
++static void read_conf(void)
++{
++    char line[128], *value;
++    FILE *f = fopen(path, "r");
++
++    memset(&conf, 0, sizeof(conf));
++    conf.speed = 1;
++    conf.keys[0] = conf.keys[1] = conf.keys[2] = -1;
++    if (!f) return;
++    conf.on = YES;
++    while (fgets(line, sizeof(line), f))
++    {
++        line[strcspn(line, "\r\n")] = 0;
++        if (!(value = strchr(line, '='))) continue;
++        *value++ = 0;
++        if (!strcmp(line, "look")) conf.look = !strcmp(value, "hold") ? LOOK_HOLD : !strcmp(value, "move") ? LOOK_MOVE : LOOK_OFF;
++        else if (!strcmp(line, "speed"))
++        {
++            double v = strtod(value, NULL);
++            if (v >= 0.1 && v <= 10) conf.speed = v;
++        }
++        else if (!strcmp(line, "smooth")) conf.smooth = value[0] == '1';
++        else if (!strcmp(line, "wheel")) conf.wheel = !strcmp(value, "steps") ? WHEEL_STEPS : !strcmp(value, "off") ? WHEEL_OFF : WHEEL_NORMAL;
++        else if (!strcmp(line, "pinch")) conf.pinch = !strcmp(value, "wheel");
++        else if (!strcmp(line, "threefinger")) conf.three = !strcmp(value, "middle");
++        else if (!strcmp(line, "leftkey")) conf.keys[0] = read_key(value);
++        else if (!strcmp(line, "rightkey")) conf.keys[1] = read_key(value);
++        else if (!strcmp(line, "middlekey")) conf.keys[2] = read_key(value);
++    }
++    fclose(f);
++}
++
++static WineWindow *wine_window(NSWindow *w)
++{
++    return [w isKindOfClass:[WineWindow class]] ? (WineWindow *)w : nil;
++}
++
++static void post_button(int button, BOOL pressed, NSTimeInterval time)
++{
++    WineWindow *window = held_window[button];
++    macdrv_event *event;
++
++    if (!window.queue) window = wine_window([NSApp keyWindow]);
++    if (!window) return;
++    event = macdrv_create_event(MOUSE_BUTTON, window);
++    event->mouse_button.button = button;
++    event->mouse_button.pressed = pressed;
++    event->mouse_button.no_move = TRUE;
++    event->mouse_button.time_ms = [[WineApplicationController sharedController] ticksForEventTime:time];
++    [window.queue postEvent:event];
++    macdrv_release_event(event);
++}
++
++static void press(int button, int who, WineWindow *window, NSTimeInterval time)
++{
++    BOOL was = held[button] != 0;
++
++    held[button] |= who;
++    if (was) return;
++    [held_window[button] release];
++    held_window[button] = [window retain];
++    post_button(button, YES, time);
++}
++
++static void let_go(int button, int who, NSTimeInterval time)
++{
++    if (!(held[button] & who)) return;
++    held[button] &= ~who;
++    if (held[button]) return;
++    post_button(button, NO, time);
++    [held_window[button] release];
++    held_window[button] = nil;
++}
++
++static void let_go_of_all(void)
++{
++    NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
++    int i;
++
++    for (i = 0; i < 3; i++) let_go(i, ~0, now);
++    looking = dragging = NO;
++    look_count++;
++    fingers = 0;
++    late_x = late_y = 0;
++}
++
++/* Windows' pointer moves by some pixels, the Mac's stays where it is. */
++static void move(WineWindow *window, double x, double y, NSTimeInterval time)
++{
++    macdrv_event *event;
++    double scale = retina_on ? 2 : 1;
++    int dx, dy;
++
++    rest_x += x * scale;
++    rest_y += y * scale;
++    dx = rest_x;
++    dy = rest_y;
++    if (!dx && !dy) return;
++    rest_x -= dx;
++    rest_y -= dy;
++    drifted = YES;
++    event = macdrv_create_event(MOUSE_MOVED_RELATIVE, window);
++    event->mouse_moved.x = dx;
++    event->mouse_moved.y = dy;
++    event->mouse_moved.time_ms = [[WineApplicationController sharedController] ticksForEventTime:time];
++    [window.queue postEvent:event];
++    macdrv_release_event(event);
++}
++
++static void turn_wheel(WineWindow *window, int notches, NSTimeInterval time)
++{
++    macdrv_event *event = macdrv_create_event(MOUSE_SCROLL, window);
++
++    event->mouse_scroll.y_scroll = notches * 120;
++    event->mouse_scroll.no_move = TRUE;
++    event->mouse_scroll.time_ms = [[WineApplicationController sharedController] ticksForEventTime:time];
++    [window.queue postEvent:event];
++    macdrv_release_event(event);
++}
++
++static void check_conf(void)
++{
++    NSTimeInterval now = [[NSProcessInfo processInfo] systemUptime];
++    struct stat st;
++    static BOOL started;
++
++    if (last_check && now - last_check < 0.5) return;
++    last_check = now;
++    if (!started)
++    {
++        started = YES;
++        /* No key comes up in a window that is no longer in front. */
++        [[NSNotificationCenter defaultCenter] addObserverForName:NSWindowDidResignKeyNotification object:nil queue:nil
++                                                      usingBlock:^(NSNotification *note) { let_go_of_all(); }];
++        [[NSNotificationCenter defaultCenter] addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil
++                                                      usingBlock:^(NSNotification *note) { let_go_of_all(); }];
++    }
++    if (stat(path, &st)) memset(&st, 0, sizeof(st));
++    if (st.st_ino == file_ino && st.st_mtimespec.tv_sec == file_time.tv_sec && st.st_mtimespec.tv_nsec == file_time.tv_nsec) return;
++    file_ino = st.st_ino;
++    file_time = st.st_mtimespec;
++    let_go_of_all();
++    read_conf();
++}
++
++/* ---------- Keys as mouse buttons ---------- */
++
++static const struct { int key; NSUInteger side, other, both; } sided[] =
++{
++    { kVK_Shift,         NX_DEVICELSHIFTKEYMASK, NX_DEVICERSHIFTKEYMASK, NSEventModifierFlagShift },
++    { kVK_RightShift,    NX_DEVICERSHIFTKEYMASK, NX_DEVICELSHIFTKEYMASK, NSEventModifierFlagShift },
++    { kVK_Control,       NX_DEVICELCTLKEYMASK,   NX_DEVICERCTLKEYMASK,   NSEventModifierFlagControl },
++    { kVK_RightControl,  NX_DEVICERCTLKEYMASK,   NX_DEVICELCTLKEYMASK,   NSEventModifierFlagControl },
++    { kVK_Option,        NX_DEVICELALTKEYMASK,   NX_DEVICERALTKEYMASK,   NSEventModifierFlagOption },
++    { kVK_RightOption,   NX_DEVICERALTKEYMASK,   NX_DEVICELALTKEYMASK,   NSEventModifierFlagOption },
++};
++
++/* The game must not see a modifier key that acts as a mouse button. */
++NSUInteger medium_trackpad_modifiers(NSUInteger flags)
++{
++    unsigned int i, k;
++
++    if (!conf.on) return flags;
++    for (k = 0; k < 3; k++)
++        for (i = 0; i < sizeof(sided) / sizeof(sided[0]); i++)
++            if (sided[i].key == conf.keys[k])
++            {
++                if (!(flags & sided[i].other)) flags &= ~sided[i].both;
++                flags &= ~sided[i].side;
++            }
++    return flags;
++}
++
++static BOOL handle_key(NSEvent *e, NSEventType type)
++{
++    int k, code = [e keyCode];
++    unsigned int i;
++
++    for (k = 0; k < 3; k++) if (conf.keys[k] == code) break;
++    if (k == 3) return NO;
++
++    if (type == NSEventTypeFlagsChanged)
++    {
++        for (i = 0; i < sizeof(sided) / sizeof(sided[0]); i++)
++        {
++            if (sided[i].key != code) continue;
++            if (!([e modifierFlags] & sided[i].side)) let_go(k, BY_KEY, [e timestamp]);
++            else if (wine_window([e window])) press(k, BY_KEY, (WineWindow *)[e window], [e timestamp]);
++        }
++        return NO;  /* the other modifiers in it still count */
++    }
++    if (type == NSEventTypeKeyUp)
++    {
++        if (!(held[k] & BY_KEY)) return NO;
++        let_go(k, BY_KEY, [e timestamp]);
++        return YES;
++    }
++    if (held[k] & BY_KEY) return YES;       /* repeats */
++    if ([e modifierFlags] & NSEventModifierFlagCommand) return NO;
++    if ([e isARepeat]) return YES;
++    if (!wine_window([e window])) return NO;
++    press(k, BY_KEY, (WineWindow *)[e window], [e timestamp]);
++    return YES;
++}
++
++/* ---------- Two fingers ---------- */
++
++static void end_look(NSTimeInterval time)
++{
++    unsigned int n = ++look_count;
++
++    looking = NO;
++    if (!(held[1] & BY_LOOK)) return;
++    /* Fingers are lifted and put down again while turning far: the button stays down that long. */
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 120 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
++        if (n == look_count) let_go(1, BY_LOOK, [[NSProcessInfo processInfo] systemUptime]);
++    });
++}
++
++static BOOL handle_scroll(NSEvent *e, WineWindow *window, BOOL cursor_hidden)
++{
++    NSEventPhase phase = [e phase];
++    BOOL coasting = [e momentumPhase] != NSEventPhaseNone, ends = (phase & (NSEventPhaseEnded | NSEventPhaseCancelled)) != 0;
++    double sign = [e isDirectionInvertedFromDevice] ? 1 : -1;
++    double x = [e scrollingDeltaX] * sign, y = [e scrollingDeltaY] * sign;     /* as the fingers move; y goes down */
++    /* A menu with a pointer still scrolls: without a held button only a hidden pointer means "camera". */
++    BOOL look = conf.look == LOOK_HOLD || (conf.look == LOOK_MOVE && (cursor_hidden || looking));
++
++    if (phase == NSEventPhaseNone && !coasting) return NO;      /* a mouse */
++    if (looking && (ends || coasting || !look))
++    {
++        move(window, late_x, late_y, [e timestamp]);
++        late_x = late_y = 0;
++        end_look([e timestamp]);
++        return YES;
++    }
++    if (look)
++    {
++        if (coasting || ends || phase == NSEventPhaseMayBegin) return YES;
++        if (!x && !y) return YES;
++        if (!looking)
++        {
++            looking = YES;
++            look_count++;
++            rest_x = rest_y = late_x = late_y = 0;
++            if (conf.look == LOOK_HOLD && (!cursor_hidden || (held[1] & BY_LOOK))) press(1, BY_LOOK, window, [e timestamp]);
++        }
++        late_x += x * conf.speed;
++        late_y += y * conf.speed;
++        x = conf.smooth ? late_x * 0.5 : late_x;
++        y = conf.smooth ? late_y * 0.5 : late_y;
++        late_x -= x;
++        late_y -= y;
++        move(window, x, y, [e timestamp]);
++        return YES;
++    }
++
++    if (conf.wheel == WHEEL_NORMAL) return NO;
++    if (conf.wheel == WHEEL_OFF || coasting) return YES;
++    if (phase & NSEventPhaseBegan) { swipe = 0; swiped = NO; }
++    /* The wheel follows the direction set in macOS. */
++    swipe += [e scrollingDeltaY];
++    if (!swiped && fabs(swipe) >= 6)
++    {
++        swiped = YES;
++        turn_wheel(window, swipe > 0 ? 1 : -1, [e timestamp]);
++    }
++    if (ends) { swipe = 0; swiped = NO; }
++    return YES;
++}
++
++/* ---------- Pinching, three fingers ---------- */
++
++static BOOL handle_pinch(NSEvent *e, WineWindow *window)
++{
++    static const double notch = 0.08;
++    int n;
++
++    if (!conf.pinch) return NO;
++    if ([e phase] & NSEventPhaseBegan) pinched = 0;
++    pinched += [e magnification];
++    if ((n = pinched / notch))
++    {
++        pinched -= n * notch;
++        turn_wheel(window, n, [e timestamp]);
++    }
++    return YES;
++}
++
++static void handle_touches(NSEvent *e, WineWindow *window)
++{
++    NSSet *touches = [e touchesMatchingPhase:NSTouchPhaseTouching inView:nil];
++    NSUInteger count = [touches count];
++    NSPoint spot = NSZeroPoint;
++    NSSize size = NSZeroSize;
++
++    for (NSTouch *t in touches)
++    {
++        NSPoint p = [t normalizedPosition];
++        spot.x += p.x / count;
++        spot.y += p.y / count;
++        size = [t deviceSize];
++    }
++    if (count == 3 && fingers == 3)
++    {
++        double x = (spot.x - finger_spot.x) * size.width, y = (finger_spot.y - spot.y) * size.height;
++
++        /* A little way first: resting three fingers is no click. */
++        if (!dragging && hypot(x, y) >= 4)
++        {
++            dragging = YES;
++            rest_x = rest_y = 0;
++            press(2, BY_FINGERS, window, [e timestamp]);
++        }
++        else if (dragging) move(window, x * 2.5, y * 2.5, [e timestamp]);
++        if (dragging) finger_spot = spot;
++    }
++    else finger_spot = spot;
++    if (count != 3 && dragging)
++    {
++        dragging = NO;
++        let_go(2, BY_FINGERS, [e timestamp]);
++    }
++    fingers = count;
++}
++
++/* ---------- Hooks ---------- */
++
++/* YES when nothing else should happen with the event. */
++BOOL medium_trackpad_event(NSEvent *e, WineWindow *capture, BOOL cursor_hidden)
++{
++    NSEventType type = [e type];
++    WineWindow *window;
++
++    if (!path[0]) return NO;
++    switch (type)
++    {
++    case NSEventTypeKeyDown: case NSEventTypeKeyUp: case NSEventTypeFlagsChanged:
++    case NSEventTypeScrollWheel: case NSEventTypeMagnify: case NSEventTypeGesture: case NSEventTypeMouseMoved:
++        break;
++    default:
++        return NO;
++    }
++    check_conf();
++    if (!conf.on) return NO;
++
++    if (type == NSEventTypeKeyDown || type == NSEventTypeKeyUp || type == NSEventTypeFlagsChanged) return handle_key(e, type);
++
++    if (!(window = capture ? capture : wine_window([e window]))) return NO;
++    if (conf.three && !([[window contentView] allowedTouchTypes] & NSTouchTypeMaskIndirect))
++        [[window contentView] setAllowedTouchTypes:NSTouchTypeMaskIndirect];
++    if (type == NSEventTypeMouseMoved) return NO;
++
++    /* The title bar and other windows keep their own gestures. */
++    if (!capture && !looking && !dragging &&
++        !NSMouseInRect([NSEvent mouseLocation], [window contentRectForFrameRect:[window frame]], NO)) return NO;
++    if (type == NSEventTypeScrollWheel) return handle_scroll(e, window, cursor_hidden);
++    if (type == NSEventTypeMagnify) return handle_pinch(e, window);
++    if (conf.three) handle_touches(e, window);
++    return NO;
++}
++
++/* After two fingers turned the camera, the two pointers stand in different places. As long as none is
++ * visible, the game only hears how far the pointer moves: its place would turn the camera back. */
++BOOL medium_trackpad_relative(BOOL cursor_hidden)
++{
++    if (drifted && !cursor_hidden) drifted = NO;
++    return drifted;
++}
++
++/* The program put the pointer somewhere: both are in one place again. */
++void medium_trackpad_synced(void) { drifted = NO; }

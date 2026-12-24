@@ -1,0 +1,182 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using static Medium.Text;
+
+namespace Medium;
+
+/// <summary>One game: its case and disc, one white button, and what is worth knowing.</summary>
+public sealed class GamePage : Page
+{
+    private Game game;
+    public CaseView? Case { get; }
+    private readonly StackPanel buttons = Kit.Row(11), body = Kit.Col(38);
+    private readonly TextBlock line = Kit.T("", 14, FontWeight.Medium, 0.78);
+    private readonly TextBlock name;
+    private readonly Image logo = new() { MaxHeight = 118, MaxWidth = 420, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
+    private ShopItem? item;
+    private Tap? white;
+    public override Game Subject => game;
+    public override double SceneStrength => 0.6;
+    public override Tap? FirstTap => white;
+    public override Game? Pointed => KeyCursor.Current?.Game ?? game;
+
+    public GamePage(Game g, Handover? from)
+    {
+        game = g;
+        Case = new CaseView(g, 316, from) { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
+        name = Kit.Title(g.Name, 40).With(t => { t.TextWrapping = TextWrapping.Wrap; t.MaxLines = 3; if (g.Name.Length > 30) t.FontSize = 30 * Settings.Now.TextSize; });
+        RenderOptions.SetBitmapInterpolationMode(logo, BitmapInterpolationMode.HighQuality);
+        var words = Kit.Col(14, new Panel { Children = { name, logo }, MinHeight = 60 }, line, buttons.Margin(0, 6, 0, 0));
+        words.VerticalAlignment = VerticalAlignment.Bottom; words.Margin = new(330, 0, 0, 14);
+        var head = new Panel { Height = 316, Children = { words, Case }, ClipToBounds = false };
+        var col = Kit.Col(66, head, body);
+        col.MaxWidth = 1060; col.Margin = new(56, 104, 56, 70);
+        Children.Add(new Scroller(col));
+        Paint();
+        _ = Load();
+    }
+    public override void Came() { Library.Now.Changed += Refresh; Launcher.Now.Changed += Paint; }
+    public override void Left() { Library.Now.Changed -= Refresh; Launcher.Now.Changed -= Paint; }
+    public override void WindowActive(bool yes) { if (Case is null) return; Case.WindowActive = yes; if (yes) Case.Wake(); }
+    private void Refresh() { game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Paint(); }
+
+    private void Paint()
+    {
+        var lib = Library.Now;
+        buttons.Children.Clear();
+        if (game.Owned)
+        {
+            white = HomePage.PlayButton(game, 15);
+            buttons.Children.Add(white);
+            buttons.Children.Add(Kit.IconButton(lib.IsFavorite(game) ? "heart.fill" : "heart", lib.IsFavorite(game) ? L("Kein Favorit mehr", "Remove from Favorites") : L("Zu Favoriten", "Add to Favorites"), () => lib.Favorite(game)));
+        }
+        else if (game.SteamId is { } id)
+        {
+            var price = item?.PriceText ?? "";
+            white = item is { Free: true, Price: null } ? Kit.Button(L("Kostenlos spielen", "Play for Free"), "tray.and.arrow.down", Look.White, () => Launcher.Install(game), 15)
+                : Kit.Button(price == "" || item!.Soon ? L("Bei Steam ansehen", "View on Steam") : L("Kaufen", "Buy") + " · " + price, "bag", Look.White, () => Opener.Open($"https://store.steampowered.com/app/{id}"), 15);
+            buttons.Children.Add(white);
+            if (item?.Price is { Discount: > 0 } p) buttons.Children.Add(Kit.Row(7, Tiles.Percent(p.Discount), p.Before is null ? null : Tiles.Old(p.Before)).Margin(2, 0, 4, 0));
+            buttons.Children.Add(Kit.IconButton(lib.IsWished(id) ? "heart.fill" : "heart", lib.IsWished(id) ? L("Von der Wunschliste nehmen", "Remove from Wishlist") : L("Auf die Wunschliste", "Add to Wishlist"), () => { lib.Wish(id); Paint(); }));
+        }
+        if (game.SteamId is not null) buttons.Children.Add(Kit.IconButton("globe", L("Auf Steam", "On Steam"), OnSteam));
+        if (game.Owned) buttons.Children.Add(Kit.IconButton("ellipsis", L("Mehr", "More"), More));
+        var parts = new List<string>();
+        if (game.Owned) parts.Add(HomePage.Subline(game));
+        else if (item is not null) { if (item.Developer != "") parts.Add(item.Developer); if (item.Rating != "") parts.Add(item.Reviews > 0 ? L($"{item.Rating}, {item.Positive} % positiv", $"{item.Rating}, {item.Positive}% positive") : item.Rating); }
+        if (game.Owned && game.Store != Store.Steam) parts.Add(game.Store.Title());
+        line.Text = string.Join(" · ", parts);
+    }
+
+    private void OnSteam()
+    {
+        var id = game.SteamId;
+        Window.Show(Dialog.Menu(L("Auf Steam", "On Steam"),
+        [
+            ("bag", L("Shopseite", "Store Page"), () => Opener.Open($"https://store.steampowered.com/app/{id}")),
+            ("person.2", L("Community", "Community Hub"), () => Opener.Open($"https://steamcommunity.com/app/{id}")),
+            ("book", L("Anleitungen", "Guides"), () => Opener.Open($"https://steamcommunity.com/app/{id}/guides")),
+            ("trophy", L("Erfolge", "Achievements"), () => Opener.Open($"https://steamcommunity.com/stats/{id}/achievements"))
+        ]));
+    }
+    private void More()
+    {
+        var all = new List<(string, string, Action)>();
+        if (Directory.Exists(game.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(game.Folder!)));
+        all.Add(("photo", L("Eigenes Bild wählen …", "Choose a Picture…"), () => Pick.Cover(game)));
+        if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Eigenes Bild entfernen", "Remove Your Picture"), async () => { Library.Now.Mine.Covers.Remove(game.Id); Library.Now.SaveNotes(); await Library.Now.Refresh(); }));
+        if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Check Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));
+        if (game.Store == Store.Own) all.Add(("trash", L("Aus Medium entfernen", "Remove from Medium"), () => Window.Show(new Dialog(L("Aus Medium entfernen?", "Remove from Medium?"), Kit.T(L("Das Programm selbst bleibt auf deinem PC.", "The program itself stays on your PC."), 14, FontWeight.Normal, 0.85, true), (L("Entfernen", "Remove"), () => { Library.Now.Remove(game); Window.GoBack(); }), (L("Abbrechen", "Cancel"), null)))));
+        else
+        {
+            all.Add(("xmark.circle", L("In Medium ausblenden", "Hide in Medium"), () => { Library.Now.Hide(game); Window.GoBack(); }));
+            // Steam asks again itself.
+            if (game is { Store: Store.Steam, Installed: true }) all.Add(("trash", L("Deinstallieren …", "Uninstall…"), () => Launcher.Uninstall(game)));
+        }
+        Window.Show(Dialog.Menu(game.Name, all));
+    }
+
+    // MARK: Below the header
+
+    private static Control Part(string title, Control inside) => Kit.Col(14, Kit.T(title, 19, FontWeight.Bold), inside);
+
+    private async Task Load()
+    {
+        if (game.SteamId is not { } id) { body.Children.Add(Facts()); return; }
+        _ = Logo(id);
+        var about = SteamShop.About(id); var news = SteamShop.News(id); var trophies = SteamShop.Achievements(id);
+        if (await SteamShop.One(id) is [var found]) { item = found; Paint(); }
+        var a = await about;
+        var words = a?.About is { Length: > 0 } s ? s : item?.Summary ?? "";
+        var top = new Grid { ColumnDefinitions = new("*,48,270") };
+        var text = words == "" ? new Panel() : (Control)Kit.T(words, 15.5, FontWeight.Normal, 0.9, true).With(t => t.VerticalAlignment = VerticalAlignment.Top);
+        var facts = Facts(a); Grid.SetColumn(facts, 2);
+        top.Children.Add(text); top.Children.Add(facts);
+        body.Children.Add(top);
+        if (a?.Shots is { Length: > 0 } shots)
+        {
+            var some = shots.Take(14).ToArray();
+            body.Children.Add(new Shelf(L("Bilder", "Pictures"), some.Select((x, i) => (Control)new Tap(Kit.Art(x.Small, 260, 146, 12), Look.Picture, () => Window.Show(new Gallery(some, i)))), 14, null, 0));
+        }
+        if (await trophies is { Length: > 0 } list) body.Children.Add(Trophies(list, id));
+        if (await news is { Length: > 0 } posts)
+        {
+            var col = Kit.Col(4); col.Margin = new(-16, 0, -16, 0);
+            foreach (var n in posts.Take(4))
+            {
+                var row = Kit.Col(4, Kit.Row(10, Kit.T(n.Title, 15, FontWeight.SemiBold).With(t => t.MaxWidth = 720), n.Patch ? Kit.T(L("Update", "Update"), 12, FontWeight.Bold, 0.55) : null), Kit.T(n.Text.Length > 220 ? n.Text[..220] + "…" : n.Text, 13, FontWeight.Normal, 0.68, true, 2), Kit.T(Day(n.Date), 12, FontWeight.Medium, 0.5));
+                col.Children.Add(new Tap(row, Look.Bare, () => Opener.Open(n.Link)) { Corner = 14, Inset = new(16, 12) });
+            }
+            body.Children.Add(Part(L("Neuigkeiten", "News"), col));
+        }
+    }
+    private async Task Logo(int id)
+    {
+        if (await Pictures.Load($"logo {id}", () => Task.FromResult(new[] { SteamArt.Logo(id) }), 840) is not { } b || game.Cover is not null) return;
+        logo.Source = b; logo.IsVisible = true;
+        Clock.Glide(0.25, t => { logo.Opacity = t; name.Opacity = 1 - t; });
+    }
+
+    private Control Facts(Details? a = null)
+    {
+        var col = Kit.Col(11);
+        void Add(string what, string? is_)
+        {
+            if (string.IsNullOrEmpty(is_)) return;
+            var g = new Grid { ColumnDefinitions = new("Auto,16,*") };
+            var v = Kit.T(is_, 13.5, FontWeight.SemiBold).With(t => { t.TextAlignment = TextAlignment.Right; t.HorizontalAlignment = HorizontalAlignment.Right; }); Grid.SetColumn(v, 2);
+            ToolTip.SetTip(v, is_);
+            g.Children.Add(Kit.T(what, 13.5, FontWeight.Medium, 0.58)); g.Children.Add(v);
+            col.Children.Add(g);
+        }
+        if (item is { Reviews: > 0 }) Add(L("Bewertung", "Rating"), L($"{item.Positive} %", $"{item.Positive}%"));
+        Add(L("Von", "By"), a?.Developers.FirstOrDefault() ?? item?.Developer);
+        Add(L("Erschienen", "Released"), a?.Released);
+        Add(L("Genre", "Genre"), a is null ? null : string.Join(", ", a.Genres.Take(2)));
+        if (game.Owned) { if (game.Minutes > 0) Add(L("Spielzeit", "Play time"), Played(game.Minutes).Replace(L(" gespielt", " played"), "")); if (game.Size > 0) Add(L("Größe", "Size"), Size(game.Size)); Add(L("Shop", "Store"), game.Store.Title()); }
+        col.MaxWidth = 420; if (a is null && item is null) col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 270;
+        return col;
+    }
+
+    private static Control Trophies(Achievement[] all, int id)
+    {
+        var mine = all.Count(a => a.Unlocked);
+        var grid = new WrapPanel { Margin = new(0, 0, -16, 0) };
+        foreach (var a in all.Take(6))
+        {
+            var words = Kit.Col(2, Kit.T(a.Name, 13.5, FontWeight.SemiBold), Kit.T(a.Unlocked && a.When is { } w ? Day(w) : a.Detail != "" ? a.Detail : L($"{a.Share:0.#} % haben ihn", $"{a.Share:0.#}% have it"), 12, FontWeight.Normal, 0.6));
+            words.VerticalAlignment = VerticalAlignment.Center; words.Width = 250;
+            grid.Children.Add(Kit.Row(13, Kit.Art(a.Icon, 46, 46, 9).With(b => b.Opacity = mine > 0 && !a.Unlocked ? 0.5 : 1), words).Margin(0, 0, 16, 14));
+        }
+        Control inside = grid;
+        if (mine > 0)
+        {
+            var bar = new Border { Height = 5, CornerRadius = new(3), Background = Kit.White(0.15), Child = new Border { Background = Brushes.White, CornerRadius = new(3), Width = 420.0 * mine / all.Length, HorizontalAlignment = HorizontalAlignment.Left }, Width = 420, HorizontalAlignment = HorizontalAlignment.Left };
+            inside = Kit.Col(16, bar, grid);
+        }
+        return Part(mine > 0 ? L($"Erfolge, {mine} von {all.Length}", $"Achievements, {mine} of {all.Length}") : L($"{all.Length} Erfolge", $"{all.Length} Achievements"), inside);
+    }
+}

@@ -10,3 +10,5 @@ xcuserdata/
 *.mobileprovision
 *.p12
 id_ed25519*
+windows/**/bin/
+windows/**/obj/

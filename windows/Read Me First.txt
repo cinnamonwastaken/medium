@@ -1,0 +1,83 @@
+MEDIUM FOR WINDOWS
+All your games in one place: Steam, Epic Games, GOG, itch.io and your own programs.
+Needs Windows 10 or 11 (64-bit). Nothing to install, one file.
+
+START
+1. Extract the ZIP and put Medium.exe wherever you like.
+2. Open Medium.exe. Windows says "Windows protected your PC", because this test version has no
+   paid certificate. That is not a virus alert. Click "More info", then "Run anyway". You do this once.
+   Only do it if you got Medium from github.com/cinnamonwastaken/medium. All its code is there too.
+3. Medium shows the games it found on this PC. That's it.
+
+LINKING STEAM (optional)
+   Settings > Stores > Connect. Scan the code with the Steam app on your phone. You then also see
+   games that are not installed. Medium never sees your password.
+
+KEYS                              CONTROLLER (Xbox or compatible)
+   Arrows or WASD   move             Stick or D-pad   move
+   Enter            play, select     A                play, select
+   Esc              back             B                back
+   Tab              next page        LB / RB          switch page
+   Y                game page        Y                game page
+   X                favorite         X                favorite
+   Ctrl F           search           View             search
+   F11              Big Picture      Menu             Big Picture
+
+IF SOMETHING IS WRONG
+   Black window     Start Medium with the variable MEDIUM_SOFTWARE set to 1. In a command prompt:
+                    set MEDIUM_SOFTWARE=1&& Medium.exe
+   A game missing   Settings > Stores > Search again, or add its .exe yourself.
+   Anything else    Settings > General > Open shows Medium's folder; medium.log says what went wrong.
+
+REMOVING IT
+   Delete Medium.exe and the folder %LOCALAPPDATA%\Medium. Your games stay where they are.
+
+This edition does not make games run that Windows can't run. Making Windows games run on a Mac is
+what Medium for the Mac does.
+
+Medium is not affiliated with Valve, Epic Games, GOG or itch.io.
+
+
+----------------------------------------------------------------------------------------------------
+
+
+MEDIUM FÜR WINDOWS
+Alle deine Spiele an einem Ort: Steam, Epic Games, GOG, itch.io und eigene Programme.
+Braucht Windows 10 oder 11 (64 Bit). Nichts zu installieren, eine Datei.
+
+START
+1. ZIP entpacken und Medium.exe hinlegen, wo du magst.
+2. Medium.exe öffnen. Windows meldet "Der Computer wurde durch Windows geschützt", weil diese
+   Testversion kein bezahltes Zertifikat hat. Das ist kein Virenfund. "Weitere Informationen" und dann "Trotzdem ausführen"
+   klicken. Das ist einmal nötig. Mach das nur, wenn du Medium von
+   github.com/cinnamonwastaken/medium hast. Dort steht auch der ganze Code.
+3. Medium zeigt die Spiele, die es auf diesem PC gefunden hat. Das war's.
+
+STEAM VERBINDEN (freiwillig)
+   Einstellungen > Shops > Verbinden. Den Code mit der Steam-App auf dem Handy scannen. Danach siehst
+   du auch Spiele, die nicht installiert sind. Medium bekommt dein Passwort nie zu sehen.
+
+TASTEN                            CONTROLLER (Xbox oder kompatibel)
+   Pfeile oder WASD bewegen          Stick, Steuerkreuz bewegen
+   Eingabe          spielen          A                spielen, auswählen
+   Esc              zurück           B                zurück
+   Tab              nächste Seite    LB / RB          Seite wechseln
+   Y                Spielseite       Y                Spielseite
+   X                Favorit          X                Favorit
+   Strg F           suchen           Ansicht          suchen
+   F11              Big Picture      Menü             Big Picture
+
+WENN ETWAS NICHT STIMMT
+   Schwarzes Fenster  Medium mit der Variable MEDIUM_SOFTWARE = 1 starten. In der Eingabeaufforderung:
+                      set MEDIUM_SOFTWARE=1&& Medium.exe
+   Ein Spiel fehlt    Einstellungen > Shops > Suchen, oder die .exe selbst hinzufügen.
+   Etwas anderes      Einstellungen > Allgemein > Öffnen zeigt den Ordner von Medium; in medium.log
+                      steht, was schiefging.
+
+ENTFERNEN
+   Medium.exe und den Ordner %LOCALAPPDATA%\Medium löschen. Deine Spiele bleiben, wo sie sind.
+
+Diese Ausgabe macht keine Spiele lauffähig, die Windows nicht kann. Windows-Spiele auf dem Mac laufen
+zu lassen ist die Aufgabe von Medium für den Mac.
+
+Medium gehört nicht zu Valve, Epic Games, GOG oder itch.io.

@@ -1,0 +1,40 @@
+namespace Medium;
+
+public enum CaseStyle { Plain, Console, Jewel, Box, Cartridge }
+public enum DiscStyle { Printed, Vinyl, Clear, Gold }
+public enum BackdropStyle { Picture, Blurred, Colors, Black }
+
+/// <summary>What the user can change. Kept in settings.json.</summary>
+public sealed class Settings
+{
+    public string Language { get; set; } = "";
+    public CaseStyle Case { get; set; }
+    public DiscStyle Disc { get; set; }
+    public BackdropStyle Backdrop { get; set; }
+    public bool Motion { get; set; } = true;
+    public bool OpeningSound { get; set; } = true;
+    public double TextSize { get; set; } = 1;
+    public bool Minimize { get; set; } = true;
+    public bool BigPictureOnPad { get; set; } = true;
+    public bool Welcomed { get; set; }
+    public string SteamId { get; set; } = "";
+    public string SteamAccount { get; set; } = "";
+    public double Width { get; set; } = 1240;
+    public double Height { get; set; } = 800;
+    public bool Maximized { get; set; }
+
+    public static Settings Now { get; private set; } = Load();
+    public static event Action? Changed;
+    private static Settings Load()
+    {
+        var s = Paths.Load<Settings>(Paths.File("settings.json")) ?? new Settings();
+        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3);
+        Text.Use(s.Language);
+        return s;
+    }
+    public static void Save(bool tell = true)
+    {
+        Paths.Save(Paths.File("settings.json"), Now);
+        if (tell) Changed?.Invoke();
+    }
+}

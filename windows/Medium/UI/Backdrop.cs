@@ -1,0 +1,90 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using SkiaSharp;
+
+namespace Medium;
+
+/// <summary>The chosen game's colours behind every page, and on top of them its wide picture on Home and on its own page.</summary>
+public sealed class Backdrop : Panel
+{
+    private readonly Image[] soft = [New(Stretch.Fill), New(Stretch.Fill)], wide = [New(Stretch.UniformToFill), New(Stretch.UniformToFill)];
+    private readonly Panel scene;
+    private readonly Border dark = new() { IsHitTestVisible = false };
+    private int side;
+    private string shown = "";
+    private double sceneNow;
+    private static readonly Recently<Made> made = new(48 << 20);
+    private sealed record Made(Bitmap Soft, Bitmap Wide, Color? Tint);
+    /// <summary>The game's own colour, for pop-ups.</summary>
+    public Color Tint { get; private set; } = Color.FromRgb(38, 36, 52);
+
+    private static Image New(Stretch s) { var i = new Image { Stretch = s, Opacity = 0, HorizontalAlignment = s == Stretch.Fill ? Avalonia.Layout.HorizontalAlignment.Stretch : Avalonia.Layout.HorizontalAlignment.Center, VerticalAlignment = s == Stretch.Fill ? Avalonia.Layout.VerticalAlignment.Stretch : Avalonia.Layout.VerticalAlignment.Top }; RenderOptions.SetBitmapInterpolationMode(i, BitmapInterpolationMode.HighQuality); return i; }
+
+    public Backdrop()
+    {
+        IsHitTestVisible = false; ClipToBounds = true;
+        Background = new SolidColorBrush(Color.FromRgb(16, 15, 22));
+        scene = new Panel { Children = { wide[0], wide[1] }, Opacity = 0, OpacityMask = Down((Colors.Black, 0), (Colors.Black, 0.35), (Color.FromArgb(0, 0, 0, 0), 1)), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Top };
+        Children.Add(soft[0]); Children.Add(soft[1]); Children.Add(scene); Children.Add(dark);
+        dark.Background = Down((Color.FromArgb(150, 0, 0, 0), 0), (Color.FromArgb(40, 0, 0, 0), 0.22), (Color.FromArgb(70, 0, 0, 0), 0.6), (Color.FromArgb(130, 0, 0, 0), 1));
+    }
+    public static LinearGradientBrush Down(params (Color Color, double At)[] stops)
+    {
+        var b = new LinearGradientBrush { StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(0, 1, RelativeUnit.Relative) };
+        foreach (var (c, at) in stops) b.GradientStops.Add(new(c, at));
+        return b;
+    }
+    protected override Size ArrangeOverride(Size s) { scene.Height = Math.Max(s.Height * 0.82, 300); return base.ArrangeOverride(s); }
+
+    /// <summary>`strength`: how clearly the picture itself shows, 0 for colours only.</summary>
+    public async void Show(Game? g, double strength)
+    {
+        var style = Settings.Now.Backdrop;
+        strength = style == BackdropStyle.Picture ? strength : 0;
+        if (Math.Abs(strength - sceneNow) > 0.01) { double from = scene.Opacity, to = strength; sceneNow = strength; Clock.Glide(0.35, t => scene.Opacity = from + (to - from) * t); }
+        if (style == BackdropStyle.Black) { foreach (var i in soft) i.Opacity = 0; shown = ""; return; }
+        if (g is null)
+        {
+            if (soft.All(i => i.Source is null)) { using var calm = Plain(new SKColor(92, 74, 150)); soft[0].Source = Pictures.ToAvalonia(calm); soft[0].Opacity = 1; }
+            return;
+        }
+        var key = $"{style} {g.SteamId} {g.Id} {g.Cover}";
+        if (key == shown) return;
+        shown = key;
+        if (made[key] is not { } m)
+        {
+            m = await Task.Run(async () =>
+            {
+                if (await Pictures.First(await Pictures.Hero(g).ConfigureAwait(false), 1600).ConfigureAwait(false) is not { } found) return null;
+                using var art = found.Picture;
+                using var blurred = Cases.Blurred(art);
+                var tint = Cases.Tint(art);
+                using var plain = style == BackdropStyle.Colors ? Plain(tint ?? new SKColor(70, 70, 82)) : null;
+                return new Made(Pictures.ToAvalonia(plain ?? blurred), Pictures.ToAvalonia(art), tint is { } t ? Color.FromRgb(t.Red, t.Green, t.Blue) : null);
+            });
+            if (m is null) return;
+            made.Add(key, m, 4L * m.Wide.PixelSize.Width * m.Wide.PixelSize.Height);
+        }
+        if (key != shown) return;   // the user has moved on
+        Tint = m.Tint ?? Color.FromRgb(58, 58, 68);
+        side = 1 - side;
+        Image a = soft[side], b = soft[1 - side], c = wide[side], d = wide[1 - side];
+        a.Source = m.Soft; c.Source = m.Wide;
+        // The new one comes in above the old one, so nothing dark shows in between.
+        a.ZIndex = 1; b.ZIndex = 0; c.ZIndex = 1; d.ZIndex = 0; scene.ZIndex = 2; dark.ZIndex = 3;
+        Clock.Glide(0.55, t => { if (shown == key) { a.Opacity = t; c.Opacity = t; } }, () => { if (shown == key) { b.Opacity = 0; d.Opacity = 0; } });
+    }
+    private static SKBitmap Plain(SKColor tint)
+    {
+        var b = new SKBitmap(new SKImageInfo(32, 20, SKColorType.Bgra8888, SKAlphaType.Premul));
+        using var c = new SKCanvas(b);
+        tint.ToHsv(out var h, out var s, out _);
+        using var p = new SKPaint { Shader = SKShader.CreateLinearGradient(new(0, 0), new(32, 20), [SKColor.FromHsv(h, s, 42), SKColor.FromHsv((h + 28) % 360, s * 0.9f, 20)], SKShaderTileMode.Clamp) };
+        c.DrawRect(0, 0, 32, 20, p);
+        return b;
+    }
+    public void Again() { shown = ""; }
+    public static void Forget() => made.Clear();
+}

@@ -1,0 +1,130 @@
+using System.Net;
+using System.Text.Json.Nodes;
+
+namespace Medium;
+
+/// <summary>
+/// Steam's sign-in by QR code: Medium shows a code, the user approves it in Steam's own mobile app.
+/// No password ever passes through Medium; the tokens are kept encrypted by Windows.
+/// </summary>
+public static class SteamAccount
+{
+    public sealed record Session(string Client, string Request, string Challenge, double Interval);
+    public enum State { Waiting, Scanned, NewCode, Approved, Expired, Offline, Refused }
+    private const string Service = "https://api.steampowered.com/IAuthenticationService/";
+
+    public static bool SignedIn => Secrets.Has("steam-refresh");
+    /// <summary>Also without a sign-in: the account Steam uses on this PC.</summary>
+    public static string? User => Settings.Now.SteamId is { Length: > 0 } s ? s : null;
+
+    private static async Task<(JsonNode? Answer, State Failed)> Call(string method, Dictionary<string, string> form)
+    {
+        var (status, body, raw) = await Web.Post(Service + method + "/v1/", form).ConfigureAwait(false);
+        using var _ = raw;
+        if (status is null || (int)status >= 500 || status == HttpStatusCode.TooManyRequests) return (null, State.Offline);
+        var result = raw!.Headers.TryGetValues("x-eresult", out var v) ? v.First() : "1";
+        if (result is "9" or "27") return (null, State.Expired);
+        return status == HttpStatusCode.OK && result == "1" ? (body.At("response"), State.Waiting) : (null, State.Refused);
+    }
+
+    public static async Task<(Session? Session, State Failed)> Begin()
+    {
+        var (r, failed) = await Call("BeginAuthSessionViaQR", new() { ["device_friendly_name"] = "Medium (Windows)", ["platform_type"] = "2" }).ConfigureAwait(false);
+        return r.At("client_id").Str() is { } c && r.At("request_id").Str() is { } q && r.At("challenge_url").Str() is { } u
+            ? (new(c, q, u, r.At("interval").Num() ?? 5), State.Waiting) : (null, failed == State.Waiting ? State.Refused : failed);
+    }
+
+    public static async Task<(State State, string? Code)> Poll(Session s)
+    {
+        var (r, failed) = await Call("PollAuthSessionStatus", new() { ["client_id"] = s.Client, ["request_id"] = s.Request }).ConfigureAwait(false);
+        if (r is null) return (failed == State.Waiting ? State.Waiting : failed, null);
+        if (r.At("refresh_token").Str() is { Length: > 0 } refresh && r.At("access_token").Str() is { Length: > 0 } access)
+        {
+            Secrets.Write("steam-refresh", refresh);
+            Secrets.Write("steam-access", access);
+            Settings.Now.SteamId = Subject(access) ?? "";
+            Settings.Now.SteamAccount = r.At("account_name").Str() ?? "";
+            Settings.Save();
+            return (State.Approved, null);
+        }
+        if (r.At("new_challenge_url").Str() is { Length: > 0 } fresh) return (State.NewCode, fresh);
+        return (r.At("had_remote_interaction").Yes() ? State.Scanned : State.Waiting, null);
+    }
+
+    public static void SignOut()
+    {
+        Secrets.Write("steam-refresh", null);
+        Secrets.Write("steam-access", null);
+        Settings.Now.SteamId = Settings.Now.SteamAccount = "";
+        try { File.Delete(Paths.File("steam-owned.json")); } catch (IOException) { }
+        Settings.Save();
+    }
+
+    private static readonly SemaphoreSlim one = new(1);
+    /// <summary>A valid access token, renewed when it is about to end; null without a sign-in or a connection.</summary>
+    public static async Task<string?> Token()
+    {
+        if (!SignedIn) return null;
+        await one.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (Secrets.Read("steam-access") is { } a && Expiry(a) > DateTime.UtcNow.AddMinutes(5)) return a;
+            if (Secrets.Read("steam-refresh") is not { } refresh || Subject(refresh) is not { } id) return null;
+            var (r, _) = await Call("GenerateAccessTokenForApp", new() { ["refresh_token"] = refresh, ["steamid"] = id }).ConfigureAwait(false);
+            var token = r.At("access_token").Str() ?? await Renew(refresh, id).ConfigureAwait(false);
+            if (token is not null) Secrets.Write("steam-access", token);
+            return token;
+        }
+        finally { one.Release(); }
+    }
+
+    /// <summary>What store.steampowered.com does when its session ends: a one-time ticket becomes a new token.</summary>
+    private static async Task<string?> Renew(string refresh, string id)
+    {
+        var (_, r, raw) = await Web.Post("https://login.steampowered.com/jwt/ajaxrefresh", new() { ["redir"] = "https://store.steampowered.com/" }, $"steamRefresh_steam={id}%7C%7C{refresh}").ConfigureAwait(false);
+        raw?.Dispose();
+        if (!r.At("success").Yes() || r.At("login_url").Str() is not { } login || !Uri.TryCreate(login, UriKind.Absolute, out var u) || u.Scheme != "https"
+            || !(u.Host == "steampowered.com" || u.Host.EndsWith(".steampowered.com"))) return null;
+        var form = new[] { "steamID", "nonce", "redir", "auth" }.Where(k => r.At(k).Str() is not null).ToDictionary(k => k, k => r.At(k).Str()!);
+        var (_, _, answer) = await Web.Post(login, form).ConfigureAwait(false);
+        using var __ = answer;
+        if (answer is null || !answer.Headers.TryGetValues("Set-Cookie", out var cookies)) return null;
+        var token = cookies.FirstOrDefault(c => c.StartsWith("steamLoginSecure="))?.Split(';')[0]["steamLoginSecure=".Length..];
+        token = token is null ? null : Uri.UnescapeDataString(token).Split("||").Last();
+        return token is not null && Subject(token) == id ? token : null;
+    }
+
+    // The tokens' own claims; whether they are genuine is Steam's business.
+    private static JsonNode? Claims(string token)
+    {
+        var parts = token.Split('.');
+        if (parts.Length < 2) return null;
+        var b = parts[1].Replace('-', '+').Replace('_', '/');
+        try { return Json.Parse(Convert.FromBase64String(b + new string('=', (4 - b.Length % 4) % 4))); } catch (FormatException) { return null; }
+    }
+    public static string? Subject(string token) => Claims(token).At("sub").Str();
+    public static DateTime Expiry(string token) => Claims(token).At("exp").Int() is { } t ? DateTimeOffset.FromUnixTimeSeconds(t).UtcDateTime : DateTime.MinValue;
+
+    /// <summary>Every game of the account; null = no answer.</summary>
+    public static async Task<List<Game>?> Owned()
+    {
+        if (await Token().ConfigureAwait(false) is not { } t || User is not { } id) return null;
+        return ParseOwned(await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/", ("access_token", t), ("steamid", id),
+            ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json"))).ConfigureAwait(false));
+    }
+    public static List<Game>? ParseOwned(JsonNode? root) => root.At("response", "games") is not JsonArray list ? null
+        : [.. list.List().Where(g => g.At("appid").Int() > 0 && g.At("name").Str() is { Length: > 0 }).Select(g => new Game
+        {
+            Id = $"steam:{g.At("appid").Int()}", SteamId = (int)g.At("appid").Int()!, Name = g.At("name").Str()!, Store = Store.Steam,
+            Minutes = (int)(g.At("playtime_forever").Int() ?? 0), Link = $"steam://rungameid/{g.At("appid").Int()}",
+            LastPlayed = g.At("rtime_last_played").Int() is > 86400 and var s ? DateTimeOffset.FromUnixTimeSeconds(s).LocalDateTime : null
+        })];
+
+    /// <summary>The wish list in the user's own order.</summary>
+    public static async Task<int[]?> Wishes()
+    {
+        if (await Token().ConfigureAwait(false) is not { } t || User is not { } id) return null;
+        var root = await Web.Json(Web.Query("https://api.steampowered.com/IWishlistService/GetWishlist/v1/", ("access_token", t), ("steamid", id))).ConfigureAwait(false);
+        return root is null ? null : [.. root.At("response", "items").List().OrderBy(i => i.At("priority").Int() is > 0 and var p ? p : long.MaxValue).Select(i => (int)(i.At("appid").Int() ?? 0)).Where(i => i > 0)];
+    }
+}

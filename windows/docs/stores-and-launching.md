@@ -1,0 +1,108 @@
+# Stores and launching
+
+← [Medium for Windows](../README.md)
+
+## Finding games
+
+Medium only *reads* what the stores' own programs left behind. It never writes into their folders.
+
+```mermaid
+flowchart LR
+    ST["Steam<br/>registry → libraryfolders.vdf<br/>→ appmanifest_*.acf"] --> SC
+    EP["Epic Games<br/>ProgramData → Manifests/*.item"] --> SC
+    GO["GOG<br/>registry: GOG.com/Games"] --> SC
+    IT["itch.io<br/>apps/*/.itch/receipt.json.gz"] --> SC
+    SC["StoreScan"] --> M{{"Merge"}}
+    ON["Steam account<br/>owned games"] --> M
+    OW["your own programs"] --> M
+    NO["favorites, hidden,<br/>play time, covers"] --> M
+    M --> L["one list, sorted by name"]
+```
+
+| Store | Found | Play time | Not installed games |
+|---|---|---|---|
+| Steam | all library folders, also half-finished downloads | from Steam | with a connected account |
+| Epic Games | installed games, no add-ons | counted by Medium | no |
+| GOG | installed games, no add-ons | counted by Medium | no |
+| itch.io | installed through the itch app, in its standard folder | counted by Medium | no |
+| Own programs | the `.exe` you choose | counted by Medium | |
+
+One damaged file only costs that one game, one broken store never the others.
+
+> [!WARNING]
+> - **itch.io:** if a download has several programs, Medium has to guess the game (name, folder depth, size). A wrong
+>   guess can be replaced by adding the right `.exe` yourself.
+> - **itch.io folders you moved** are not found; only the standard one is read.
+> - **Epic Games and GOG** change their files without notice. Then their games are missing until Medium is adapted.
+
+## Starting a game
+
+```mermaid
+flowchart TB
+    P(["Play"]) --> R{"which store?"}
+    R -- Steam --> S["steam://rungameid/…"]
+    R -- Epic --> E["com.epicgames.launcher://…"]
+    R -- "GOG, itch.io, own" --> X["start the .exe<br/>in its folder"]
+    S & E & X --> A["launch animation"]
+    A --> W{"does it run?<br/>looked at every 2 s"}
+    W -- "not for 3 minutes" --> G["stop waiting"]
+    W -- yes --> Y["Medium minimizes"]
+    Y --> Z{"still running?"}
+    Z -- yes --> Z
+    Z -- "no, twice in a row" --> B["add play time<br/>Medium comes back"]
+```
+
+How Medium notices that a game runs:
+
+- **Steam:** the number under `RunningAppID` in the registry.
+- **Epic, GOG, itch.io:** a program from the game's folder is running.
+- **Own programs:** exactly that program is running, because its folder may be Downloads.
+
+> [!NOTE]
+> Installing and removing is done by the store: Medium opens Steam's own dialog (`steam://install/…`). Medium doesn't
+> download games itself.
+
+## Connecting Steam
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant M as Medium
+    participant S as Steam
+    participant H as Steam app on the phone
+    M->>S: start a sign-in by QR code
+    S-->>M: address for the code
+    M-->>U: shows the code
+    U->>H: scan and confirm
+    H->>S: yes, that's me
+    loop every few seconds
+        M->>S: confirmed yet?
+        opt code got old
+            S-->>M: new address, Medium draws a new code
+        end
+    end
+    S-->>M: tokens
+    M->>M: encrypt with Windows (DPAPI)
+    M->>S: owned games, wishlist
+```
+
+Medium never sees the password. *Disconnect* deletes the tokens on this PC; to end the sign-in on Steam's side as well,
+use *Manage devices* in the Steam app.
+
+> [!CAUTION]
+> The tokens open your Steam account. Windows ties them to your user account, but any program running as you could ask
+> Windows for them, as with every launcher and browser. Never pass on the folder `%LOCALAPPDATA%\Medium`.
+
+## Shop and free games
+
+| Part | Source | Remark |
+|---|---|---|
+| Discover, search, game pages | Steam's public store data | official shop, unofficial interface |
+| Currently free | Steam; Epic Games and GOG through CheapShark | kept for an hour |
+| Wishlist | Steam's with a connected account, otherwise Medium's own | |
+| Buying and claiming | the store's page in your browser | Medium never handles payments |
+
+> [!WARNING]
+> Steam's addresses come without a promise and can stop without warning. Medium then names the store that didn't answer.
+> CheapShark may be used freely as long as offers open through its links: don't replace them with the stores' own.
+> It names no end date, so Medium shows only what became free within the last 8 days.

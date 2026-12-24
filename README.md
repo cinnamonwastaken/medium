@@ -1,59 +1,108 @@
+![Medium: all your games in one place, for Mac and Windows](docs/banner.png)
+
 # Medium
 
-Run x86/x86-64 Windows games on Apple Silicon Macs **without Rosetta 2** and without Apple's x86-only
-components (no D3DMetal, no Game Porting Toolkit). Everything Medium ships is arm64-only and built from
-open-source projects.
+A home for your games with covers, discs and a full-screen mode, in two editions:
 
-**Status: early research, not usable for playing games yet.** The launcher app exists; the runtime
-underneath is still being proven out. See "Where it stands" below.
+| | **Medium for the Mac** | **Medium for Windows** |
+|---|---|---|
+| What for | runs Windows games on Apple silicon Macs | keeps the games of a Windows PC in one place |
+| Needs | macOS 27, M1 or later | Windows 10 or 11, 64-bit |
+| Translates games | yes: Wine + DXMT, for now with Rosetta 2 | no, Windows runs them itself |
+| Your games | from Steam, and your own Windows programs | installed ones from Steam, Epic Games, GOG and itch.io, and your own programs |
+| Shop | Steam; free games and prices of Epic Games and GOG through [CheapShark](https://www.cheapshark.com) | Steam; free games of Epic Games and GOG through CheapShark |
+| Written in | Swift, SwiftUI | C#, Avalonia |
+| Code | [`launcher/`](launcher) | [`windows/`](windows/README.md) |
+| Build | `ci/build-dmg.sh` → `Medium.dmg` | `ci/build-windows.sh` → `Medium-Windows.zip` |
 
-## Why
+> [!WARNING]
+> **Test versions.** On the Mac one game was played in earnest so far, other parts are tried only with stand-ins.
+> The Windows edition has **not run on a real Windows PC yet**. Details: [Windows status](windows/docs/status.md) and the
+> decision log in [`CLAUDE.md`](CLAUDE.md).
 
-Apple's general Rosetta support ends after macOS 27. Today's Windows-game stacks on the Mac lean on
-Rosetta for the x86 parts. Medium's stack replaces that with FEX-Emu (an open-source x86 JIT) on top of
-native arm64 Wine.
+## Your computer will warn you, and why
 
-## Architecture
+> [!IMPORTANT]
+> **Medium is unsigned.** Apple and Microsoft show a warning for every program whose maker hasn't paid for a
+> certificate or, on the Mac, for Apple's check. Medium is a free hobby project and has neither. The warning means
+> *"we don't know who made this"*, not *"we found a virus"*.
 
-Two paths are being worked on (details and the reasoning: [`CLAUDE.md`](CLAUDE.md)):
+| | What you see | What to do, once per version |
+|---|---|---|
+| **Mac** | "Medium" can't be opened, Apple couldn't check it for malware | click **Done** (not *Move to Trash*), then **System Settings → Privacy & Security → Open Anyway** |
+| **Windows** | "Windows protected your PC" | **More info → Run anyway** |
 
-- **Path A, native in-process (the goal):** game.exe → FEX-Emu (as Wine's ARM64EC/WoW64 emulator)
-  → Wine arm64 for macOS → DXMT (D3D9-11 → Metal) / vkd3d-proton → KosmicKrisp (D3D12, Vulkan → Metal).
-  Blocked for now: macOS only lets the Wine loader map the low 4 GB that Windows needs with a restricted
-  entitlement, which requires the paid Apple Developer Program (research/v1-wine-arm64, CLAUDE.md V1).
-- **Path B, Linux microVM (being tested now):** libkrun/krunkit VM with 4 KiB pages → Fedora → FEX →
-  x86-64 Wine → Vulkan through Venus → KosmicKrisp → Metal. Needs no Apple account.
+You don't have to take our word for it:
 
-## Where it stands (2026-12)
+- **All code is here.** Read it, or build Medium yourself with the two scripts in the table above.
+- **Compare the checksum.** Each release lists the SHA-256 of its files:
+  `shasum -a 256 Medium.dmg` on the Mac, `certutil -hashfile Medium-Windows.zip SHA256` on Windows.
+- **Download only from this repository.** If the checksum differs, don't open the file.
+- Never switch off Gatekeeper or your virus scanner for Medium. It isn't needed.
 
-| Piece | Result |
+What Medium sends where stands in [PRIVACY.md](PRIVACY.md) (Mac) and [windows/README.md](windows/README.md).
+
+## How the two belong together
+
+```mermaid
+flowchart TB
+    subgraph SAME["The same in both"]
+        LOOK["look: covers, discs, typeface,<br/>icons, opening"]
+        STORES["Steam account by QR code,<br/>free games of three stores"]
+    end
+    SAME --> MAC["Medium for the Mac<br/>Swift"]
+    SAME --> WIN["Medium for Windows<br/>C#"]
+    MAC --> ROS["Rosetta 2 + Wine + DXMT<br/>used today"]
+    MAC -.-> VM["Linux VM<br/>tried, too slow"]
+    MAC -.-> NAT["native: Wine arm64 + FEX<br/>the goal, blocked"]
+    WIN --> DIR["Windows starts<br/>the game directly"]
+```
+
+The editions share design and ideas, not code.
+
+## Why the Mac edition exists
+
+Apple's general Rosetta support ends after macOS 27. Medium's goal is a stack without it: FEX-Emu (an open-source x86
+translator) on native arm64 Wine, D3D9-11 through DXMT to Metal, D3D12 through vkd3d-proton and KosmicKrisp.
+
+> [!CAUTION]
+> **The goal is blocked.** macOS gives Wine the low 4 GB of memory that Windows programs need only with an entitlement
+> that requires the paid Apple Developer Program. Until then the Mac edition uses Rosetta 2, which it doesn't ship.
+
+| Path | Result (2026-12) |
 |---|---|
-| Runtime package build (Wine, FEX, DXMT, vkd3d-proton, KosmicKrisp) | builds, all Mach-O arm64-only |
-| Native Wine on macOS (Path A) | builds; does not start without the paid Apple entitlement |
-| Mac GPU inside the VM (Path B) | Vulkan 1.4 via Venus + KosmicKrisp, GPU work verified |
-| x86-64 Linux Vulkan program under FEX in the VM | works (FEX Vulkan thunk) |
-| x86-64 Windows D3D12 test under Wine in the VM | works with Wine's own d3d12 (vkd3d) |
-| vkd3d-proton / DXVK in the VM | blocked: KosmicKrisp has no transform feedback / geometry shaders |
-| A real game | not yet |
+| Rosetta 2 + Wine 11.23 + DXMT | a D3D11 game from Steam runs; this is what the app uses |
+| Linux VM (libkrun + FEX + Wine) | the same game renders, but its game thread fills a whole core; too slow |
+| Native Wine arm64 | builds, doesn't start without the entitlement |
 
-Full results: [`research/vm-venus/README.md`](research/vm-venus/README.md), the table in
-[`CLAUDE.md`](CLAUDE.md). No speed claims without numbers from `bench/`.
+No speed claims without numbers: [`bench/`](bench), measurements in [`CLAUDE.md`](CLAUDE.md), VM research in
+[`research/vm-venus/README.md`](research/vm-venus/README.md). Games with kernel anti-cheat are out of scope.
 
 ## Repository
 
 ```
-launcher/     macOS app (SwiftUI, German UI): library, Steam integration, per-game settings
-ci/           arm64-only checks, app and runtime build scripts (versions pinned in runtime.lock)
+launcher/     Medium for the Mac (SwiftUI, German and English)
+windows/      Medium for Windows (C#), with its own documentation
+rosetta/      parts for Wine under Rosetta: display driver, controllers, Steam helper
+vm/           the Linux VM and its guest setup
+ci/           build scripts and checks for both editions
 research/     one folder per open question, with scripts and results
 bench/        micro-benchmarks and raw results (CSV)
 profiles/     per-game settings (TOML)
 patches/      patches against upstream projects
 ```
 
-Build the launcher: `ci/build-app.sh` (needs Xcode, macOS 27). Tests: `cd launcher && swift test`.
-Build the runtime from source: `ci/build-runtime.sh` (long; see the script header for prerequisites).
+| Purpose | Command |
+|---|---|
+| Mac app | `ci/build-app.sh` (Xcode, macOS 27) |
+| Mac tests | `cd launcher && swift test` |
+| Windows edition with its tests | `ci/build-windows.sh` (.NET SDK 10 or later) |
+| Native runtime from source | `ci/build-runtime.sh` (long) |
 
 ## License
 
-Medium's own code: MIT ([`LICENSE`](LICENSE)). Upstream projects keep their licenses
-([`THIRD_PARTY.md`](THIRD_PARTY.md)). Kernel-level anti-cheat games are out of scope.
+Medium's own code: MIT ([`LICENSE`](LICENSE)). Upstream projects keep their licenses ([`CREDITS.md`](CREDITS.md)).
+What leaves your computer: [`PRIVACY.md`](PRIVACY.md).
+
+Medium is an independent project, not affiliated with Valve, Epic Games, GOG, itch.io, Apple, Microsoft or the publishing
+platform Medium.

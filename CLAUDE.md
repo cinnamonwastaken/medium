@@ -1,6 +1,7 @@
 # CLAUDE.md: Rosetta-free Windows game engine for Apple Silicon
 
-Name: **Medium**. Status: launcher skeleton + first spikes (2026-12-18).
+Name: **Medium**. Status: Mac app runs games through Rosetta; separate Windows edition in `windows/` (2026-12-24).
+Hard rules, architecture and hardware floor below are about the Mac edition only; the Windows edition is described in `windows/README.md`.
 
 ## Goal
 
@@ -11,7 +12,10 @@ must be arm64-only.
 
 ## Hard rules (never break these)
 
-1. **No Rosetta, ever.** Every Mach-O we ship is arm64-only. CI fails if
+1. **No Rosetta in what we ship.** Every Mach-O we ship is arm64-only. Exception (owner's decision
+   2026-12-20): the Rosetta fallback backend downloads an x86-64 Wine at runtime and runs it with
+   Rosetta 2; nothing x86-64 is shipped in the app except Wine's patched display driver for that backend
+   (`Resources/rosetta/winemac.so`, owner's decision 2026-12-21, the only entry in ci/check-arm64.sh's allowlist). Elsewhere: CI fails if
    `lipo -archs` on any shipped binary shows `x86_64`. At runtime, assert
    `sysctl.proc_translated` is `0` for every process we spawn.
 2. **No Apple x86-only components.** That rules out D3DMetal and the
@@ -149,13 +153,16 @@ launcher/     macOS app: prefixes, game library, per-game profiles
 profiles/     per-game FEX/Wine/DXMT settings (TOML)
 patches/      patches against upstream Wine, FEX, DXMT (upstream them)
 ci/           arm64-only checks, build scripts (build-runtime.sh + runtime.lock: the runtime package)
-build/        output of ci/build-app.sh (Medium.app), not checked in
+windows/      Medium for Windows (C#, Avalonia): Medium/ the app, Tests/, docs/; built by ci/build-windows.sh
+build/        output of ci/build-app.sh (Medium.app) and the packages in dist/, not checked in
 ```
 
 Build and test the launcher: `ci/build-app.sh` (release, arm64, ad-hoc signed, runs
 `ci/check-arm64.sh`), `cd launcher && swift test`. The launcher is a SwiftPM SwiftUI app
-(macOS 26 SDK floor in Package.swift, LSMinimumSystemVersion 27.0 in the bundle). UI follows
-the HIG: NavigationSplitView, grouped Forms, system colours, German strings.
+(macOS 26 SDK floor in Package.swift, LSMinimumSystemVersion 27.0 in the bundle). The UI is Medium's
+own, art-first look on one page without a sidebar (see the log, 2026-12-22), typeface Bricolage Grotesque via `Font.ui`. German and English: German texts are the keys in the
+code (`L("…")` where a String is needed), English sits in `launcher/Resources/en.lproj`; `ci/check-strings.py`
+(run by build-app.sh) fails on a missing translation. `ci/build-dmg.sh` makes the DMG for sharing.
 Runtime components are expected in `~/Library/Application Support/Medium/Runtime/`.
 
 ## Working conventions
@@ -244,7 +251,7 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
   transform feedback and DXVK needs geometry shaders; KosmicKrisp has neither, so these two Metal gaps now decide how far
   Path B gets. Guest disk is 40 GB (qemu from Homebrew installed for qemu-img).
 - 2026-12-19: Owner chose to publish: repo cinnamonwastaken/medium is public under the MIT license (`LICENSE`;
-  upstream licenses in `THIRD_PARTY.md`). Source only, no runtime binaries; RUNTIME_GITHUB_REPO stays empty.
+  upstream licenses in `CREDITS.md`). Source only, no runtime binaries; RUNTIME_GITHUB_REPO stays empty.
   Commits use the GitHub noreply address.
 - 2026-12-19: Path B, vkd3d-proton: a local patch (`research/vm-venus/vkd3d-proton-3.2-kosmickrisp.patch`, not for
   upstream; vkd3d-proton's AGENTS.md forbids agent contact with upstream) makes stream output and single-texel
@@ -252,3 +259,280 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
   needs sparse residency, which KosmicKrisp lacks. First Path B numbers (`bench/micro/run-vm.sh`, two runs): Venus adds
   ~30 µs to the fastest Vulkan submit (min 107 → ~137 µs, medians equal); no CPU tax from the VM; FEX matches native on
   ALU code and reaches 0.68-0.83× on scalar memory traffic (TSO emulation).
+- 2026-12-20: Medium runs games through the VM (owner's choice: "Auf VM umbauen"; display "gleich richtig", Steam for
+  Windows in the VM, disk grows on demand). `vm/medium-vm` boots the VM with libkrun and shows the virtio-gpu scanout
+  in an AppKit window, Mac keyboard/pointer go in as virtio-input (replaces krunkit). libkrun patch: with a Venus-only
+  virglrenderer, context-0 fences failed (guest hung on every 2D flip) and 2D scanouts read back empty; now fences
+  signal at once and scanouts are read from guest memory. Guest desktop: weston (pixman) + Xwayland via seatd,
+  kmscon masked. Wine notepad and a D3D12 swap chain show in the window. The app sets the VM up on the first
+  "Spielen" (Fedora image, `vm/guest/setup.sh` over SSH), shares the Bottles folder via virtio-fs (/mnt/bottles),
+  installs Steam for Windows when a Steam game needs it, and starts games with `medium-wine`. D3D9-11 use wined3d's
+  Vulkan renderer in the VM (DXVK still blocked). Host tools still come from Homebrew/build/ (gvproxy, qemu-img,
+  vulkan-loader, firmware); bundling them into the runtime package is open. No sound in the VM yet.
+- 2026-12-20: VM Wine switched from Fedora's x86-64 Wine to Debian 13's classic multiarch Wine 10.0 (wine64 +
+  wine32:i386) as FEX's RootFS (/opt/x86deb, built by vm/guest/setup.sh with debootstrap). Reason, verified in the
+  guest: FEX 2604 cannot run Wine's new WoW64 mode (32-bit code in a 64-bit process; FEX log: "Trying to execute
+  32-bit syscall from a 64-bit process", "We don't support modifying FS selector in 64bit mode"), and Fedora builds
+  x86-64 Wine only that way, so no 32-bit program started (SteamSetup.exe, Steam.exe) and wineboot looped on a
+  missing wine-common file. With Debian's Wine a 64-bit bottle gets a full syswow64 (835 files) in ~7-17 s and
+  SteamSetup installs Steam. The cleaner long-term route is arm64 Wine with FEX's WoW64/ARM64EC DLLs (Asahi's
+  design); Fedora ships neither. Steam client start inside the VM is not verified yet.
+- 2026-12-20: VM Wine is now WineHQ wine-stable 11.0 (classic multiarch, /opt/x86deb/opt/wine-stable, host link
+  /opt/wine-stable). Findings on the way: without Wine's fonts (Debian's fonts-wine is only a Recommends) Steam's
+  steamwebhelper overflowed its stack in DirectWrite font fallback; Wine 10's vkd3d-shader could not compile ANGLE's
+  D3D11 shaders (black Steam window); `apt-get autoremove` after purging Debian Wine removed the X libraries Wine only
+  dlopens (libXcomposite & co.), so setup.sh installs them explicitly for both arches and never autoremoves.
+- 2026-12-20: D3D10/11 in the VM: KosmicKrisp has no geometryShader, fillModeNonSolid or VK_EXT_transform_feedback, so
+  wined3d and DXVK offered no feature level ≥ 10 (UE5 game: "A D3D11-compatible GPU ... is required"). Medium's own
+  Vulkan layer `vm/guest/medium-vk-compat` (enabled by MEDIUM_VK_COMPAT=1 in medium-wine) reports the three and keeps
+  them from the driver: pipelines with a geometry stage or transform-feedback shaders fail creation (DXVK skips those
+  draws), wireframe becomes solid, xfb commands are no-ops. DXVK 2.6.2 (built from source in the VM by setup.sh; 2.7
+  needs VK_KHR_pipeline_library, which Venus lacks) then reaches D3D11 FL 11_1 and presents. medium-wine puts DXVK
+  into every bottle on first use (`medium-dxvk`, stamp <prefix>/.medium-dxvk). Medium sends the layer source along
+  with setup.sh (VMLayout.guestSetupInput). Setup version 4.
+- 2026-12-20: Games can be downloaded without the Steam client with DepotDownloader (SteamRE, GPL-2.0, built from
+  source with dotnet as an arm64 macOS binary, QR sign-in with the user's own account). The test game (a UE 5.8 title from Steam)
+  calls SteamAPI_RestartAppIfNecessary: without a running Steam client it quits and opens steam://rungameid, so it
+  needs Steam for Windows running and signed in. Steam's web UI in the VM is unreliable: the first start after a fresh
+  state usually shows the sign-in, later starts loop restarting the GPU process (its GL info stays null, i.e. it hangs
+  in init). Suspected cause (unverified): the Wine lock cycle of athei/mach9 issue 297 (stack profiler suspends a thread
+  inside dlopen; FEX makes loads slow). Not worked around with steam_appid.txt on purpose (it bypasses the game's
+  Steam requirement).
+- 2026-12-20: Medium patches Wine 11.0's ntdll (`patches/wine/0001-...`: builtin unix libraries are dlopen'ed and
+  dlclose'd outside virtual_mutex, with server signals blocked). setup.sh pins WineHQ 11.0.0.0~trixie-1 and builds
+  ntdll.so from the matching source inside the x86 root (~6 min under FEX, once per patch set). Measured in the VM:
+  Steam's web helper GPU process now finishes init (ANGLE on D3D11/DXVK, GPU info filled in; before: null and
+  restarted every ~20 s). It restarted in 2 of 7 starts, both the first start of a test batch. Steam's UI still only
+  connects to the client in about 1 of 4 starts: the page renderer's main thread sits in a sync wait, the navigation
+  never commits and no WebUITransport websocket appears. Unchanged with full FEX TSO emulation (vector, memcpy,
+  half-barrier, split locks) and with CEF's GPU disabled. Cause still open; Steam is restarted until it shows.
+  With the GPU process working, Steam's window stayed black: Chromium composits from its GPU process into the
+  browser's window, and Wine's X11 driver puts that Vulkan surface in a 1x1 offscreen parent (read back from the
+  guest framebuffer with a DRM dumb-buffer dump; xwd shows black for both). Medium therefore starts Steam in the
+  VM with `-cef-disable-gpu -cef-disable-gpu-compositing` (SteamLocal.vmClientArguments); the sign-in then renders.
+- 2026-12-20: VM stability. The guest clock fell ~8 h behind while the Mac was idle (chrony only slewed); Steam then
+  failed every certificate check (console_log "error flags 0x1"), showed "Something went wrong" and an empty window.
+  Medium now sets the guest clock from the Mac's on every VM start and launch and after the Mac wakes
+  (`medium-clock`), and chrony steps on any offset > 1 s. Steam in the VM starts through `medium-steam`, which
+  restarts the client (max 4 times, 180 s each) when its web UI does not connect, never while a game of the
+  bottle runs. Setup version 6. With the clock fixed, Steam downloaded the test game (1 GB) and
+  `-applaunch` reached Steam's cloud-save prompt.
+- 2026-12-20: Owner's decision: "If the VM approach isn't working, just rely on Rosetta", overriding hard rule 1 for a
+  fallback backend. The VM ran the test game (renders through DXVK, menu shown) but too slowly: its game
+  thread sat at 98 % of one core under FEX. Medium now prefers a Rosetta backend when installed
+  (`RosettaRuntime`, Laufzeit → Rosetta, toggle back to the VM): Gcenx's wine-staging 11.23 x86-64 build plus DXMT
+  v0.81 (3Shain) as Wine's builtin d3d11/dxgi/d3d10core, downloaded from the upstream releases with pinned SHA-256
+  into ~/Library/Application Support/Medium/Rosetta (third-party binaries, not redistributed by us). Steam's UI was
+  black there for the same reason as in the VM (Chromium's GPU process draws into another process's window); Steam's
+  -cef-* switches do not reach the helper, so Medium replaces bin/cef/cef.win64/steamwebhelper.exe with its own
+  stand-in (`rosetta/steamwebhelper`, built with llvm-mingw by ci/build-app.sh) that starts the original
+  (steamwebhelper_real.exe) with `--disable-gpu --disable-gpu-compositing --in-process-gpu`, and starts Steam with
+  -noverifyfiles. `--single-process` also drew but crashed a renderer. Steam's UI connected on the first start
+  under Rosetta (38 s). A bottle can be used by both backends (Wine 11.23 updates the prefix; per-backend DLL
+  overrides come from the environment, not the registry).
+- 2026-12-21: Rosetta stability. Wine's crash dialog is off in every bottle (`HKCU\Software\Wine\WineDbg
+  ShowCrashDialog=0`, once per bottle, stamp <prefix>/.medium-rosetta): with it on, a crashing process sat in winedbg
+  and Steam's main loop stalled ("froze"); tested with a crashing exe (ends after 1 s instead of hanging). Medium once
+  took an older build of its steamwebhelper stand-in for Steam's helper and moved it over the original (1085 helper
+  processes); the stand-in is now told apart by size and refuses to start itself. Wine output of a bottle goes to
+  Logs/Rosetta-<bottle>.log.
+- 2026-12-21: DXMT under Rosetta needs `macdrv_functions` from Wine's mac driver, which Gcenx's build does not export
+  ("Failed to create metal view", then a crash). `rosetta/winemac/build.sh` builds an x86-64 winemac.so from WineHQ
+  11.23 + staging's no-flicker patch (the only staging change to winemac.drv) + Medium's export patch, ~1 min. Wine 11
+  changed the window data (rects where DXMT expects views; a client view exists only while GL/Vulkan draws), so the
+  export hands DXMT a copy in the old layout with the window's content view. RosettaRuntime installs the driver
+  (original kept as .orig). Result: the test game renders under Rosetta (D3D11 FL 11_0 via DXMT, opening
+  notice shown), whole process ~70 % of one core at that screen. Not in the app bundle (x86-64 Mach-O, rule 1):
+  development builds take it from build/rosetta. Owner's decision (same day): ship it in the app
+  (Resources/rosetta/winemac.so, allowlisted in ci/check-arm64.sh). Verified by the owner: Play in Medium works. Separately, some Steam
+  process under Rosetta crashes now and then at start (page fault, same code offset each time; with the crash dialog
+  off Steam sometimes stays at its loading spinner); not yet found.
+- 2026-12-21: UI round (owner's answers). Start page "Übersicht" (sidebar, opens on launch, full width next to the
+  sidebar): last game played as tall cinematic key art with Play, then poster shelves (library, installed through
+  Steam, most played; Steam's 600×900 library art) and summary tiles that only show non-empty numbers. Game pages
+  take their colour from the key art (ArtPalette: most vivid hue bin, clamped for white text) for the Play capsule,
+  the info strip and a glow in the window backdrop; system accent where the art is grey. New round buttons: "Auf
+  Steam" (store, news, hub, achievements, guides, discussions) and "Mehr" (game folder, last log, Steam's file check
+  `steam://validate`, uninstall through `steam://uninstall` after a confirmation; Steam asks again and keeps saves).
+  Info strip adds "Läuft mit" (backend + DXMT/DXVK/vkd3d; D3D11 counts when a game loads D3D11 and D3D12) and
+  "Erfolge" (ISteamUserStats/GetPlayerAchievements, needs public game details). Newer Steam games keep their art
+  under hashed CDN paths (plain URLs answer 404); SteamArt resolves them through IStoreBrowseService/GetItems.
+- 2026-12-22: Medium speaks English next to German (system language, or Settings → General; other languages get
+  English). Steam texts follow. Settings window (⌘,) now has General, Games (defaults for new games, energy saving on
+  battery), Runtime (Rosetta or VM), Steam and Storage; a gear on the start page opens it.
+- 2026-12-22: Per-game settings had no effect under Rosetta (the launch ignored the profile). Frame cap, MetalFX, HUD and
+  Retina are now passed on, and the game sheet shows only what the active backend reads. DXMT's names come from the v0.81
+  binaries: `DXMT_CONFIG=d3d11.preferredMaxFrameRate=<n>` and `DXMT_METALFX_SPATIAL_SWAPCHAIN=1`; the
+  `DXMT_FRAME_RATE` used before does not exist. Steam games inherit the environment from the Steam client, so changes
+  count when the launch starts Steam. Not yet tried in a running game.
+- 2026-12-22: Art is decoded at display size off the main thread, tint and blur too; lookups for a whole row go to Steam
+  in one request and are kept for a week (Caches/app.medium.launcher/Art). Install folders are scanned off the main
+  thread. Not measured.
+- 2026-12-22: Owner wants to share Medium with friends (M2) as a DMG, without Terminal steps. The welcome screen installs
+  Rosetta 2 (after the user agrees to Apple's licence), Wine and DXMT with one button. The VM is hidden where its host
+  programs are missing. The DMG is signed ad hoc: the development certificate names the owner's email address; binaries
+  are stripped because debug symbols name home folder paths. Not notarized, so the first start needs "Open Anyway".
+  Installing Rosetta 2 this way and running on another Mac are untested.
+- 2026-12-22: Owner chose five features (Game Mode, controller support, smoothness check, auto-fix, collections and
+  covers); save backups, menu bar launcher and play history were offered and not chosen. All on the Rosetta path:
+  - Smoothness: Medium's winemac.so (patch 0003) records when each Metal frame reached the screen while
+    <bottle>/.medium-frames exists; the game page shows average, slowest 1 %, stutters, a curve, and which settings ran
+    smoother (two minutes per setting at least). macOS's own HUD log (MTL_HUD_LOG_ENABLED) printed nothing in tests.
+    Tested with a small D3D11 program through Wine and DXMT (60 Hz recorded as 16.67 ms), not yet with a game.
+  - Controllers: rosetta/xinput (Windows DLLs, in front of Wine's xinput1_3/1_4) remaps buttons per game from
+    C:\medium\controllers\<exe>.map; XInput games only. Tested in 32 and 64 bit with a stand-in, not with a real controller.
+  - Game Mode: LoaderPatch adds the games category and LSSupportsGameMode to the Info.plist inside Wine's loader and
+    renews its ad-hoc signature. The loader runs; whether macOS then turns Game Mode on is unverified.
+  - Auto-fix: LogDoctor reads the last log (WINEDEBUG=-all,err+module names missing DLLs) and offers a fix, e.g. Steam's
+    own Visual C++ installers in the bottle. Tested on log texts, the fixes themselves not in a real bottle.
+  - Collections are hand-picked or by rule (Medium's and Steam's data only, so no "short games"); covers are copied to
+    Medium/Covers.
+- 2026-12-22: Owner wants a fancier, less macOS-like app. One window, always dark, on the art of the chosen game: compact
+  sidebar with coloured icons and the last games, games as Cover Flow with discs (or a list), settings as tiles inside the
+  window (rare options under "Mehr Optionen"), lots of motion (off with Reduce Motion). This replaces the plain sidebar
+  symbols, the separate settings window and the summary tiles. After seeing it: no coloured boxes on the start page,
+  numbers live in Settings → Statistics; typeface Bricolage Grotesque (OFL, shipped in Resources/Fonts).
+- 2026-12-22: Smoothness of the app itself. The covers are a Core Animation view (`CoverStage.swift`): one finished picture
+  per cover, order and tilt computed from the distance to the middle, small previews of all covers so none is empty.
+  SwiftUI's version stacked covers by the selection, which ran ahead of the scrolling, and drew see-through cases. Steam's
+  list is built only when it changes; before, every passing cover rebuilt 322 entries and the menu bar. Dropped frames on
+  the M5 at 60 Hz, scripted input, one run each: arrow keys on the Steam page 11-13 % before, 2-5 % after; swipes there 12 % before,
+  0.6 % after; page switches 13 % before, about 1 % after. Only the main thread is measured, not the GPU; 120 Hz and M2 untested.
+- 2026-12-22: Big Picture (⇧⌘B, start page, or a controller's menu button): covers full screen through GameController or
+  the keyboard. Seen in a window only; full screen, real controllers and the Steam Controller (expected to act as a
+  keyboard) are untested.
+- 2026-12-22: Downloads: progress is read from the manifests and log of Steam in the bottle; finished games join the library by
+  themselves. Stop ends the game, not Steam. Game output goes to the bottle's log.
+- 2026-12-22: Launching. Steam cold start to game process took 8, 9, 9, 11, 18 s, with Steam already running 1 s (n=1). So
+  "Steam bereithalten" can start Steam with Medium (off by default: the account shows as online). After an install Wine
+  runs once (first run 5.99 s, later 0.83 s, n=1). When Steam's UI does not connect within 60 s while a game waits, Steam
+  is restarted once. msync would need our own Wine build with more x86-64 files (rule 1): not done.
+- 2026-12-22: The frame cap goes through a file, `DXMT_CONFIG_FILE=C:\medium\dxmt.conf`, written before each launch, so it also
+  reaches games of a Steam that already runs (test program at 60 Hz: 355 frames in 5 s without, 209 with a cap of 30).
+  MetalFX and the HUD still need a Steam restart. Replaces the `DXMT_CONFIG` variable.
+- 2026-12-22: Game Mode: patching the loader's Info.plist alone did nothing. Wine's loader now also sits in a `Wine.app`
+  bundle; gamepolicyd then finds it as a game with LSSupportsGameMode. Not yet seen switching on with a real game.
+- 2026-12-22: The steamwebhelper stand-in adds `--disable-stack-profiler`: the crash offset matches Chromium's stack
+  copying (disassembly only, unconfirmed).
+- 2026-12-22: Owner's round "one page": the sidebar is gone. Home holds everything (Cover Flow, then shelves for downloads,
+  picks, library, stores); a slim bar on top has Back, Home, search, downloads, Big Picture, settings. Esc and ⌘[ go
+  back, WASD acts as the arrow keys except while typing, ⌘F searches games, settings and Steam's store. Settings are
+  plain rows with hairlines in five sections (no tiles, no coloured icons). A game's disc flies back from its page to
+  the covers (`DiscHandover`). This replaces the sidebar and the settings tiles decided earlier the same day.
+- 2026-12-22: Welcome screen asks for taste (genres, liked games, company, pace, mood, input); Medium picks games from
+  Steam's store data with it. Answers stay on the Mac and can be changed in Settings.
+- 2026-12-22: Epic Games, GOG and itch.io (owner's wish; widens "no extra online data sources"). Only itch.io has an
+  official key. Epic and GOG use the addresses their own clients use, without an official programme, so they can stop
+  working. Sign-in on the store's own page in a web view with no stored data; tokens in the Keychain. Written from the
+  formats, no code taken from GPL launchers. Epic and GOG sign-in pages load; sign-ins, downloads and game starts are untested (they
+  need real accounts).
+- 2026-12-22: Trackpad mode (off by default): winemac patch 0004 reads `C:\medium\trackpad\<exe>.conf`, also while the
+  game runs. Two fingers turn the camera (right mouse button held only while the game shows a pointer), pinch zooms,
+  three fingers drag with the middle button, keys act as mouse buttons. Medium suggests a layout from the game's store
+  text. Tested with a small Windows program and made-up trackpad events in a Wine of its own; not yet with real fingers
+  in a real game, and three-finger drags may collide with macOS's own gestures.
+- 2026-12-22: Owner feedback: Back and Home stand with the other icons on the right (beside the window's own buttons they
+  looked misaligned). The disc is fixed to its case: it tilts with it and slides in completely, no fading.
+- 2026-12-23: Owner's round. New: Steam's shop, wishlist with sale notices, friends and achievements inside Medium; a "Will it
+  run?" rating (own sessions first, then Steam's reports without Windows, anti-cheat, DirectX); more "For you" rows by taste tags;
+  automatic tuning (on by default: tries one lower frame cap per session, keeps the most even one). Buying happens on Steam's own
+  page. Not tried with a real account or a real purchase; tuning is tested on made-up sessions only.
+- 2026-12-23: Look. Settings show one topic at a time with a list on the left. Choices: five case styles, background (game
+  picture, blurred, colours, black), moving background, numbers on the home page, sounds, trackpad feedback. Discs carry
+  only the game's art, no name or logo. (The greeting and the numbers on the home page went again the same day, see below.)
+  The opening is only the word "Medium" with a sound, no disc.
+- 2026-12-23: Sounds are CC0 recordings (`launcher/Resources/Sounds`, sources in CREDITS.md), chosen by measurement, not by ear.
+- 2026-12-23: Medium's own full screen on displays with a camera strip (macOS's leaves that strip black). Seen on the M5's
+  display. Page changes only fade the background now; whether the stutter is gone was not measured.
+- 2026-12-23: Owner's next round. New: play time reminder, "Pick for me" (dice next to Play), accent colour, arrange Home, disc
+  styles. Home is the games alone: bigger covers, 44 pt title, one button that says Play, Install or Buy; no greeting, no
+  numbers. Icons are Phosphor's thin lines (MIT, `launcher/Resources/Icons`), white, black on white panels; filled only for
+  play, stop and a switched-on star or heart. "Runs natively on the Mac" shows a check mark, not Apple's logo.
+- 2026-12-23: Arrow keys and WASD go to whatever lies in the pressed direction (`KeyCursor.swift`; `.keyStop()` marks a control,
+  `.keyRow()` a shelf). A white panel slides under the chosen control and its text turns black; white buttons and covers grow
+  instead. No white outlines (owner: "they feel weird"). The mouse takes the panel away.
+- 2026-12-23: Home stays alive in its own view behind other pages (`KeptHome.swift`), the menu bar no longer rebuilds on page
+  changes. Main thread, M5, 60 Hz, scripted, two runs each, longest pause before → after: going back 83/89 → 72/87 ms, second
+  time 81/85 → 81/64, opening 44/53 → 46/43, shop 66/50 → 82/66. So no clear gain; scrolling, arrow keys and rest drop next to
+  nothing. The pause left is SwiftUI building a page. Tried and dropped, no gain: a view per page, removing the old page at
+  once, waking the disc later.
+- 2026-12-23: Owner's next round. No sounds for the disc any more, only the opening has one. The opening plays at every start; Home is built
+  behind it and the covers stand at the last game at once instead of swiping there. The setup can be seen again from its first page, name included.
+- 2026-12-23: Friends and unlocked achievements never worked with the QR sign-in: `ISteamUser` and `ISteamUserStats` take only a developer key
+  (400 "key is missing"). With the sign-in Medium now asks `IFriendsListService/GetFriendsList`, `IPlayerService/GetPlayerLinkDetails` and
+  `IPlayerService/GetUserAchievements`; if Steam refuses the token, once more with one from steamcommunity.com (memory only). Formats from
+  SteamDatabase's protobufs, tested on made-up answers, not yet with a real account.
+- 2026-12-23: Big Picture reaches all of Medium: a bar with every place on the left, clear of the camera; LB/RB switch places everywhere, B goes back
+  (also out of sheets), Y opens the game's page. No on-screen keyboard, so searching still needs a real one. Not tried with a real controller.
+- 2026-12-23: Settings → Accessibility: text size (up to 1.32), bold text, more contrast, less motion (`Accessible.swift`; use `\.lessMotion`
+  and `QuietStyle()` instead of SwiftUI's own). Your Taste shows one line per question and opens it on a click. Disc types show as pictures.
+  In full screen the bar's words stand on the left: the notch is in the middle. Rows that scroll sideways fade out at the sides. The disc comes back from the right and slides in behind its cover.
+- 2026-12-23: Junior (name proposed by Claude, owner has not objected): a mode for children, set up by a parent with a PIN (kept as a salted hash in
+  `Medium/junior.json`). Home is sorted by subject (guessed from the tags players give on Steam), every game shows its age rating (Steam's own, German board first where
+  the US one is missing) as Medium's own seal, not the boards' protected logos. Games above the age or without a rating stay visible but locked; a parent unlocks them for
+  hours, a day or for good. Limits per day, bedtime, play time per game (`playtime.json`). It guards Medium only: Steam, browsers and other apps stay open, and the app says so.
+  Ending a real game at the limit is untested.
+- 2026-12-23: New: a friend's profile with shared games and an achievement comparison, patch notes and news on game pages, a launch animation, "What fits today?" with friends,
+  a yearly review as a picture (hours are Steam's totals, not this year's), storage helper for games untouched for 60 days. Tried with made-up friends, not with a real account.
+  Notes to yourself were offered and rejected.
+- 2026-12-23: Pop-ups take the blurred colours of the art behind the window (`SheetSurface`), no flat black (owner). List rows light up as a rounded panel, without
+  hairlines; their pictures are Steam's 460 × 215 header, the 231 × 87 one was cut at the sides.
+- 2026-12-23: Speed, M5, 60 Hz, scripted, release build. Going back to the shop: 24 dropped frames before, 12-13 after (one run before, two after): its shelves are now built one after another.
+  Memory after five game pages: 578 MB before, 438 after (one run each): the picture caches follow the window's size and are emptied while a game runs. At rest 0.00 s of CPU in 4 s.
+  Opening a game (4-7 dropped frames) and going back Home (5-12) are not better than before.
+- 2026-12-23: Owner named the mode for children **Medium Mini** (was "Junior"); code, `junior.json` and the settings page id keep the old word.
+- 2026-12-23: Automatic features (Settings → Performance, `Model/PlayCare.swift`): lower frame limit when the Mac is hot, MetalFX tried and kept only if own sessions ran smoother, downloads
+  pause while playing, one safe repair after a crash at start, settings per screen, new tuning after a worse update, controller and trackpad noticed. winemac patch 0005 reads `C:\medium\limit\<exe>`
+  every second; a D3D11 test program went 120 → 30 → 120 fps while running. Heat, repair, update watch and controllers are not tried with a real game.
+- 2026-12-23: Quick menu over the game (⌥⌘G, or View + Menu held on a controller) with Pause: SIGSTOP/SIGCONT on the game's processes; Medium wakes frozen ones at its start and end. Not tried with a real game.
+- 2026-12-23: Shop has three parts: Discover, Currently Free (Steam, Epic, GOG, itch.io; public answers, no account) and a price search over Steam and GOG that shows the cheaper store. Epic's and itch.io's
+  searches are not open to other programs. GOG giveaways are assumed to show as price 0 in its catalogue (unverified). Claiming happens on the store's page.
+- 2026-12-23: Mods per game (`Model/Mods.swift`): Medium keeps its own copy, replaced files come back when a mod goes. No mod that brings its own d3d/dxgi (clashes with DXMT). Tested on made-up folders only.
+- 2026-12-23: Menu bar pop-up (owner's wish, was rejected earlier): play, pause, downloads, free games; can be switched off. With it Medium stays open after its window closes.
+- 2026-12-23: Test copies (`MEDIUM_QUIET`) never touch the Keychain: each rebuild made macOS ask the owner for the password.
+- 2026-12-23: Couch mode (`Views/CouchMode.swift`): connecting a controller opens Big Picture by itself (switch in Settings → Controllers); the first time with a welcome, stick calibration and a short
+  introduction. The calibration (`Model/PadTune.swift`, one per controller name) also reaches games: rosetta/xinput reads `C:\medium\controllers\sticks.cal`, tested in Wine with a stand-in (drift gone, full reach
+  kept), not with a real controller. On a TV that also plays sound, Medium moves there and takes its sound when the Mac's own speakers were chosen; untested.
+- 2026-12-23: Play together: a friend's shared game offers an invitation through Steam's chat (`IFriendMessagesService/SendMessage`; if Steam refuses, the text is copied and the chat opens), and "Join" where Steam
+  names a lobby. Not tried with a real account; the lobby field of the newer friends answer is a guess.
+- 2026-12-23: Price history: lowest price ever from CheapShark's open archive (US dollars, all shops; only the game's Steam number is sent), compared as a share of the regular price.
+- 2026-12-23: On wide windows the shop's tabs could not be clicked: a filling picture sticks out of its clipped frame and still takes clicks. Filling pictures now carry `.allowsHitTesting(false)`; check new pages
+  at 1470 × 843 too, not only at 1240 × 800.
+- 2026-12-23: Currently Free is sorted by store, with large pictures in each store's own shape. Speed, M5, 60 Hz, 28 scripted page changes per version, dropped frames before → after: opening the shop 36 → 19, opening a
+  game 53 → 34, going Home 19 → 11, back from a game 22 → 21 (no gain); shop scrolling 11/10 → 0/0 (two runs each). Memory unchanged.
+- 2026-12-23: Arrow keys and controller: up and down keep their column, a page starts with something chosen and going back finds the same game again, a resting mouse no longer lights things up (`.onPointer` instead of `.onHover`).
+- 2026-12-23: Controller mode after a test on a projector. Button presses needed macOS's key window and did nothing without one, so the shop was dead: they now go to Medium's front window (`PadInput.front`).
+  Big Picture always uses Medium's own full screen: macOS's is a desktop of its own that Steam's windows moved away from. Medium comes back in front when a window of Steam's takes over, and the Home or Menu button brings it back.
+  Medium takes the Home button from macOS (Apple Games); while a game is in front the macOS setting decides, linked in Settings → Controllers. Store pages open inside Medium with a pointer on the left stick (`PadPointer`).
+  "Jump back in" goes from the last played game backwards, X marks favourites. Tested with simulated presses, not with a real controller or a projector.
+- 2026-12-23: Installing in controller mode without Steam's dialog: Medium closes Steam, writes `appmanifest_<id>.acf` (StateFlags 1026) and starts Steam silently; if Steam does not take it within two minutes, the file goes and Steam's
+  dialog opens. **Not tried with a real Steam**; the folder name is made from the game's name, not from Steam's records.
+- 2026-12-23: Frames. M5, 60 Hz, scripted, release build. The game page's picture is made of plain layers now; as one SwiftUI texture each step of its fade was drawn anew and the page waited up to 90 ms for the graphics chip.
+  Its parts below the header come one after another, and Medium builds the page once unseen while nobody touches the Mac (`Views/Rehearsal.swift`). Opening a game from the shop dropped 5/16 frames before (two runs) and 1 after (one run). Before the
+  layers all page changes together dropped 144 before, 109 after (one run each lost part of Big Picture). The complete comparison of the final version is open: the screen was locked.
+- 2026-12-23: SwiftUI can draw in the middle of a change to `Navigation`, before the value is set, and then never hears of it. In 5 of 9 tries Back was missing on a game's page, or the library stood where the game should be; 0 of 9 now. `turn` raises `steps` last,
+  every property reads it. Change pages only through `turn`/`move`.
+- 2026-12-23: Launch. Steam's own start is what takes the time (8-18 s cold, about 1 s when it runs), so Medium starts it quietly when a game's page is open for a second (Big Picture: 1.5 s on a game). Settings → Steam: never, on a game's page (new default), with Medium.
+  Not while saving energy; unused, it closes after 15 minutes or with Medium. Games without Steam: Wine is kept awake for ten minutes, a program then starts in 0.26 s instead of 0.86 s (`cmd /c exit`, median of six), at about 90 MB. The store's sign-in runs beside the
+  preparation. No gain: switching off winemenubuilder. Wine part tested in a bottle of its own; the head start with the real Steam is not tried.
+- 2026-12-24: Steam for Windows used to stay open after Medium closed. Quitting Medium now closes it (Settings → Steam, on by default; also a button there, in the menu bar pop-up and the menu), asks first while a game runs or something installs,
+  and ends what does not close by itself after a while. With the menu bar icon on, closing the window only closes Steam. Tested with a stand-in for Steam, not with the real one. `applicationShouldTerminate` answers `.terminateCancel` and terminates again once
+  Steam is gone: `.terminateLater` stops the main actor's tasks and hung.
+- 2026-12-24: Checklist round (four read-only reviewers, then fixes). Controller: no text field keeps the buttons any more (the shop's search did), B goes back one step inside pop-ups, the last white button steps back when something else is chosen, calibration survives a
+  dropout. Launch: quoted arguments, GOG's working folder, same program names told apart. Mods: replaced files survive a game update. New: collections filled in one list, price targets, a message when a chosen friend starts to play, Steam's information for games from other stores (only with an equal name).
+  Texts say "Windows support" instead of "runtime". The blurred background calms white art. Big Picture's covers follow the real height; they were cut off when a window got smaller.
+- 2026-12-24: Test copies of Medium need a home without `Rosetta`: a scripted press on Play started real Wine in one.
+- 2026-12-24: Frames, M5, 60 Hz, scripted, release build, 462e48e against this version, two runs each, alternating: opening a game from the shop dropped 17+6 and 5+8 before, 3+1 and 2+2 now. All 21 page changes together 92 and 58 before, 36 and 63 now, so no clear gain;
+  going back (shop, covers) varies from 3 to 19 in both. No numbers for real games, 120 Hz or M2.
+- 2026-12-24: Medium for Windows (owner's wish): a separate, shareable program without translation, in `windows/`. C# on .NET 10 with Avalonia, no XAML, because it can be built into one exe on the Mac; Swift and SwiftUI have no
+  usable window toolkit on Windows. Shares look, icons and typeface with the Mac edition, no code. Finds games of Steam, Epic, GOG and itch.io from their local files, own programs too; Steam sign-in by QR code, tokens encrypted with DPAPI. Not carried over: friends, Medium Mini,
+  mods, collections, price history. `ci/build-windows.sh` runs 50 tests, checks the exe and writes `build/dist/Medium-Windows.zip`. The arm64-only rule does not apply to it: it is not a Mach-O and runs on Windows only.
+- 2026-12-24: The Windows edition has **not run on real Windows**. In Wine it starts with processor drawing (`MEDIUM_SOFTWARE=1`); with the graphics chip Avalonia's window hangs there, also an empty one without Medium's code. Open list: `windows/docs/status.md`.
+- 2026-12-24: The Windows docs keep Mermaid diagrams and `> [!WARNING]` blocks (owner's wish); keep them current when the code changes, above all `windows/docs/status.md`.
+- 2026-12-24: Owner's decision before publishing: sign-in, library and downloads of Epic Games, GOG and itch.io are out of the Mac app (they used the stores' own client keys without an official
+  programme). Medium has no account connection besides Steam. Currently Free and the price search stay: public answers, no account, no key. The Windows edition never had these sign-ins; it only finds installed games.
+- 2026-12-24: Everything Medium uses or learned from stands in `CREDITS.md`; `ci/credits-page.py` turns it into the page in both packages. New parts go in there first. `PRIVACY.md` covers the Mac edition.
+- 2026-12-24: Epic's, GOG's and itch.io's addresses are out of both editions (unofficial, no permission for commercial use). Free games and prices of Epic and GOG come
+  from CheapShark, which allows it, in dollars and without end dates; itch.io is gone from the shop. This replaces the entry above on Currently Free. Steam's terms don't clearly allow commercial use:
+  before money is earned with Medium, Valve has to agree in writing. CheapShark's one condition is that people reach deals through its links: the price part has such a link, keep it.
+  `ci/banner.py` draws the pictures in `docs/` itself: no game art, no logos in the repository.

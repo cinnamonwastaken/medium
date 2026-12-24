@@ -27,11 +27,11 @@ struct RuntimeComponent: Identifiable, Hashable {
     }
     var role: String {
         switch kind {
-        case .wine: "Windows-Schnittstellen"
+        case .wine: L("Windows-Schnittstellen")
         case .fex: "x86/x64 → arm64"
         case .dxmt: "Direct3D 9–11 → Metal"
         case .vkd3d: "Direct3D 12 → Vulkan"
-        case .kosmickrisp: "Vulkan → Metal (ab M3)"
+        case .kosmickrisp: L("Vulkan → Metal (ab M3)")
         case .moltenvk: "Vulkan → Metal (M1, M2)"
         }
     }

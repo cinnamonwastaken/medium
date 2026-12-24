@@ -40,12 +40,12 @@ enum RuntimeInstallPhase: Equatable {
     var title: String {
         switch self {
         case .idle: ""
-        case .checking: "Suche nach der Laufzeit …"
+        case .checking: L("Suche nach der Laufzeit …")
         case let .downloading(r, t):
-            "\(r.formatted(.byteCount(style: .file))) von \(t.formatted(.byteCount(style: .file)))"
-        case .verifying: "Prüfe die Datei …"
-        case .installing: "Installiere …"
-        case .done(let v): "Laufzeit \(v) ist installiert."
+            L("\(r.formatted(.byteCount(style: .file))) von \(t.formatted(.byteCount(style: .file)))")
+        case .verifying: L("Prüfe die Datei …")
+        case .installing: L("Installiere …")
+        case .done(let v): L("Laufzeit \(v) ist installiert.")
         case .failed(let msg): msg
         }
     }
@@ -57,15 +57,15 @@ enum RuntimeInstallError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noSource: "Für die Laufzeit ist noch keine Download-Adresse eingerichtet."
-        case .badManifest: "Die Beschreibung der Laufzeit ist unlesbar."
-        case .needsNewerSystem(let v): "Diese Laufzeit braucht macOS \(v) oder neuer."
-        case .sizeMismatch, .checksum: "Die geladene Datei ist beschädigt oder wurde verändert. Nichts wurde installiert."
-        case .notArm64(let f): "„\(f)“ ist kein reines arm64-Programm. Nichts wurde installiert."
-        case .incomplete(let c): "Im Paket fehlt \(c). Nichts wurde installiert."
-        case .extract: "Das Paket ließ sich nicht entpacken."
-        case .http(let code): "Der Server antwortete mit Fehler \(code)."
-        case .noManifestNextToFile: "Neben dem Paket fehlt „manifest.json“. Ohne sie kann Medium die Datei nicht prüfen."
+        case .noSource: L("Für die Laufzeit ist noch keine Download-Adresse eingerichtet.")
+        case .badManifest: L("Die Beschreibung der Laufzeit ist unlesbar.")
+        case .needsNewerSystem(let v): L("Diese Laufzeit braucht macOS \(v) oder neuer.")
+        case .sizeMismatch, .checksum: L("Die geladene Datei ist beschädigt oder wurde verändert. Nichts wurde installiert.")
+        case .notArm64(let f): L("„\(f)“ ist kein reines arm64-Programm. Nichts wurde installiert.")
+        case .incomplete(let c): L("Im Paket fehlt \(c). Nichts wurde installiert.")
+        case .extract: L("Das Paket ließ sich nicht entpacken.")
+        case .http(let code): L("Der Server antwortete mit Fehler \(code).")
+        case .noManifestNextToFile: L("Neben dem Paket fehlt „manifest.json“. Ohne sie kann Medium die Datei nicht prüfen.")
         }
     }
 }
@@ -213,6 +213,7 @@ final class RuntimeDownload: NSObject, URLSessionDownloadDelegate, @unchecked Se
                 let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
                 lock.withLock { continuation = c; task = session.downloadTask(with: url) }
                 task?.resume()
+                if Task.isCancelled { task?.cancel() }   // called off before there was a task
             }
         } onCancel: {
             lock.withLock { task }?.cancel()

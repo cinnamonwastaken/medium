@@ -1,87 +1,140 @@
+import AppKit
 import SwiftUI
 
+/// The window: one page under a slim bar, a game's art behind everything.
 struct ContentView: View {
     @Environment(LibraryStore.self) private var store
-    @State private var sidebar: SidebarItem? = .allGames
-    @State private var gameID: Game.ID?
-    @State private var componentID: RuntimeComponent.ID?
-    @State private var checkID: SystemCheck.ID?
-    @State private var steamAppID: SteamApp.ID?
-    @State private var showAddGame = false
-    @State private var search = ""
+    @Environment(Navigation.self) private var nav
     @AppStorage("didOnboard") private var didOnboard = false
-    @State private var showWelcome = false
+    /// The game that is starting, and where its case stood.
+    @State private var starting: Game?
+    @State private var startedFrom: DiscHandover.Disc?
     @State private var backdrop = WindowBackdrop()
+    @State private var opening = Opening.plays
+    /// The page is there, still behind the opening.
+    @State private var built = !Opening.plays
+    @State private var homeBuilt = false
+    @AppStorage(Preferences.Key.textSize) private var textSize = Accessible.TextSize.normal
+    @AppStorage(Preferences.Key.boldText) private var boldText = false
+    /// Medium was replaced by a newer copy: the welcome shows again, short this time.
+    @State private var renewed = false
+    @Environment(\.lessMotion) private var reduceMotion
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         @Bindable var store = store
-        NavigationSplitView {
-            SidebarView(selection: $sidebar)
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
-        } content: {
-            Group {
-                switch sidebar {
-                case .runtime:
-                    RuntimeListView(selection: $componentID)
-                case .systemCheck:
-                    SystemCheckListView(selection: $checkID)
-                case .steam:
-                    SteamListView(search: search, selection: $steamAppID)
-                        .searchable(text: $search, placement: .toolbar, prompt: "Steam durchsuchen")
-                case let item?:
-                    GameListView(item: item, search: search, selection: $gameID, showAddGame: $showAddGame)
-                        .searchable(text: $search, placement: .toolbar, prompt: "Spiele durchsuchen")
-                case nil:
-                    ContentUnavailableView("Nichts ausgewählt", systemImage: "sidebar.left")
+        @Bindable var nav = nav
+        // Fonts are made when a view is drawn: another text size builds the pages anew.
+        let fonts = "\(textSize.rawValue) \(boldText) \(nav.bigPicture)"
+        ZStack {
+            if !built {
+                Color.black
+            } else if !didOnboard || renewed {
+                WelcomeView(renewed: renewed && didOnboard) { renewed = false }.id(fonts).font(.ui(.body)).transition(.opacity)
+            } else if nav.bigPicture, nav.item == .home, !nav.searching {
+                BigPictureView().id(fonts).font(.ui(.body))
+                    .transition(.asymmetric(insertion: DiscHandover.isPending ? .identity : .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
+            } else {
+                // Pages lie over an empty colour: the window would otherwise measure them once more for their ideal size.
+                Color.clear.overlay {
+                    ZStack {
+                        let home = nav.item == .home
+                        if !nav.bigPicture, home || homeBuilt {
+                            KeptHome(active: home && !nav.searching).ignoresSafeArea().zIndex(home ? 1 : 0)   // on the way back the case flies over the fading page
+                                .accessibilityHidden(!home).onAppear { homeBuilt = true }
+                        }
+                        if !home { page.id(pageID).transition(nav.showsPage ? .asymmetric(insertion: nav.cameFromCovers ? .identity : .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))) : .page) }   // a game's art stays put, only its case comes in
+                    }
                 }
+                .modifier(PageEnds(nav: nav))
+                .opacity(nav.searching ? 0 : 1)   // search stands on the blurred art alone
+                .disabled(nav.searching)
+                .accessibilityHidden(nav.searching)
+                .overlay { if nav.searching { SearchView().transition(.opacity) } }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    ZStack { if nav.bigPicture { BigBar().padding(.horizontal, HomeLayout.margin).padding(.top, FullScreen.shared.isOn ? FullScreen.shared.strip + 14 : 42).padding(.bottom, 24) } else { TopBar(place: nav.item, searching: nav.searching) } }.background(alignment: .top) {
+                        // The words stay readable on bright art.
+                        LinearGradient(colors: [.black.opacity(0.6), .black.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: (nav.bigPicture ? 120 : 66) + FullScreen.shared.strip).allowsHitTesting(false)
+                    }
+                }
+                .safeAreaInset(edge: .bottom, spacing: 0) { if nav.bigPicture, !ControllerMonitor.shared.pads.isEmpty { PageHints() } }
+                .ignoresSafeArea(edges: .top)   // the bar takes the title bar's place
+                .background { escape }
+                .id(fonts).font(.ui(.body))
+                .transition(nav.bigPicture && nav.showsPage ? .asymmetric(insertion: .identity, removal: .opacity.animation(.easeOut(duration: 0.12))) : .opacity)
             }
-            .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
-        } detail: {
-            switch sidebar {
-            case .runtime:
-                RuntimeDetailView(component: store.runtime.first { $0.id == componentID })
-            case .systemCheck:
-                SystemCheckDetailView(check: store.checks.first { $0.id == checkID })
-            case .steam:
-                if let app = store.steamOwned.first(where: { $0.id == steamAppID }) {
-                    SteamDetailView(app: app) { id in sidebar = .allGames; gameID = id }
-                        .id(app.id)
-                } else {
-                    ContentUnavailableView("Kein Spiel ausgewählt", systemImage: "gamecontroller",
-                                           description: Text("Wähle ein Steam-Spiel, um zu sehen, wie gut es laufen sollte."))
+        }
+        .overlay {
+            if opening {
+                OpeningView(reduceMotion: reduceMotion) { build() } done: {
+                    build()
+                    withAnimation(.smooth(duration: 0.7)) { opening = false }
                 }
-            default:
-                if let id = gameID, store.games.contains(where: { $0.id == id }) {
-                    GameDetailView(gameID: id)
-                } else {
-                    ContentUnavailableView("Kein Spiel ausgewählt",
-                                           systemImage: "gamecontroller",
-                                           description: Text("Wähle links ein Spiel aus oder füge mit ⌘O ein neues hinzu."))
+                .ignoresSafeArea().transition(.opacity)
+            }
+        }
+        .overlay { if didOnboard, !opening, !renewed { CouchMode() } }
+        .overlay {
+            if let g = starting {
+                LaunchView(game: g, from: startedFrom) { withAnimation(.smooth(duration: 0.35)) { starting = nil } }
+                    .id(g.id).ignoresSafeArea().transition(.asymmetric(insertion: .identity, removal: .opacity))
+            }
+        }
+        .onChange(of: nav.pageKey) { old, new in
+            guard !nav.searching, let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain && PageKeys.existing($0) != nil }) else { return }
+            PageKeys.of(w).arrive(from: old, to: new, back: nav.cameBack)
+        }
+        .onChange(of: starting == nil) { if starting == nil { DiscHandover.putBack() } }
+        .onChange(of: store.launching) { old, new in
+            if let id = new.subtracting(old).first, let g = store.games.first(where: { $0.id == id }), !store.usesVM {
+                startedFrom = DiscHandover.spot(store.entry(g).art)
+                starting = g
+            } else if let g = starting, !new.contains(g.id) {
+                Task {   // the process is there, its window follows
+                    if store.isRunning(g.id) { try? await Task.sleep(for: .seconds(2.5)) }
+                    if starting?.id == g.id, !store.launching.contains(g.id) { withAnimation(.smooth(duration: 0.5)) { starting = nil } }
                 }
             }
         }
-        .background {
-            if backdrop.isActive {
-                WindowBackdropView(image: backdrop.image).ignoresSafeArea()
-            }
-        }
-        // Window appearance, not an environment override: AppKit re-themes sidebar and toolbar
-        // in place instead of rebuilding the split view (which made the columns jump).
-        .preferredColorScheme(backdrop.isActive ? .dark : nil)
-        // The toolbar floats on the art instead of sitting on its own band.
-        .toolbarBackgroundVisibility(backdrop.isActive ? .hidden : .automatic, for: .windowToolbar)
+        .animation(.smooth(duration: 0.4), value: didOnboard)
+        .background { WindowWatcher().frame(width: 0, height: 0).accessibilityHidden(true) }
+        .background { WindowBackdropView(backdrop: backdrop, onHome: didOnboard && nav.isHome && !nav.bigPicture).ignoresSafeArea() }
+        // Always dark: every page sits on game art, and switching looks between pages flickered.
+        .preferredColorScheme(.dark)
         .environment(backdrop)
+        .task {
+            PadInput.shared.start(nav)
+            Notices.ready(store, nav) { openWindow(id: "main") }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in nav.leaveBigPicture() }
         .task { await store.checkForRuntime() }
-        .focusedSceneValue(\.selectedGameID, gameID)
-        .focusedSceneValue(\.showAddGame, $showAddGame)
-        .onAppear { showWelcome = !didOnboard }
-        .onChange(of: sidebar) { search = "" }
-        .sheet(isPresented: $showWelcome) {
-            WelcomeView().interactiveDismissDisabled()
+        .task { await FriendWatch.shared.run(store) }
+        .task(id: store.steamID) { if !store.steamID.isEmpty { try? await Task.sleep(for: .seconds(3)); await store.shop.refreshWishes(store, force: store.shop.fromSteam.isEmpty) } }
+        .task { await store.refreshSteamIfNeeded() }
+        .task { await store.loadSessions() }
+        .task { await Rehearsal.run(store, nav) }
+        .task { await store.free.watch(store) }
+        .task { await store.shop.watch(store) }
+        .task { await store.adoptRunningGames() }
+        .task { await store.loadJunior() }
+        .onChange(of: store.family.ages) { store.refreshJunior() }
+        .sheet(item: Binding { store.family.question } set: { store.family.question = $0 }) { JuniorQuestionSheet(question: $0) }
+        .task {
+            // After the window has settled.
+            try? await Task.sleep(for: .seconds(3))
+            await store.prestartSteam()
+            await store.refreshPicks()
         }
-        .sheet(isPresented: $showAddGame) {
-            AddGameSheet { newID in gameID = newID }
+        .task { await backdrop.follow(store.playedGames.first?.art, fallback: true) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            store.watchSteam()
+            Task { await store.collectSessions() }
         }
+        .sheet(item: $nav.web) { SteamShopSheet($0) }
+        .sheet(isPresented: $nav.showAddGame) { AddGameSheet { nav.open(game: $0) } }
+        .sheet(isPresented: $nav.showNewBottle) { NewBottleSheet { _ in nav.open(settings: .bottles) } }
+        .environment(backdrop)   // once more: the sheets above take their colours from it
         .alert("Etwas hat nicht geklappt",
                isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
             Button("OK", role: .cancel) {}
@@ -89,32 +142,77 @@ struct ContentView: View {
             Text(store.lastError ?? "")
         }
     }
+
+    private func build() {
+        guard !built else { return }
+        renewed = didOnboard && Opening.isNew
+        Opening.done()
+        built = true
+    }
+
+    /// Pages that share one view (the settings pages, a catalogue's games) switch inside it.
+    private var pageID: Place { nav.item }
+
+    /// Esc goes back from everywhere, whatever has the focus.
+    private var escape: some View {
+        Button("Zurück") { nav.back() }
+            .keyboardShortcut(.cancelAction)
+            .disabled(!nav.canGoBack)
+            .opacity(0)
+            .focusable(false)
+            .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch nav.item {
+        case .home: EmptyView()
+        case .downloads: DownloadsView()
+        case .settings: SettingsPageView()
+        case .shop: ShopView()
+        case .wishes: WishesView()
+        case .friends: FriendsView()
+        default: CatalogView(item: nav.item)
+        }
+    }
 }
 
 extension View {
-    /// Lets the window's art backdrop show through a list column; rows fade out at the top
-    /// instead of ending at the toolbar's edge.
-    @ViewBuilder func artTransparent(_ backdrop: WindowBackdrop) -> some View {
-        if backdrop.isActive {
-            scrollContentBackground(.hidden)
-                .scrollEdgeEffectStyle(.soft, for: .top)
-                .softEdges(top: 36, bottom: 20)
-        } else {
-            self
-        }
-    }
-
-    /// Fades the view out towards its top and bottom edges. The top fade reaches up into the
-    /// toolbar area, so content that scrolls there dissolves instead of being cut. A static
-    /// mask: composited on the GPU, no cost at rest.
+    /// Fades the view out towards its top and bottom edges, so scrolled content dissolves instead of
+    /// being cut. A static mask: composited on the GPU, no cost at rest.
     func softEdges(top: CGFloat, bottom: CGFloat) -> some View {
         mask {
             VStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: top)
+                // Nothing shines through behind the words in the bar.
+                Color.clear.frame(height: FullScreen.shared.strip)
+                // Ends above a page's title, which stands right below the bar.
+                LinearGradient(stops: [.init(color: .clear, location: 0.68), .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom).frame(height: top)
                 Color.black
                 LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: bottom)
             }
             .ignoresSafeArea()
         }
+    }
+}
+
+/// In Big Picture a page ends above the line of buttons, and below the bar unless a game's art lies behind it.
+/// Elsewhere nothing: a mask has the whole page drawn a second time.
+private struct PageEnds: ViewModifier {
+    var nav: Navigation
+
+    func body(content: Content) -> some View {
+        if nav.bigPicture {
+            let under = !nav.showsPage
+            content.mask {
+                VStack(spacing: 0) {
+                    if under { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12) }
+                    Color.black
+                    if !ControllerMonitor.shared.pads.isEmpty {
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 44)
+                        Color.clear.frame(height: 52)
+                    }
+                }
+                .ignoresSafeArea(edges: under ? [.horizontal, .bottom] : .all)
+            }
+        } else { content }
     }
 }

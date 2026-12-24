@@ -1,0 +1,125 @@
+# Architecture
+
+← [Medium for Windows](../README.md)
+
+C# on .NET 10 with [Avalonia](https://avaloniaui.net) for the window and SkiaSharp for the covers. No XAML: pages are
+ordinary classes. About 4,500 lines, 50 tests.
+
+## The parts
+
+```mermaid
+flowchart TB
+    subgraph UI["Pages/ and UI/ · on the window's thread"]
+        MW["MainWindow<br/>pages, bar, keys, Big Picture"]
+        PG["Home · Library · Shop<br/>Wishlist · Search · Game · Settings"]
+        CF["CoverFlow, Cases<br/>covers and discs"]
+        PAD["Pad<br/>controller"]
+    end
+    subgraph CORE["Core/ · knows nothing about the window"]
+        LIB["Library<br/>one list of all games"]
+        SCAN["StoreScan<br/>reads the stores' files"]
+        LAU["Launcher<br/>starts and watches"]
+        ACC["SteamAccount<br/>QR sign-in"]
+        SHOP["SteamShop, Offers<br/>store pages, free games"]
+        WEB["Web<br/>every request"]
+        SEC["Secrets<br/>Windows DPAPI"]
+    end
+    PAD --> MW --> PG --> CF
+    PG --> LIB & LAU & SHOP & ACC
+    LIB --> SCAN & ACC
+    LAU --> LIB
+    ACC --> SEC & WEB
+    SHOP --> WEB
+    CF --> PIC["Pictures<br/>download, disk, memory"] --> WEB
+```
+
+| File | Job |
+|---|---|
+| `Program.cs` | start, only one Medium at a time, graphics mode, crash log |
+| `Core/Basics.cs` | texts in two languages, folders, saving, log, opening addresses, secrets |
+| `Core/Stores.cs` | what Steam, Epic, GOG and itch.io left on the PC |
+| `Core/Library.cs` | joins everything into one list; `Launcher` |
+| `Core/SteamAccount.cs` | sign-in, tokens, owned games |
+| `Core/Web.cs` | requests; Steam's shop, news, achievements, art |
+| `Core/Offers.cs` | what is free right now in four stores |
+| `UI/Kit.cs` | the building blocks: text, buttons, `Tap`, `KeyCursor`, `Shelf`, the clock of all animation |
+| `UI/Cases.cs`, `UI/CoverFlow.cs` | draw cases and discs, place them in space |
+| `UI/MainWindow.cs` | page stack, bar on top, keyboard and controller |
+| `UI/Overlays.cs` | opening, launch animation, dialogs, sign-in, welcome |
+| `Pages/` | one file per page |
+| `Shots.cs` | development only: runs a script and saves pictures, not in the release |
+
+## From double-click to Home
+
+```mermaid
+sequenceDiagram
+    actor U as You
+    participant P as Program
+    participant W as Window
+    participant L as Library
+    participant S as Store files
+    participant N as Internet
+    U->>P: open Medium.exe
+    alt Medium already runs
+        P->>W: "come to the front" (named pipe)
+        P-->>U: second copy ends
+    else first start
+        P->>W: open, show the word "Medium"
+        W->>L: look for games
+        L->>S: read, beside the window's thread
+        S-->>L: installed games
+        L-->>W: the list
+        W-->>U: Home, last game in the middle
+        W->>N: pictures, shop, free games
+        opt Steam is connected
+            L->>N: owned games
+            N-->>L: merged with the installed ones
+        end
+    end
+```
+
+Home is built behind the opening, so it stands there when the word goes. Without internet the installed games and all
+pictures already saved are there.
+
+## How a picture gets on a case
+
+```mermaid
+flowchart LR
+    G["Game"] --> Q{"own cover<br/>chosen?"}
+    Q -- yes --> F["file in Covers"]
+    Q -- no --> A["ask Steam for the<br/>picture's address"] --> D{"already<br/>on disk?"}
+    D -- no --> N["download"] --> C
+    D -- yes --> C["decode at the<br/>size it is shown"]
+    F --> C
+    C --> M["draw onto the case:<br/>fold, gloss, material"] --> R["one finished picture<br/>kept in memory"] --> S["tilted by the<br/>graphics chip"]
+```
+
+All of it runs beside the window's thread. While pictures load, a small one or a blank case stands in.
+
+> [!NOTE]
+> Games from Epic, GOG and itch.io borrow Steam's pictures and texts if Steam has a game with **exactly the same name**
+> (capital letters and punctuation aside). A game of the same name can in rare cases be another one. A cover of your own fixes that.
+
+## Folder of Medium
+
+`%LOCALAPPDATA%\Medium`
+
+| File | Contents |
+|---|---|
+| `settings.json` | the settings, the window's size, the name of the connected Steam account |
+| `library.json` | favorites, hidden games, own programs, own wishes, play time outside Steam |
+| `steam-owned.json` | last known list of owned games, for starts without internet |
+| `art.json`, `Art\` | addresses of pictures, the pictures |
+| `Covers\` | covers you chose |
+| `steam-*.secret` | the sign-in, encrypted by Windows |
+| `medium.log` | errors; starts anew at 512 KB |
+
+Files are written beside the old one first and then swapped, so a crash leaves no half file.
+
+## Switches for special cases
+
+| Environment variable | Effect |
+|---|---|
+| `MEDIUM_SOFTWARE=1` | draws with the processor; the way out when a graphics driver shows a black window |
+| `MEDIUM_HOME=D:\Medium` | keeps Medium's folder elsewhere |
+| `MEDIUM_STEAM=D:\Steam` | Steam's folder, if the registry has the wrong one |
