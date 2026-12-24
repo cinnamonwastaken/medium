@@ -123,6 +123,9 @@ public sealed class CoverFlow : Control
     public double Top { get; set; } = 96;
     public Game? Current => target < games.Count ? games[target] : null;
     public IReadOnlyList<Game> Games => games;
+    public int Index => target;
+    /// <summary>The covers are on their way: whatever can wait should wait.</summary>
+    public bool Moving => active && (held || flight is not null || position != target);
 
     /// <summary>Behind another page or window nothing moves.</summary>
     public bool Active { get => active; set { active = value; if (value) Wake(); } }

@@ -120,8 +120,10 @@ public sealed class GamePage : Page
         if (game.SteamId is not { } id) { body.Children.Add(Facts()); return; }
         _ = Logo(id);
         var about = SteamShop.About(id); var news = SteamShop.News(id); var trophies = SteamShop.Achievements(id);
-        if (await SteamShop.One(id) is [var found]) { item = found; Paint(); }
-        var a = await about;
+        // Everything that arrives waits until the page stands.
+        var one = await SteamShop.One(id); await Window.Calm();
+        if (one is [var found]) { item = found; Paint(); }
+        var a = await about; await Window.Calm();
         var words = a?.About is { Length: > 0 } s ? s : item?.Summary ?? "";
         var top = new Grid { ColumnDefinitions = new("*,48,270") };
         var text = words == "" ? new Panel() : (Control)Kit.T(words, 15.5, FontWeight.Normal, 0.9, true).With(t => t.VerticalAlignment = VerticalAlignment.Top);
@@ -134,9 +136,11 @@ public sealed class GamePage : Page
             var some = shots.Take(14).ToArray();
             body.Children.Add(new Shelf(L("Bilder", "Pictures"), some.Select((x, i) => (Control)new Tap(Kit.Art(x.Small, 260, 146, 12), Look.Picture, () => Window.Show(new Gallery(some, i)))), 14, null, 0));
         }
-        if (await trophies is { Length: > 0 } list) body.Children.Add(Trophies(list, id));
+        await Task.Delay(30);   // a part per picture, not all in one
+        if (await trophies is { Length: > 0 } list) { await Window.Calm(); body.Children.Add(Trophies(list, id)); await Task.Delay(30); }
         if (await news is { Length: > 0 } posts)
         {
+            await Window.Calm();
             var col = Kit.Col(4); col.Margin = new(-16, 0, -16, 0);
             foreach (var n in posts.Take(4))
             {

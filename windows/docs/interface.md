@@ -33,6 +33,17 @@ Nothing jumps. The places slide the way they lie in the bar, the old one leaves 
 under the bar glides along. A game's page rises, and sinks again on the way back. It takes 0.44 seconds and starts only when the
 new page is built, so nothing of the movement is lost. A quick second change ends the first one at once.
 
+Library, Shop and Wishlist are built once, in a quiet moment after the start, measured and drawn once unseen, and then only step forward
+(`MainWindow.PlaceOf`, `Prepare`, `Settle`). Whatever arrives from the internet waits until nothing moves (`MainWindow.Calm`). A page that
+no longer fits, e.g. after a new collection, says so with `Stale` and is built anew.
+
+## Below the covers
+
+Name and play time turn over letter by letter in the direction of the covers (`Turning`). They are clipped to their own line, so they
+never touch the covers or the words below. The white button stands exactly below the middle of the name (`Around`): left of it the age
+rating, right of it the dice. The age is Medium Mini's seal, a shape and a colour for each group; a click says who rated the game and why.
+A game without a rating shows no seal.
+
 ## The disc
 
 The disc belongs to its case and has two sides: the printed one and the shiny one that is read. When a case comes to rest in the

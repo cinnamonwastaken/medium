@@ -30,6 +30,8 @@ public abstract class Page : Panel
     public virtual Page Fresh() => this;
     /// <summary>An arrow key that found nothing on the page.</summary>
     public virtual void Edge(Way way) { }
+    /// <summary>Something it was built from has changed: it has to be built anew.</summary>
+    public virtual bool Stale => Made != Version;
     public virtual void Came() { }
     public virtual void Left() { }
     /// <summary>true: the page took it for itself.</summary>
@@ -181,13 +183,13 @@ public sealed class MainWindow : Window
         var chosen = open is null || KeyCursor.Current is not { } now ? -1 : open.GetVisualDescendants().OfType<Tap>().ToList().IndexOf(now);
         var game = home.Flow.Current?.Id;
         home.Retire(); swap?.Invoke();
-        Page.Version++; Cases.Restyle();
+        Page.Version++; Cases.Restyle(); Drop();
         home = new HomePage(game);
         backdrop.Again();
         if (open is HomePage or null) way.Clear(); else { way.RemoveAll(p => p is HomePage); way.Insert(0, home); }
         if (open is SettingsPage s) { Turn(new SettingsPage(s.Topic), false); Dispatcher.UIThread.Post(() => page?.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(x => !x.Sideways)?.Jump(scroll), DispatcherPriority.Loaded); if (chosen >= 0) Dispatcher.UIThread.Post(() => { if (page?.GetVisualDescendants().OfType<Tap>().ElementAtOrDefault(chosen) is { } same) KeyCursor.Choose(same, false); }, DispatcherPriority.Loaded); }
         else if (open is HomePage or null) Turn(home, false);
-        PaintBar(); PaintHints();
+        PaintBar(); PaintHints(); _ = Prepare(1500);
     }
 
     protected override async void OnOpened(EventArgs e)
@@ -204,10 +206,11 @@ public sealed class MainWindow : Window
         if (!Settings.Now.Introduced) Introduce(); else { PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !BigPicture) SetBigPicture(true); }
         Boost.Recover();
         if (Settings.Now.SteamHead == SteamHead.Start) Boost.WarmSteam();
+        _ = Prepare(250);
         _ = Task.Run(async () => { await Task.Delay(30000); Pictures.Tidy(); });
     }
 #if DEBUG
-    public void SkipOpening() { over.Children.Clear(); caption.IsVisible = !BigPicture; }
+    public void SkipOpening() { over.Children.Clear(); caption.IsVisible = !BigPicture; _ = Prepare(250); }
 #endif
 
     /// <summary>The questions of the first start; Settings can show them again.</summary>
@@ -236,6 +239,7 @@ public sealed class MainWindow : Window
             if (BigPicture) Zoom();
             // Windows may change the size again in the middle of a layout: measure once more when it is over.
             Dispatcher.UIThread.Post(() => page?.InvalidateMeasure(), DispatcherPriority.Background);
+            if (places.Count > 0) _ = Prepare(700);   // the waiting pages get the new size in a quiet moment, not when they are opened
         }
     }
     public void ComeForward() { if (WindowState == WindowState.Minimized) WindowState = BigPicture ? WindowState.FullScreen : settled; Activate(); }
@@ -259,12 +263,76 @@ public sealed class MainWindow : Window
         if (page?.Tab == name) { page.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(s => !s.Sideways)?.Go(0); return; }
         way.Clear();
         if (name != "home") way.Add(home);
-        Page next = name switch { "library" => new LibraryPage(), "shop" => new ShopPage(), "wishes" => new WishPage(), _ => home };
+        var next = name == "home" ? home : PlaceOf(name);
+        if (next != home) { next.Last = null; next.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(s => !s.Sideways)?.Jump(0); }
         if (name == "home") home.Flow.Take(null);   // its case may have gone to a page further back
         Turn(next, true);
     }
+
+    // The library, the shop and the wishlist are built once, in a quiet moment, and then only step forward: building one takes longer
+    // than a picture may, and it did so exactly while the pages were moving.
+    private readonly Dictionary<string, Page> places = [];
+    private int preparing;
+    private Page PlaceOf(string name)
+    {
+        if (places.TryGetValue(name, out var p)) { if (!p.Stale) return p; if (p != page) pages.Children.Remove(p); }
+        return places[name] = name switch { "library" => new LibraryPage(), "shop" => new ShopPage(), _ => new WishPage() };
+    }
+    /// <summary>Gives the waiting pages away, e.g. their pictures while a game runs.</summary>
+    private void Drop() { preparing++; foreach (var p in places.Values) if (p != page) pages.Children.Remove(p); places.Clear(); }
+    private async Task Prepare(int after)
+    {
+        var mine = ++preparing;
+        await Task.Delay(after);
+        foreach (var name in new[] { "library", "shop", "wishes" })
+        {
+            await Calm();
+            if (mine != preparing || !Library.Now.Loaded || WindowState == WindowState.Minimized) return;
+            if (page?.Tab != name) Settle(PlaceOf(name));
+            await Task.Delay(120);
+        }
+        // Settings and the chosen game are made anew each time, but the first one of each takes the longest.
+        if (!warm)
+        {
+            warm = true;
+            // The covers' first fade makes the graphics driver build what it needs for it: 40 ms, better now than in the first change of pages.
+            if (page == home && swap is null) { home.Opacity = 0.99; await Task.Delay(60); if (swap is null) home.Opacity = 1; }
+            foreach (var make in new Func<Page?>[] { () => new SettingsPage(), () => home.Flow.Current is { } g ? new GamePage(g, null) : null })
+            {
+                await Calm();
+                if (make() is not { } p) continue;
+                p.Opacity = 0; p.IsHitTestVisible = false; pages.Children.Insert(0, p); UpdateLayout(); pages.Children.Remove(p);
+                await Task.Delay(120);
+            }
+        }
+        // By now most pictures are there: seen once, they lie on the graphics chip.
+        await Task.Delay(2500);
+        foreach (var p in places.Values.ToList()) { await Calm(); if (mine != preparing) return; Settle(p); await Task.Delay(120); }
+    }
+    private bool warm;
+    /// <summary>Waits until nothing moves: what comes from the net must not get in the way of the pictures of a movement.</summary>
+    public async Task Calm() { for (var n = 0; n < 150 && Clock.Moves && (swap is not null || page == home && home.Flow.Moving); n++) await Task.Delay(30); }
+    /// <summary>Measures a waiting page and draws it once, too faint to see and behind the others: nothing is left to do when it opens.</summary>
+    public async void Settle(Page p)
+    {
+        if (p == page || swap is not null || !places.ContainsValue(p)) return;
+        if (!pages.Children.Contains(p)) pages.Children.Insert(0, p);
+        p.Opacity = 0.012; p.IsHitTestVisible = false; p.IsVisible = true;
+        UpdateLayout();
+        await Task.Delay(60);
+        if (p == page || p == going) return;   // opened meanwhile
+        p.IsVisible = false; p.Opacity = 1;
+    }
+    /// <summary>The page that is on its way out.</summary>
+    private Page? going;
     /// <summary>The page stands anew, e.g. because one of its choices is gone.</summary>
-    public void Renew() { if (page is { } p) Turn(p.Fresh(), false); }
+    public void Renew() { if (page is { } p) Turn(Anew(p), false); }
+    private Page Anew(Page p)
+    {
+        if (p == home || p.Tab is not { } tab) return p.Fresh();
+        if (places.GetValueOrDefault(tab) == p) places.Remove(tab);
+        return PlaceOf(tab);
+    }
     public bool GoBack()
     {
         if (over.Children.OfType<Dialog>().LastOrDefault() is { } d) { d.Close(); return true; }
@@ -272,7 +340,7 @@ public sealed class MainWindow : Window
         if (way.Count == 0) return false;
         var last = way[^1]; way.RemoveAt(way.Count - 1);
         var case_ = last == home && page is GamePage { Case: { } shownCase, Subject: { } g } && home.Flow.Current?.Id == g.Id ? shownCase.Give() : null;
-        if (last != home && last.Made != Page.Version) last = last.Fresh();
+        if (last != home && last.Stale) last = Anew(last);
         Turn(last, true, true);
         if (last == home) home.Flow.Take(case_);
         return true;
@@ -309,7 +377,7 @@ public sealed class MainWindow : Window
     {
         old.Opacity = 1; old.RenderTransform = null;
         // Home stays as it is behind the others; coming back finds it unchanged.
-        if (old == home) { home.IsVisible = false; home.Flow.Active = false; } else pages.Children.Remove(old);
+        if (old == home) { home.IsVisible = false; home.Flow.Active = false; } else if (places.ContainsValue(old)) old.IsVisible = false; else pages.Children.Remove(old);
     }
     /// <summary>Both pages move together: places slide the way they lie in the bar, a game's page rises and sinks again.</summary>
     private void Swap(Page old, Page next, bool back)
@@ -320,7 +388,7 @@ public sealed class MainWindow : Window
         TranslateTransform here = new(side, up), there = new();
         next.RenderTransform = here; old.RenderTransform = there; next.Opacity = 0.004;   // at 0 it would not be drawn at all, and a case that travels with it would blink
         double t = 0; var first = 2; var ended = false;
-        swap = End;
+        swap = End; going = old;
         Clock.Run(Step);
         bool Step(double dt)
         {
@@ -338,7 +406,7 @@ public sealed class MainWindow : Window
         void End()
         {
             if (ended) return;
-            ended = true; swap = null;
+            ended = true; swap = null; going = null;
             next.Opacity = 1; next.RenderTransform = null; next.ZIndex = old.ZIndex = 0;
             Away(old);
         }
@@ -378,9 +446,9 @@ public sealed class MainWindow : Window
         var l = global::Medium.Launcher.Now;
         if (l.Running is not null && !l.Starting)
         {
-            if (Settings.Now.Minimize) { Pictures.MakeRoom(); WindowState = WindowState.Minimized; }
+            if (Settings.Now.Minimize) { Drop(); Pictures.MakeRoom(); WindowState = WindowState.Minimized; }
         }
-        else if (l.Running is null && WindowState == WindowState.Minimized && Settings.Now.Minimize) ComeForward();
+        else if (l.Running is null && WindowState == WindowState.Minimized && Settings.Now.Minimize) { ComeForward(); _ = Prepare(2500); }
     }
 
     // MARK: The bar

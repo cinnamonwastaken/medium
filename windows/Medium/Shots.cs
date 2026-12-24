@@ -40,10 +40,10 @@ public static class Shots
     /// <summary>One change of pages: how long until its first picture, and the longest pauses between those after it.</summary>
     private static async Task Swap(string name, Action act)
     {
-        await Task.Delay(700); beats.Clear(); since.Restart(); act(); var built = since.Elapsed.TotalMilliseconds;
+        await Task.Delay(700); var (made, spent, swept) = (System.Runtime.JitInfo.GetCompiledMethodCount(), System.Runtime.JitInfo.GetCompilationTime(), GC.CollectionCount(0)); beats.Clear(); since.Restart(); act(); var built = since.Elapsed.TotalMilliseconds;
         await Task.Delay(750);
         var gaps = beats.Zip(beats.Skip(1), (a, b) => b - a).ToArray();
-        Console.WriteLine(FormattableString.Invariant($"{name}: page built in {built:0} ms, {beats.Count} beats, first at {beats.FirstOrDefault():0} ms, longest {string.Join(" ", gaps.OrderDescending().Take(4).Select(g => g.ToString("0")))} ms (the first at beat {Array.IndexOf(gaps, gaps.DefaultIfEmpty().Max()) + 1})"));
+        Console.WriteLine(FormattableString.Invariant($"{name}: page built in {built:0} ms, {beats.Count} beats, first at {beats.FirstOrDefault():0} ms, longest {string.Join(" ", gaps.OrderDescending().Take(4).Select(g => g.ToString("0")))} ms (the first at beat {Array.IndexOf(gaps, gaps.DefaultIfEmpty().Max()) + 1}); compiled {System.Runtime.JitInfo.GetCompiledMethodCount() - made} methods in {(System.Runtime.JitInfo.GetCompilationTime() - spent).TotalMilliseconds:0} ms, swept {GC.CollectionCount(0) - swept}; start {string.Join(" ", gaps.Take(9).Select(g => g.ToString("0")))}"));
     }
 
     public static bool Wanted(string[] args) => args is ["--shots", _, _];
@@ -88,6 +88,7 @@ public static class Shots
                 {
                     var t = w.GetVisualDescendants().OfType<Control>().Where(t => t.IsEffectivelyVisible).FirstOrDefault(t => Avalonia.Automation.AutomationProperties.GetName(t) == rest || t is Tap && t.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text == rest));
                     var top = t?.TranslatePoint(new(t.Bounds.Width / 2, t.Bounds.Height / 2), w) is { } at ? w.InputHitTest(at) as Visual : null;
+                    if (top is not null && t is not null && top != t && !t.IsVisualAncestorOf(top)) for (Visual? v = t; v is not null; v = v.GetVisualParent()) Console.WriteLine($"   {v.GetType().Name} {v.Bounds} hit {(v as InputElement)?.IsHitTestVisible} {(v as InputElement)?.IsEffectivelyEnabled}");
                     Console.WriteLine($"hit {rest}: {(t is null ? "NOT THERE" : top is not null && (top == t || t.IsVisualAncestorOf(top)) ? "ok" : $"WRONG, {top?.GetType().Name} takes it")}");
                     break;
                 }

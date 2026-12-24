@@ -19,12 +19,13 @@ flowchart LR
 | Number of a game you don't own | CheapShark | when you open its page, for the lowest price ever |
 | Addresses of pictures of free games | the picture's host, as CheapShark names it | when "Currently Free" shows them |
 | Steam's numbers for the genres and words you chose | Steam | to find games for you; without your name or your other answers |
-| Numbers of Steam games | Steam | pictures, texts, news, achievements |
+| Numbers of Steam games | Steam | pictures, texts, news, achievements, age ratings |
 | Search text | Steam | while you type in the search |
 | Your sign-in token | Steam only | owned games, wishlist, achievements |
 | Language, country | Steam | texts and prices; taken from Windows |
 | IP address | every store asked | unavoidable with any request |
 
+- The Shop and the wishlist are loaded shortly after the start, so that they open without waiting.
 - All requests are encrypted (https). Cookies are neither kept nor sent, except the token Steam itself asks for when renewing the sign-in.
 - Medium identifies itself as `Medium/1.0 (Windows)`, without anything about you.
 - The Steam sign-in appears in your account's device list as "Medium (Windows)".

@@ -22,13 +22,23 @@ public sealed class TileGrid : Canvas
         list.ScrollChanged += (_, _) => Place();
         SizeChanged += (_, _) => Lay();
     }
-    public void Show(List<Game> all) { if (live.Count > 0 && all.SequenceEqual(games)) return; games = all; foreach (var t in live.Values) Children.Remove(t); live.Clear(); Lay(); }
+    /// <summary>Tiles of games that stay the same are moved, not made again.</summary>
+    private readonly Dictionary<string, Tap> spare = [];
+    public void Show(List<Game> all)
+    {
+        if (live.Count > 0 && all.SequenceEqual(games)) return;
+        games = all;
+        foreach (var t in live.Values) if (t.Game is not { } g || !spare.TryAdd(g.Id, t)) Children.Remove(t);
+        live.Clear(); Lay();
+        foreach (var t in spare.Values) Children.Remove(t);
+        spare.Clear();
+    }
     private void Lay()
     {
         if (Bounds.Width < 50) return;
         columns = Math.Max(3, (int)((Bounds.Width + Gap) / (158 + Gap)));
         var next = Math.Floor((Bounds.Width - Gap * (columns - 1)) / columns);
-        if (Math.Abs(next - tile) > 0.5) { tile = next; foreach (var t in live.Values) Children.Remove(t); live.Clear(); }
+        if (Math.Abs(next - tile) > 0.5) { tile = next; foreach (var t in live.Values.Concat(spare.Values)) Children.Remove(t); live.Clear(); spare.Clear(); }
         step = tile * 1.5 + 9 + 20 * Settings.Now.TextSize + 22;
         Height = Math.Ceiling(games.Count / (double)columns) * step;
         Place();
@@ -42,9 +52,11 @@ public sealed class TileGrid : Canvas
         for (var i = first; i < end; i++)
         {
             if (live.ContainsKey(i)) continue;
-            var t = live[i] = Tiles.Cover(games[i], tile);
+            var had = spare.Remove(games[i].Id, out var same) && same.Game == games[i];
+            if (!had && same is not null) Children.Remove(same);
+            var t = live[i] = had ? same! : Tiles.Cover(games[i], tile);
             SetLeft(t, i % columns * (tile + Gap)); SetTop(t, i / columns * step);
-            Children.Add(t);
+            if (!had) Children.Add(t);
         }
     }
 }
@@ -59,12 +71,21 @@ public sealed class LibraryPage : Page
     private readonly TextBlock none = Kit.T("", 15, FontWeight.Medium, 0.6, true);
     public override string Tab => "library";
 
-    public LibraryPage()
+    private readonly List<(string, string)> kinds = Kinds();
+    private static List<(string, string)> Kinds()
     {
         var lib = Library.Now;
         var kinds = new List<(string, string)> { ("all", L("Alle", "All")), ("installed", L("Installiert", "Installed")), ("hearts", L("Favoriten", "Favorites")), ("new", L("Noch nie gespielt", "Never Played")) };
         kinds.AddRange(lib.Games.Select(g => g.Store).Distinct().Order().Select(s => (s.ToString(), s.Title())));
         kinds.AddRange(lib.Mine.Collections.Select(c => ("c:" + c.Name, c.Name)));
+        return kinds;
+    }
+    /// <summary>A store or a collection has come or gone.</summary>
+    public override bool Stale => base.Stale || !kinds.SequenceEqual(Kinds());
+
+    public LibraryPage()
+    {
+        var lib = Library.Now;
         if (kinds.All(k => k.Item1 != filter)) filter = "all";
         var title = Kit.Row(14, Kit.Title(L("Bibliothek", "Library")), count.With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(0, 0, 0, 6); }));
         var add = Kit.Button(L("Programm hinzufügen", "Add a Program"), "plus", Look.Soft, Pick.Program, 13.5); add.HorizontalAlignment = HorizontalAlignment.Right;

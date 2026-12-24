@@ -339,7 +339,8 @@ public class Tap : Panel
         if (Look is Look.Picture && Steers is null) RenderTransform = Scale(chosen ? 1.07 : bright ? 1.03 : 1);
         if (Look is Look.White or Look.Pill) RenderTransform = Scale(chosen ? 1.06 : 1);
         if (Look is Look.Pill) ZIndex = chosen ? 1 : 0;
-        if (Look is Look.Picture) ZIndex = chosen || bright ? 1 : 0;
+        // Not the covers of Home: they fill the page, and in front they would take every click meant for the buttons below them.
+        if (Look is Look.Picture && Steers is null) ZIndex = chosen || bright ? 1 : 0;
     }
     private static Avalonia.Media.Transformation.TransformOperations Scale(double s) => Avalonia.Media.Transformation.TransformOperations.Parse(FormattableString.Invariant($"scale({s})"));
 
@@ -520,7 +521,15 @@ public sealed class Shelf : Panel
     public Shelf(string title, IEnumerable<Control> items, double gap = 18, Tap? more = null, double side = 48)
     {
         var row = Kit.Row(gap); row.Margin = new(side, 15, side, 16);
-        foreach (var i in items) { i.VerticalAlignment = VerticalAlignment.Top; row.Children.Add(i); }
+        // What can be seen comes at once, the rest a few at a time when nothing moves.
+        var rest = items.GetEnumerator();
+        bool More(int many) { while (many-- > 0) { if (!rest.MoveNext()) return false; rest.Current.VerticalAlignment = VerticalAlignment.Top; row.Children.Add(rest.Current); } return true; }
+        if (More(8)) _ = Fill();
+        async Task Fill()
+        {
+            do { await Task.Delay(30); await MainWindow.Now.Calm(); } while (More(2));
+            if (this.FindAncestorOfType<Page>() is { IsVisible: false } page) MainWindow.Now.Settle(page);
+        }
         var list = new Scroller(row, true) { ClipToBounds = true };
         var head = Kit.Row(14, Kit.T(title, 19, FontWeight.Bold), more); head.Margin = new(side, 0, side, 0);
         Tap Arrow(string icon, HorizontalAlignment at, int way)

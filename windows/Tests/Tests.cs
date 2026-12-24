@@ -415,3 +415,43 @@ public class PictureTests
         Assert.True(Tall(140) > Tall(-140));
     }
 }
+
+public class AgeTests
+{
+    [Theory]
+    [InlineData("16", 16)] [InlineData("e10", 10)] [InlineData("m", 17)] [InlineData("0", 0)] [InlineData("usk12", 12)] [InlineData("rp", null)] [InlineData("99", null)] [InlineData(null, null)]
+    public void Reads_the_words_of_the_boards(string? word, int? years) => Assert.Equal(years, AgeRating.Years(word));
+
+    [Fact] public void Reads_ratings_of_Steam()
+    {
+        var a = AgeRating.Parse(JsonNode.Parse("""{"response":{"store_items":[{"appid":1,"game_rating":{"rating":"16","descriptors":["Gewalt; In-Game Käufe (+zufällige Objekte); Chats"]}},{"appid":2},{"appid":3,"game_rating":{"rating":"12"},"content_descriptorids":[3]},{"appid":7,"game_rating":{"rating":"12","image_url":"public/shared/images/game_ratings/USK/12.png"}}]}}"""), DateTime.UtcNow)!;
+        Assert.Equal(16, a[1].Age); Assert.Equal(3, a[1].Reasons.Length); Assert.Equal(4, a[1].Why().Count); Assert.Equal("default", a[1].Board);
+        Assert.Null(a[2].Age); Assert.Null(a[2].Board);
+        Assert.True(a[3].Raised); Assert.Equal(18, a[3].Age);
+        Assert.Equal("USK", a[7].Board); Assert.False(a[7].Raised);
+        Assert.Null(AgeRating.Parse(null, DateTime.UtcNow));
+    }
+    [Theory] [InlineData(0, 3)] [InlineData(6, 6)] [InlineData(10, 10)] [InlineData(12, 12)] [InlineData(13, 12)] [InlineData(17, 16)] [InlineData(18, 18)] [InlineData(21, 18)]
+    public void Every_age_has_its_seal(int age, int group)
+    {
+        Assert.Equal(group, Seal.Group(age));
+        Assert.All(Seal.Radii(group), r => Assert.InRange(r, 0.6, 1.001));   // never larger than its place
+    }
+    [Fact] public void A_rating_survives_the_disk()
+    {
+        var one = new Dictionary<int, AgeRating> { [5] = new() { Age = 16, Reasons = ["Gewalt"], Board = "USK", At = new(2026, 12, 24, 0, 0, 0, DateTimeKind.Utc) } };
+        var back = System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, AgeRating>>(System.Text.Json.JsonSerializer.Serialize(one, Json.Options), Json.Options)!;
+        Assert.Equal(16, back[5].Age); Assert.Equal("USK", back[5].Board); Assert.Equal(["Gewalt"], back[5].Reasons);
+    }
+}
+
+public class TurningTests
+{
+    [Fact] public void Letters_turn_one_after_the_other_from_the_side_of_the_movement()
+    {
+        double P(double t, int i, int way) => Turning.Part(t, i, 10, way, 0.15, 0.34);
+        Assert.True(P(0.1, 0, 1) > P(0.1, 9, 1)); Assert.True(P(0.1, 9, -1) > P(0.1, 0, -1));
+        Assert.All(Enumerable.Range(0, 10), i => { Assert.Equal(0, P(0, i, 1)); Assert.Equal(1, P(0.4901, i, 1), 6); });
+        Assert.Equal(1, Turning.Part(9, 0, 1, 1, 0.15, 0.34));   // a single letter
+    }
+}

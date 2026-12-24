@@ -36,9 +36,14 @@ public sealed class HomePage : Page
     private readonly Tap covers;
     private readonly Panel hero = new();
     private readonly List<Tap> arrows = [];
-    private readonly TextBlock name = Kit.Title("", 42), line = Kit.T("", 14.5, FontWeight.Medium, 0.62);
-    private readonly StackPanel buttons = Kit.Row(12);
+    private readonly Turning name = new(42, FontWeight.Bold), line = new(14.5, FontWeight.Medium, 0.62);
+    /// <summary>The white button stands exactly below the middle of the name; the age left of it, the dice right.</summary>
+    private readonly Around buttons = new(14);
+    private readonly Seal seal = new(42);
+    private readonly Tap age, dice;
     private Tap? white;
+    private string? whiteSays;
+    private int stood = -1;
     /// <summary>The game that stood in front before a setting made this page anew.</summary>
     private string? keep;
 
@@ -61,8 +66,9 @@ public sealed class HomePage : Page
         covers.Spot = () => new Rect(0, Flow.Top, covers.Bounds.Width, Flow.CoverHeight);   // the page is larger: nothing would lie below it
         Flow.Open = MainWindow.Now.Open;
         Flow.Chose = _ => { Words(); MainWindow.Now.Behind(); };
-        name.HorizontalAlignment = line.HorizontalAlignment = buttons.HorizontalAlignment = HorizontalAlignment.Center;
-        name.MaxWidth = 900;
+        age = new Tap(seal, Look.Bare, () => { if (Flow.Current is { } g && Ages.Of(g) is { } r) Window.Show(Why(g, r)); }) { Corner = 100, Inset = new(4), KeepsColors = true, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetShowDelay(age, 600);
+        dice = Kit.IconButton("dice", L("Was passt heute?", "What fits today?"), () => Window.Show(new Tonight()), Look.Soft, 42).Margin(4, 0, 4, 0);   // as wide as the age on the other side
         hero.Children.Add(covers);
         hero.Children.Add(Kit.Col(5, name, line, buttons.Margin(0, 14, 0, 0)).With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(40, 0, 40, 46); }));
         foreach (var (icon, side, by) in new[] { ("chevron.left", HorizontalAlignment.Left, -1), ("chevron.right", HorizontalAlignment.Right, 1) })
@@ -72,11 +78,11 @@ public sealed class HomePage : Page
         hero.PointerWheelChanged += (_, e) => Flow.Wheel(e);
         Children.Add(hero);
         Library.Now.Changed += Fill;
-        Launcher.Now.Changed += Words;
+        Launcher.Now.Changed += Words; Ages.Changed += Words;
         Fill();
     }
     /// <summary>A setting made this page anew.</summary>
-    public void Retire() { Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Flow.Active = false; }
+    public void Retire() { Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Ages.Changed -= Words; Flow.Active = false; }
     public override void Came() { Flow.Active = true; Flow.Again(); Words(); }
 
     public override void WindowActive(bool yes) { Flow.WindowActive = yes; if (yes) Flow.Again(); }
@@ -92,20 +98,21 @@ public sealed class HomePage : Page
     {
         var lib = Library.Now;
         var recent = lib.Recent();
-        if (!recent.SequenceEqual(Flow.Games)) { Flow.Show(recent, recent.Any(g => g.Id == keep) ? keep : null); keep = null; }
+        if (!recent.SequenceEqual(Flow.Games)) { Flow.Show(recent, recent.Any(g => g.Id == keep) ? keep : null); keep = null; Ages.Need(recent); }
         Words(); MainWindow.Now.Behind();
     }
 
     private void Words()
     {
-        var chosen = KeyCursor.Current is { } now ? buttons.Children.IndexOf(now) : -1;
-        buttons.Children.Clear();
-        if (chosen >= 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && buttons.Children.ElementAtOrDefault(chosen) is Tap same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
+        // The covers' own direction: the next game comes from the right.
+        var way = stood < 0 || !Flow.Active ? 0 : Math.Sign(Flow.Index - stood);
+        stood = Flow.Current is null ? -1 : Flow.Index;
         if (Flow.Current is not { } g)
         {
             covers.KeyStop = false; Flow.InvalidateVisual();
-            name.Text = Library.Now.Loaded ? L("Noch keine Spiele", "No games yet") : "";
-            line.Text = Library.Now.Loaded ? L("Medium findet Spiele von Steam, Epic Games, GOG und itch.io von selbst.", "Medium finds games from Steam, Epic Games, GOG and itch.io by itself.") : "";
+            name.Show(Library.Now.Loaded ? L("Noch keine Spiele", "No games yet") : "", 0);
+            line.Show(Library.Now.Loaded ? L("Medium findet Spiele von Steam, Epic Games, GOG und itch.io von selbst.", "Medium finds games from Steam, Epic Games, GOG and itch.io by itself.") : "", 0);
+            buttons.Children.Clear(); buttons.Main = null; whiteSays = null;
             if (Library.Now.Loaded)
             {
                 buttons.Children.Add(white = Kit.Button(L("Programm hinzufügen", "Add a Program"), "plus", Look.White, Pick.Program, 15));
@@ -117,15 +124,38 @@ public sealed class HomePage : Page
         }
         covers.KeyStop = true;
         foreach (var a in arrows) a.IsVisible = Flow.Games.Count > 1;
-        name.Text = g.Name;
-        name.FontSize = (g.Name.Length > 34 ? 30 : 42) * Settings.Now.TextSize;
-        line.Text = Subline(g);
-        white = PlayButton(g, 16);
+        // The same game with news changes its words in place.
+        name.Show(g.Name, way); line.Show(Subline(g), way);
         Verb = PlayWord(g).Name;
-        buttons.Children.Add(white);
-        if (Flow.Games.Count > 2) buttons.Children.Add(Kit.IconButton("dice", L("Was passt heute?", "What fits today?"), () => Window.Show(new Tonight()), Look.Soft, 40));
+        // The button stays the same one while it says the same: nothing is built for a step.
+        if (whiteSays != Verb)
+        {
+            var chosen = white is not null && KeyCursor.Current == white;
+            var fresh = PlayButton(() => Flow.Current, g, 16);
+            buttons.Children.Clear(); buttons.Children.Add(age); buttons.Children.Add(fresh); buttons.Children.Add(dice);
+            buttons.Main = white = fresh; whiteSays = Verb;
+            if (chosen) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null) KeyCursor.Choose(white, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
+        }
+        dice.IsVisible = Flow.Games.Count > 2;
+        var rating = Ages.Of(g);
+        seal.Show(rating?.Age, way);
+        age.KeyStop = age.IsHitTestVisible = rating is not null;
+        if (rating is null && KeyCursor.Current == age) KeyCursor.Choose(white, false);
+        ToolTip.SetTip(age, rating?.Title); Avalonia.Automation.AutomationProperties.SetName(age, rating?.Title ?? "");
         Hints();
         static void Hints() => Avalonia.Threading.Dispatcher.UIThread.Post(() => MainWindow.Now.PaintHints());
+    }
+    /// <summary>How a game got its age, and why.</summary>
+    private static Dialog Why(Game g, AgeRating r)
+    {
+        var sign = new Seal(92); sign.Show(r.Age, 0);
+        var how = Kit.T(r.How, 14, FontWeight.Normal, 0.85, true).With(t => { t.Width = 330; });
+        var col = Kit.Col(16, Kit.T(g.Name, 14, FontWeight.Medium, 0.7), Kit.Row(22, sign, how));
+        var why = r.Why();
+        col.Children.Add(Kit.T(L("Warum dieses Alter?", "Why This Age?"), 16, FontWeight.Bold).Margin(0, 6, 0, 0));
+        if (why.Count == 0) col.Children.Add(Kit.T(r.Age == 0 ? L("Es kommt nichts vor, was für jüngere Kinder ein Problem wäre.", "Nothing in it would be a problem for younger children.") : L("Steam gibt für dieses Spiel keine Gründe weiter.", "Steam passes on no reasons for this game."), 14, FontWeight.Normal, 0.85, true));
+        foreach (var (title, text) in why.Take(6)) col.Children.Add(Kit.Col(1, Kit.T(title, 14.5, FontWeight.SemiBold), Kit.T(text, 13, FontWeight.Normal, 0.7, true)));
+        return new Dialog(r.Title, col, 500, (L("Verstanden", "Got it"), null));
     }
     /// <summary>Only somebody with a mouse needs them.</summary>
     private void Arrows(bool show) { foreach (var a in arrows) a.Opacity = show ? 1 : 0; }
@@ -140,9 +170,11 @@ public sealed class HomePage : Page
     }
     public static (string Name, string Icon) PlayWord(Game g) => Launcher.Now.Running?.Id == g.Id ? (Launcher.Now.Starting ? L("Startet …", "Starting…") : L("Läuft", "Playing"), "play.fill")
         : g.Installed || g.Link is null ? (L("Spielen", "Play"), "play.fill") : g is { Progress: not null, Store: Store.Steam } ? (L("Bei Steam ansehen", "View in Steam"), "arrow.down.circle") : (L("Installieren", "Install"), "tray.and.arrow.down");
-    public static Tap PlayButton(Game g, double size)
+    public static Tap PlayButton(Game g, double size) => PlayButton(() => g, g, size);
+    /// <summary>`which`: the game that counts when it is pressed.</summary>
+    private static Tap PlayButton(Func<Game?> which, Game now, double size)
     {
-        var (word, icon) = PlayWord(g);
-        return Kit.Button(word, icon, Look.White, () => { if (g is { Installed: false, Progress: not null, Store: Store.Steam }) Opener.Open("steam://open/downloads"); else MainWindow.Now.Play(g); }, size);
+        var (word, icon) = PlayWord(now);
+        return Kit.Button(word, icon, Look.White, () => { if (which() is not { } g) return; if (g is { Installed: false, Progress: not null, Store: Store.Steam }) Opener.Open("steam://open/downloads"); else MainWindow.Now.Play(g); }, size);
     }
 }

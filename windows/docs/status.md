@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-24, version 1.0.1
+← [Medium for Windows](../README.md) · as of 2026-12-24, version 1.0.2
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["85 automatic tests"]
+        A["104 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -27,7 +27,7 @@ flowchart TB
 
 | What | How | Result |
 |---|---|---|
-| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price | automatic tests with made-up files | 85 of 85 pass, on Windows |
+| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings | automatic tests with made-up files | 104 of 104 pass, on Windows |
 | Every page, dialogs, Big Picture | pictures on the PC above at 760 × 560, 1280 × 800 and 1920 × 1080, German and English; each looked at | fine after fixes |
 | Every change of pages and the disc | slow motion, picture by picture | nothing blinks or jumps |
 | Games go first | a real program started through Medium | it gets "above normal", Medium "below normal", afterwards normal again |
@@ -69,11 +69,22 @@ of this version, two of the one before. The screen shows 74 pictures a second.
 | moving fast | 38 and 42 per second, 96 of 123 or more pictures late (over 20 ms) | 75 per second, 0 of 219 late |
 | one by one | 48 and 51 per second | 75 per second, 0 of 483 late |
 
+Version 1.0.2, with the names turning along: 75 per second, 0 of 220 late moving fast, 0 of 481 one by one. The very first run through all covers
+after the start had 5 late pictures of 215.
+
 The cause: Avalonia keeps only 28 MB of pictures on the graphics chip, and the covers of a large window need more, so they were
 sent anew for every picture. Medium now allows 384 MB (`Program.cs`).
 
-Changing pages, same day, same window: 74 pictures a second between Home, Settings and game pages, longest pause 15 to 30 ms. The first
-visit to the Library waits about 0.15 seconds for its covers *before* it moves.
+Changing pages, 1920 × 1040, not on the screen, longest pause between two pictures (13.5 ms is the least possible):
+
+| First visit to | 1.0.1 | 1.0.2, two runs |
+|---|---|---|
+| Library | 130 ms | 16 and 29 ms |
+| Shop, for the second time | 45 ms | 16 ms |
+| Wishlist | 29 ms | 14 and 15 ms |
+| Settings, a game's page | 15 to 27 ms | 16 to 29 ms |
+
+One of the two runs was free of late pictures, the other had single ones (26 to 29 ms).
 
 ## Known limits
 

@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Medium</AssemblyName>
     <RootNamespace>Medium</RootNamespace>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>Medium</Product>
     <Company>Medium</Company>
     <Description>Medium</Description>
@@ -21,6 +21,8 @@
     <!-- No home folder names of the build machine inside the exe. -->
     <PathMap>$(MSBuildProjectDirectory)=/medium</PathMap>
     <Deterministic>true</Deterministic>
+    <!-- Measuring its own code in order to improve it later costs time in the first minutes, exactly when pages open for the first time. -->
+    <TieredPGO>false</TieredPGO>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <DebugType>none</DebugType>

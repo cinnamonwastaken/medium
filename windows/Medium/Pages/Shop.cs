@@ -25,9 +25,28 @@ public sealed class ShopPage : Page
     public override Page Fresh() => new ShopPage();
     private static Control Note(string text) => Kit.T(text, 15, FontWeight.Medium, 0.6, true).Margin(48, 0, 48, 0);
 
+    /// <summary>When and for whom the shelves were filled: the page stays, prices and suggestions do not.</summary>
+    private DateTime filled;
+    private string filledFor = "";
+    private static string Who() => $"{DateTime.Today:d} {System.Text.Json.JsonSerializer.Serialize(Settings.Now.Taste)} {Library.Now.Games.Count(g => g.SteamId is not null)}";
+    private bool been;
+    public override void Came() { if (been && (DateTime.UtcNow - filled > TimeSpan.FromMinutes(30) || filledFor != Who())) Fill(); been = true; }
+    /// <summary>Adds something once nothing moves; false: another list is wanted by now.</summary>
+    private async Task<bool> Put(int mine, Func<Control> what, Control? instead = null)
+    {
+        await Window.Calm();
+        if (mine != asked) return false;
+        if (instead is not null) body.Children.Remove(instead);
+        body.Children.Add(IsVisible ? what().Appear() : what());
+        Window.Settle(this);
+        await Task.Delay(IsVisible ? 40 : 10);
+        return mine == asked;
+    }
+
     private async void Fill()
     {
         var mine = ++asked;
+        filled = DateTime.UtcNow; filledFor = Who();
         body.Children.Clear();
         var wait = Note(L("Wird geladen …", "Loading…"));
         body.Children.Add(wait);
@@ -37,8 +56,8 @@ public sealed class ShopPage : Page
             if (await Picks.ForYou() is { Count: > 4 } mineToo)
             {
                 if (mine != asked) return;
-                body.Children.Remove(wait); any = true;
-                body.Children.Add(new Shelf(Settings.Now.Taste.Name is { Length: > 0 } who ? L($"Für dich, {who}", $"For You, {who}") : L("Für dich", "For You"), mineToo.Select(p => (Control)Kit.Col(2, Tiles.Wide(p.Item), Kit.T(p.Why, 12, FontWeight.Medium, 0.55).With(t => t.Width = 268)))).Appear());
+                any = true;
+                if (!await Put(mine, () => new Shelf(Settings.Now.Taste.Name is { Length: > 0 } who ? L($"Für dich, {who}", $"For You, {who}") : L("Für dich", "For You"), mineToo.Select(p => (Control)Kit.Col(2, Tiles.Wide(p.Item), Kit.T(p.Why, 12, FontWeight.Medium, 0.55).With(t => t.Width = 268)))), wait)) return;
             }
             if (mine != asked) return;
             (SteamShop.List, string)[] all = [(SteamShop.List.Top, L("Topseller", "Top Sellers")), (SteamShop.List.Deals, L("Angebote", "Deals")), (SteamShop.List.New, L("Neu und beliebt", "New and Popular")), (SteamShop.List.Soon, L("Bald", "Coming Soon"))];
@@ -48,20 +67,23 @@ public sealed class ShopPage : Page
                 if (mine != asked) return;
                 if (found is null && !any) break;   // no answer: the other lists would only wait as long
                 if (found is not { Length: > 0 }) continue;
-                body.Children.Remove(wait); any = true;
-                body.Children.Add(new Shelf(title, found.Take(24).Select(i => Tiles.Wide(i, which == SteamShop.List.Top ? 340 : 268))).Appear());
+                any = true;
+                if (!await Put(mine, () => new Shelf(title, found.Take(24).Select(i => Tiles.Wide(i, which == SteamShop.List.Top ? 340 : 268))), wait)) return;
             }
             if (any)
             {
                 await Alike(mine);
-                if (mine == asked && Settings.Now.Taste.Empty) body.Children.Add(Kit.Button(L("Sag Medium, was du gern spielst", "Tell Medium What You Like to Play"), "dice", Look.Soft, Window.Introduce).Margin(48));
+                if (mine == asked && Settings.Now.Taste.Empty) await Put(mine, () => Kit.Button(L("Sag Medium, was du gern spielst", "Tell Medium What You Like to Play"), "dice", Look.Soft, Window.Introduce).Margin(48));
                 return;
             }
+            filled = default;   // the next visit asks again
             ((TextBlock)wait).Text = L("Steam antwortet gerade nicht. Schau später noch einmal vorbei.", "Steam is not answering right now. Try again later.");
             return;
         }
         var free = await Offers.Free();
+        await Window.Calm();
         if (mine != asked) return;
+        if (free.Missing.Count > 0) filled = default;
         body.Children.Clear();
         foreach (var s in new[] { Store.Epic, Store.Steam, Store.Gog })
         {
@@ -81,7 +103,7 @@ public sealed class ShopPage : Page
             if (await SteamShop.One(g.SteamId!.Value) is not [{ Tags.Length: > 1 } me] || await SteamShop.Tagged([.. me.Tags.Take(2)]) is not { } like) continue;
             if (mine != asked) return;
             var fresh = like.Where(i => !Library.Now.Has(i.Id) && i.Id != g.SteamId).Take(16).ToList();
-            if (fresh.Count > 4) body.Children.Add(new Shelf(L($"Weil du {g.Name} spielst", $"Because you play {g.Name}"), fresh.Select(i => Tiles.Wide(i))));
+            if (fresh.Count > 4 && !await Put(mine, () => new Shelf(L($"Weil du {g.Name} spielst", $"Because you play {g.Name}"), fresh.Select(i => Tiles.Wide(i))))) return;
         }
     }
 
@@ -117,14 +139,26 @@ public sealed class WishPage : Page
         var steam = await SteamAccount.Wishes();
         var ids = Library.Now.Mine.Wishes.Concat(steam ?? []).Distinct().Where(i => !Library.Now.Has(i)).Take(200).ToArray();
         ShopItem[]? items = ids.Length == 0 ? steam is null && SteamAccount.SignedIn ? null : [] : await SteamShop.Items(ids);
+        await Window.Calm();
         if (mine != asked) return;
         none.IsVisible = items is not { Length: > 0 };
         none.Text = items is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L("Noch leer. Das Herz auf der Seite eines Spiels aus dem Shop setzt es auf diese Liste. Bist du mit Steam verbunden, steht auch deine Steam-Wunschliste hier.", "Still empty. The heart on a shop game’s page puts it on this list. If Steam is connected, your Steam wishlist is here too.");
-        if (grid.Children.Count == 0) grid.Appear();
-        grid.Children.Clear();
         // What is on sale comes first.
-        foreach (var i in (items ?? []).OrderByDescending(i => i.Price?.Discount > 0)) grid.Children.Add(Tiles.Wide(i).With(t => t.Margin = new(0, 0, 20, 26)));
+        var all = (items ?? []).OrderByDescending(i => i.Price?.Discount > 0).ToList();
+        var says = string.Join("|", all.Select(i => $"{i.Id} {i.PriceText} {i.Price?.Discount} {i.Name}"));
+        if (says == shown && (all.Count == 0 || grid.Children.Count > 0)) return;   // the same as before: nothing to build
+        shown = says;
+        if (grid.Children.Count == 0 && IsVisible) grid.Appear();
+        grid.Children.Clear();
+        foreach (var (i, n) in all.Select((i, n) => (i, n)))
+        {
+            // First what can be seen, then a few at a time.
+            if (n >= 16 && n % 4 == 0) { await Task.Delay(20); await Window.Calm(); if (mine != asked) { shown = ""; return; } }
+            grid.Children.Add(Tiles.Wide(i).With(t => t.Margin = new(0, 0, 20, 26)));
+        }
+        Window.Settle(this);
     }
+    private string shown = "";
 }
 
 public sealed class SearchPage : Page
