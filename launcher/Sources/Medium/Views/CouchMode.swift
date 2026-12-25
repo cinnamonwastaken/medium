@@ -58,7 +58,7 @@ final class Couch {
 
     /// Steam opens windows of its own. From the sofa nobody can put them away.
     private func cameForward(_ path: String) {
-        guard on, !isPlaying, !steamAsks, !ControllerMonitor.shared.pads.isEmpty, path.hasPrefix(Paths.support.path),
+        guard on, !isPlaying, !steamAsks, ControllerMonitor.hasPad, path.hasPrefix(Paths.support.path),
               CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .leftMouseDown) > 2 else { return }
         Task { try? await Task.sleep(for: .milliseconds(300)); if on, !isPlaying, !NSApp.isActive { bringBack() } }
     }

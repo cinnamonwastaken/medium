@@ -134,10 +134,10 @@ public class LibraryTests : InFolder
     [Fact] public void An_own_program_that_is_gone_counts_as_not_installed() => Assert.False(Assert.Single(Library.Merge([], [], new() { Own = [new() { Id = "own:a", Name = "x", Exe = "/gone.exe" }] })).Installed);
     [Theory] [InlineData("Pok\u00C3\u00A9 Game\u00C2\u00AE", "Poké Game")] [InlineData("Café Zoë", "Café Zoë")] [InlineData("Über™", "Über")] [InlineData("Ори", "Ори")]
     public void Names_in_the_wrong_alphabet_are_mended(string name, string right) => Assert.Equal(right, Library.Mended(name));
-    [Fact] public void A_missing_program_says_so_instead_of_starting()
+    [Fact] public async Task A_missing_program_says_so_instead_of_starting()
     {
         Text.Use("en");
-        Assert.Contains("gone", new Launcher().Play(new Game { Id = "own:a", Name = "x", Store = Store.Own, Exe = "/gone.exe" }));
+        Assert.Contains("gone", await new Launcher().Play(new Game { Id = "own:a", Name = "x", Store = Store.Own, Exe = "/gone.exe" }));
     }
 }
 
@@ -453,5 +453,117 @@ public class TurningTests
         Assert.True(P(0.1, 0, 1) > P(0.1, 9, 1)); Assert.True(P(0.1, 9, -1) > P(0.1, 0, -1));
         Assert.All(Enumerable.Range(0, 10), i => { Assert.Equal(0, P(0, i, 1)); Assert.Equal(1, P(0.4901, i, 1), 6); });
         Assert.Equal(1, Turning.Part(9, 0, 1, 1, 0.15, 0.34));   // a single letter
+    }
+    [Fact] public void One_number_leaves_before_the_next_one_comes()
+    {
+        var s = new Seal(42);
+        s.Show(16, 0); Assert.Equal((16, 1.0), s.Face);
+        s.Show(18, 1); s.Step(0.05);
+        Assert.Equal(16, s.Face.Number); Assert.InRange(s.Face.Facing, 0.5, 0.6);
+        s.Show(6, 1); s.Step(0.02);   // flicked on: the old number goes on leaving instead of standing there again
+        Assert.Equal(16, s.Face.Number); Assert.InRange(s.Face.Facing, 0.3, 0.4);
+        s.Step(0.05); Assert.Equal((6, 0.0), s.Face);
+        s.Step(0.3); Assert.Equal((6, 1.0), s.Face);
+        s.Show(null, 1); s.Step(0.05); Assert.Equal(6, s.Face.Number);
+    }
+}
+
+public class PhoneTests
+{
+    [Fact] public async Task GivesOnlyTheGamesFolder()
+    {
+        Assert.Null(PhoneFiles.RootOf(@"C:\Users\x\Downloads\setup.exe")); Assert.Null(PhoneFiles.RootOf(@"C:\Users\x\a.exe")); Assert.Null(PhoneFiles.RootOf(@"D:\a.exe"));
+        Assert.Null(PhoneFiles.RootOf(@"C:\Windows\notepad.exe")); Assert.Null(PhoneFiles.RootOf(@"C:\Program Files\a.exe")); Assert.Null(PhoneFiles.RootOf(@"D:\Games\a.exe")); Assert.Null(PhoneFiles.RootOf(@"C:\Users\x\OneDrive\a.exe"));
+        var dir = Directory.CreateTempSubdirectory("files").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(dir, "Data")); File.WriteAllText(Path.Combine(dir, "Data", "a.txt"), "hello"); File.WriteAllText(Path.Combine(dir, "g.exe"), "MZ");
+            var f = PhoneFiles.Read(dir, Path.Combine(dir, "g.exe"))!;
+            Assert.Equal("g.exe", f.Exe); Assert.Equal(["Data/a.txt", "g.exe"], f.List.Select(x => x.Path).Order());
+            var n = f.List.FindIndex(x => x.Path == "Data/a.txt");
+            Assert.Equal("ell"u8.ToArray(), await f.Piece(n, 1, 3)); Assert.Equal("o"u8.ToArray(), await f.Piece(n, 4, 100)); Assert.Null(await f.Piece(9, 0, 1)); Assert.Null(await f.Piece(n, 0, 2 << 20));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    private static readonly byte[] secret = [.. Enumerable.Range(0, 32).Select(i => (byte)i)], salt = [.. Enumerable.Range(100, 32).Select(i => (byte)i)];
+
+    /// <summary>The same numbers as in the Mac's and the phone's tests: all three have to understand each other.</summary>
+    [Fact] public void The_phone_and_the_Mac_seal_the_same_way()
+    {
+        var k = Wire.Key(secret, salt, "medium c2s");
+        var d = Wire.Seal("hello"u8, k, 258);
+        Assert.Equal("0d9b76c99dac35b0044a40a2a13e7749e6ec77a3da", Convert.ToHexStringLower(d));
+        Assert.Equal("hello"u8.ToArray(), Wire.Open(d, k, 258));
+        Assert.Null(Wire.Open(d, k, 259)); d[0] ^= 1; Assert.Null(Wire.Open(d, k, 258)); Assert.Null(Wire.Open([1, 2], k, 0));
+    }
+    [Fact] public void A_controller_survives_the_way()
+    {
+        var s = new PadState(0x1408, 7, 255, -32768, 32767, 1, -1); var b = new byte[12]; s.Write(b);
+        Assert.Equal(s, PadState.Read(b));
+        // Size, number, then the state: what the driver expects.
+        var r = VirtualPadReport(3, s); Assert.Equal([20, 0, 0, 0, 3, 0, 0, 0], r[..8]); Assert.Equal(b, r[8..]);
+    }
+#pragma warning disable CA1416   // only bytes, no driver
+    private static byte[] VirtualPadReport(int n, PadState s) => VirtualPad.Report(n, s);
+    [Fact] public void The_driver_is_asked_with_its_own_numbers() { Assert.Equal(0x2AA004u, VirtualPad.Code(0x801)); Assert.Equal(0x2AE804u, VirtualPad.Code(0xA01, true)); Assert.Equal(0x2AA808u, VirtualPad.Code(0xA02)); }
+#pragma warning restore CA1416
+
+    /// <summary>A phone made of a few lines.</summary>
+    private sealed class Fake : IDisposable
+    {
+        private readonly System.Net.Sockets.TcpClient c = new(); private readonly System.Net.Sockets.UdpClient u = new();
+        private readonly int port; private byte[] c2s = [], s2c = [], udp = [], tag = []; private ulong sent, got;
+        public Fake(int port) { this.port = port; c.Connect("127.0.0.1", port); c.ReceiveTimeout = 4000; }
+        private void Out(byte[] d) { var h = new byte[4]; System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(h, (uint)d.Length); c.GetStream().Write([.. h, .. d]); }
+        private byte[]? In() { try { var h = new byte[4]; c.GetStream().ReadExactly(h); var d = new byte[System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(h)]; c.GetStream().ReadExactly(d); return d; } catch (IOException) { return null; } }
+        public System.Text.Json.Nodes.JsonNode? Greet(byte[] key, bool pair, string id = "phone-0001")
+        {
+            var n = new byte[16]; Random.Shared.NextBytes(n);
+            Out(System.Text.Encoding.UTF8.GetBytes($$"""{"v":1,"i":"{{id}}","n":"{{Convert.ToBase64String(n)}}","pair":{{(pair ? "true" : "false")}}}"""));
+            if (Json.Parse(In()).At("n").Str() is not { } m) return null;
+            byte[] both = [.. n, .. Convert.FromBase64String(m)];
+            c2s = Wire.Key(key, both, "medium c2s"); s2c = Wire.Key(key, both, "medium s2c"); udp = Wire.Key(key, both, "medium udp");
+            Say("""{"t":"hello","name":"Test"}""");
+            var w = Hear(); tag = Convert.FromBase64String(w.At("tag").Str() ?? ""); return w;
+        }
+        public void Say(string s) => Out(Wire.Seal(System.Text.Encoding.UTF8.GetBytes(s), c2s, sent++));
+        public System.Text.Json.Nodes.JsonNode? Hear() => In() is { } d ? Json.Parse(Wire.Open(d, s2c, got++)) : null;
+        public void Press(ushort buttons, ulong n, bool spoil = false)
+        {
+            var b = new byte[14]; new PadState(buttons, 0, 0, 0, 0, 0, 0).Write(b); var d = Wire.Seal(b, udp, n); if (spoil) d[3] ^= 1;
+            var no = new byte[8]; System.Buffers.Binary.BinaryPrimitives.WriteUInt64BigEndian(no, n);
+            u.Send([1, .. tag, .. no, .. d], "127.0.0.1", port);
+        }
+        public byte[] Find(byte[] key) { var n = new byte[16]; u.Client.ReceiveTimeout = 2000; u.Send([2, .. n, .. Wire.Sign(key, "find", n)], "127.0.0.1", port); System.Net.IPEndPoint? from = null; return u.Receive(ref from); }
+        public void Dispose() { c.Dispose(); u.Dispose(); }
+    }
+
+    [Fact] public async Task A_phone_pairs_once_and_comes_back_with_its_own_key()
+    {
+        var s = new PhoneServer(0); Phone? paired = null; var pads = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+        s.Paired += p => paired = p; s.Pad += (_, p) => pads.Enqueue(p.Buttons); s.Message += (l, m) => { if (m.At("t").Str() == "library") s.Post(l, new System.Text.Json.Nodes.JsonObject { ["t"] = "library" }); };
+        s.Know([], secret); Assert.True(s.Start());
+        try
+        {
+            using (var wrong = new Fake(s.Bound)) Assert.Null(wrong.Greet(salt, true));   // another key gets nothing
+            Assert.Null(paired);
+            byte[] key;
+            using (var a = new Fake(s.Bound)) { var w = a.Greet(secret, true); key = Convert.FromBase64String(w.At("key").Str()!); Assert.Equal("windows", w.At("platform").Str()); a.Say("""{"t":"library"}"""); Assert.Equal("library", a.Hear().At("t").Str()); }
+            using (var again = new Fake(s.Bound)) Assert.Null(again.Greet(secret, true, "phone-0002"));   // the picture has done its work
+            Assert.Equal(key, paired!.Key); Assert.Equal("Test", paired.Name);
+            using var b = new Fake(s.Bound);
+            Assert.Null(b.Greet(key, false).At("key"));
+            Assert.Equal((byte[])[3, .. Wire.Sign(key, "here", new byte[16])], b.Find(key));
+            b.Press(0x1000, 5); await Task.Delay(60); b.Press(0x2000, 5); b.Press(0x4000, 4); b.Press(0x8000, 6, true); await Task.Delay(900);
+            Assert.Equal([0x1000, 0], pads.ToArray());   // repeated, old and changed ones are dropped; silence lets go
+        }
+        finally { s.Stop(); }
+    }
+    [Fact] public void Friends_come_in_the_order_people_look_for_them()
+    {
+        var f = SteamAccount.ParseFriends(Json.Parse("""{"response":{"accounts":[{"public_data":{"steamid":"1","persona_name":"A","sha_digest_avatar":"AQIDBAUGBwgJCgsMDQ4PEBESExQ="},"private_data":{"persona_state":1,"game_id":"1145360","game_extra_info":"Hades"}},{"public_data":{"steamid":"2","persona_name":"B"},"private_data":{"persona_state":0,"last_seen_online":99}},{"public_data":{"steamid":"3"}}]}}"""u8.ToArray()));
+        Assert.Equal([0, 3], f.Select(x => x.State)); Assert.Equal(1145360, f[0].App); Assert.Equal(99, f[1].Seen);
+        Assert.Equal("https://avatars.fastly.steamstatic.com/0102030405060708090a0b0c0d0e0f1011121314_full.jpg", f[0].Avatar);
     }
 }

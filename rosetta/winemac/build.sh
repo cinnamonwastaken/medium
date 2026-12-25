@@ -1,6 +1,7 @@
 #!/bin/bash
-# Builds Wine's x86-64 macOS display driver (winemac.so) for Medium's Rosetta backend, from WineHQ's
-# wine-11.23 source plus five patches:
+# Builds two of Wine's files for Medium's Rosetta backend, from WineHQ's wine-11.23 source plus six
+# patches: the x86-64 macOS display driver (winemac.so) and wow64cpu.dll (a Windows DLL), which
+# switches between 32-bit and 64-bit code:
 #   0001  wine-staging's no-flicker patch (the only staging patch to winemac.drv; Gcenx's
 #         wine-staging 11.23 build has it, so the driver matches the rest of that Wine)
 #   0002  Medium's export of macdrv_functions for DXMT (D3D10/11 on Metal). Without it DXMT finds
@@ -9,11 +10,14 @@
 #   0004  Playing with the trackpad: two fingers turn the camera, keys act as mouse buttons, per game from
 #         C:\medium\trackpad\<exe>.conf (nothing changes without that file).
 #   0005  A frame limit that can change while a game runs, from C:\medium\limit\<exe>.
+#   0006  wow64cpu.dll checks every switch between 32-bit and 64-bit code and repeats it when Rosetta
+#         missed it. Without it 32-bit games crash (0xC0000005), mostly while Direct3D 9 starts OpenGL.
 # The result replaces lib/wine/x86_64-unix/winemac.so in ~/Library/Application Support/Medium/Rosetta
 # (RosettaRuntime.installDriver). It is an x86-64 Mach-O, run by Rosetta like the Wine it belongs to.
+# wow64cpu.dll replaces the one in lib/wine/x86_64-windows (RosettaRuntime.installModeSwitch).
 #
 # Needs: Rosetta 2, Xcode's clang, Homebrew bison (>= 3), llvm-mingw (build/runtime/tools, from
-# ci/build-runtime.sh). Output: build/rosetta/winemac.so. Takes about a minute on an M5.
+# ci/build-runtime.sh). Output: build/rosetta/winemac.so and wow64cpu.dll. Takes about a minute on an M5.
 set -euo pipefail
 
 VERSION=11.23
@@ -48,8 +52,11 @@ arch -x86_64 /bin/bash "../wine-$VERSION/configure" \
     --without-gphoto --without-usb --without-v4l2 --without-pcap --without-krb5 --without-gssapi \
     --without-netapi --without-capi --without-oss --without-freetype --without-gnutls --without-ffmpeg \
     > configure.log
-arch -x86_64 make -j"$(sysctl -n hw.ncpu)" dlls/winemac.drv/winemac.so > make.log
+DLL=dlls/wow64cpu/x86_64-windows/wow64cpu.dll
+arch -x86_64 make -j"${MEDIUM_JOBS:-$(sysctl -n hw.ncpu)}" dlls/winemac.drv/winemac.so $DLL > make.log
 nm -gU dlls/winemac.drv/winemac.so | grep -q " _macdrv_functions$"
 cp dlls/winemac.drv/winemac.so "$OUT"
 codesign -s - -f "$OUT"
-echo "built $OUT"
+# Without debug symbols: they name this Mac's folders.
+"$MINGW/llvm-strip" -o "$(dirname "$OUT")/wow64cpu.dll" $DLL
+echo "built $OUT and wow64cpu.dll"

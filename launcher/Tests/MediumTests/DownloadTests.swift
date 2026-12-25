@@ -69,3 +69,30 @@ private let log = """
     try b.write(contentsOf: Data("four\n".utf8))
     #expect(LogDoctor.tail(of: url) == "four\n" && LogDoctor.tail(of: url, from: 100) == "four\n")
 }
+
+@Test func steamSaysHowAGameEnded() {
+    let log = """
+    [2026-12-24 19:19:14] AppID 620 adding PID 1412 as a tracked process ""C:\\portal2.exe" -steam"
+    [2026-12-24 19:19:22] AppID 620 no longer tracking PID 1412, exit code -1073741819
+    [2026-12-24 19:30:00] AppID 6200 no longer tracking PID 9, exit code 0
+    [2026-12-24 20:00:09] AppID 620 no longer tracking PID 1500, exit code 1
+    """
+    #expect(LogDoctor.steamExit(log, app: 620, since: date("2026-12-24 19:19:15")) == -1073741819)   // a crash counts more than a later 1
+    #expect(LogDoctor.steamExit(log, app: 620, since: date("2026-12-24 20:00:00")) == 1)
+    #expect(LogDoctor.steamExit(log, app: 620, since: date("2026-12-24 21:00:00")) == nil)
+    #expect(LogDoctor.isCrash(-1073741819) && LogDoctor.isCrash(-1073741783) && !LogDoctor.isCrash(1) && !LogDoctor.isCrash(-1) && !LogDoctor.isCrash(0))
+    var game = Game(name: "P", exePath: "/x/portal2.exe", bottleID: UUID())
+    game.steamAppID = 620
+    #expect(LogDoctor.diagnose(log: "nothing here", .init(game: game, exitCode: -1073741819))?.fix == .verifyFiles(620))
+    #expect(LogDoctor.diagnose(log: "nothing here", .init(game: game, exitCode: 1)) == nil)
+}
+
+@Test func aGameThatEndsAtOnceIsNoticed() {
+    let text = """
+    [2026-12-22 15:00:00] AppID 9 state changed : Fully Installed,App Running,
+    [2026-12-22 15:00:00] AppID 9 state changed : Fully Installed,
+    [2026-12-22 15:00:05] AppID 8 state changed : Fully Installed,App Running,
+    """
+    let l = SteamLog.parse(text, since: nil)
+    #expect(l.pastRuns == [9: date("2026-12-22 15:00:00")] && l.runningApps == [8])
+}

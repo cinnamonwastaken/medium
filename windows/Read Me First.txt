@@ -13,6 +13,10 @@ LINKING STEAM (optional)
    Settings > Stores > Connect. Scan the code with the Steam app on your phone. You then also see
    games that are not installed. Medium never sees your password.
 
+PHONE (optional)
+   Settings > Playing > Phone. With the Medium app for Android you start games from the phone and use it
+   as a controller for Medium. Games see it only with the free ViGEmBus driver, which you install yourself.
+
 KEYS                              CONTROLLER (Xbox or compatible)
    Arrows or WASD   move             Stick or D-pad   move
    Enter            play, select     A                play, select

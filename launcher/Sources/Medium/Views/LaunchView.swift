@@ -67,7 +67,7 @@ struct LaunchView: View {
                             Button("Start abbrechen") { store.cancelStart(game.id); close() }.buttonStyle(SoftButtonStyle())
                         }
                         .transition(.opacity)
-                        if !ControllerMonitor.shared.pads.isEmpty {
+                        if ControllerMonitor.hasPad {
                             HStack(spacing: 26) {
                                 if !store.family.isOn { PadHint(key: .confirm, text: L("Steam zeigen")) }
                                 PadHint(key: .mark, text: L("Start abbrechen"))

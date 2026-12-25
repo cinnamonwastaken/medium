@@ -1,0 +1,91 @@
+Rosetta 2 sometimes ignores the mode change of a far jump between 32-bit and 64-bit code: check the
+mode after each one and jump again. Without it 32-bit games crash while OpenGL starts (Direct3D 9).
+
+--- a/dlls/wow64cpu/cpu.c
++++ b/dlls/wow64cpu/cpu.c
+@@ -46,7 +46,7 @@
+ };
+ #pragma pack(pop)
+ 
+-static BYTE DECLSPEC_ALIGN(4096) code_buffer[0x1000];
++BYTE DECLSPEC_ALIGN(4096) code_buffer[0x1000];
+ 
+ UINT cs32_sel = 0;
+ UINT ss32_sel = 0;
+@@ -162,6 +162,34 @@
+     }
+     /* FIXME: xstate */
+ }
++
++
++/* Rosetta 2 now and then ignores the mode change of a far jump: it goes to the right address but
++ * decodes the code there in the old mode. Jumping once more works. So both ends of the switch look
++ * at their mode first, with bytes that mean something else in each of them.
++ *
++ * CHECK_64: 0x4a is a REX prefix in 64-bit mode and "decl %edx" in 32-bit mode. In 32-bit mode it
++ * goes back to the far jump that led here; nothing but %edx and the flags has changed. */
++#define CHECK_64(thunk) \
++                   "xorl %edx,%edx\n\t" \
++                   ".byte 0x4a,0x85,0xd2\n\t"    /* 64: testq %rdx,%rdx  32: decl %edx; testl %edx,%edx */ \
++                   "jnz " thunk "\n\t"
++
++C_ASSERT( sizeof(struct thunk_32to64) == 12 );
++
++/**********************************************************************
++ *           enter_32
++ *
++ * First code after the far jump to 32-bit mode; continues at %edx. Still in 64-bit mode, %r14 is
++ * the 64-bit stack with the far pointer.
++ */
++extern void enter_32(void);
++__ASM_GLOBAL_FUNC( enter_32,
++                   "xorl %ecx,%ecx\n\t"
++                   ".byte 0x49,0x85,0xc9\n\t"    /* 64: testq %rcx,%r9  32: decl %ecx; testl %ecx,%ecx */
++                   "jz 1f\n\t"
++                   ".byte 0xff,0xe2\n"           /* 32: jmp *%edx */
++                   "1:\tljmp *(%r14)" )
+ 
+ 
+ /**********************************************************************
+@@ -178,6 +206,7 @@
+                    ".seh_pushreg %rdi\n\t"
+                    ".seh_stackalloc 0x28\n\t"
+                    ".seh_endprologue\n\t"
++                   CHECK_64( "code_buffer" )
+                    "xchgq %r14,%rsp\n\t"
+                    "movl %edi,0x9c(%r13)\n\t"   /* context->Edi */
+                    "movl %esi,0xa0(%r13)\n\t"   /* context->Esi */
+@@ -204,10 +233,11 @@
+                    "movl 0xb4(%r13),%ebp\n\t"   /* context->Ebp */
+                    "btrl $0,-4(%r13)\n\t"       /* cpu->Flags & WOW64_CPURESERVED_FLAG_RESET_STATE */
+                    "jc .Lsyscall_32to64_return\n\t"
+-                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip */
++                   "leaq enter_32(%rip),%rdx\n\t"
+                    "movl %edx,(%rsp)\n\t"
+                    "movl 0xbc(%r13),%edx\n\t"   /* context->SegCs */
+                    "movl %edx,4(%rsp)\n\t"
++                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip, for enter_32 */
+                    "movl 0xc4(%r13),%r14d\n\t"  /* context->Esp */
+                    "xchgq %r14,%rsp\n\t"
+                    "ljmp *(%r14)\n"
+@@ -246,6 +276,7 @@
+                    ".seh_pushreg %rdi\n\t"
+                    ".seh_stackalloc 0x28\n\t"
+                    ".seh_endprologue\n\t"
++                   CHECK_64( "code_buffer+12" )
+                    "xchgq %r14,%rsp\n\t"
+                    "movl %edi,0x9c(%r13)\n\t"   /* context->Edi */
+                    "movl %esi,0xa0(%r13)\n\t"   /* context->Esi */
+@@ -264,10 +295,11 @@
+                    "movl %eax,0xb0(%r13)\n\t"   /* context->Eax */
+                    "btrl $0,-4(%r13)\n\t"       /* cpu->Flags & WOW64_CPURESERVED_FLAG_RESET_STATE */
+                    "jc .Lsyscall_32to64_return\n\t"
+-                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip */
++                   "leaq enter_32(%rip),%rdx\n\t"
+                    "movl %edx,(%rsp)\n\t"
+                    "movl 0xbc(%r13),%edx\n\t"   /* context->SegCs */
+                    "movl %edx,4(%rsp)\n\t"
++                   "movl 0xb8(%r13),%edx\n\t"   /* context->Eip, for enter_32 */
+                    "movl 0xc4(%r13),%r14d\n\t"  /* context->Esp */
+                    "xchgq %r14,%rsp\n\t"
+                    "ljmp *(%r14)" )

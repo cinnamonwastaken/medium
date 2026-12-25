@@ -189,7 +189,7 @@ public sealed partial class Launcher
     private CancellationTokenSource? watch;
 
     /// <summary>null = on its way; else what went wrong.</summary>
-    public string? Play(Game g)
+    public async Task<string?> Play(Game g)
     {
         // Started, but nothing came of it (cancelled in the store, crashed at once): then it may be tried again.
         if (Running?.Id == g.Id && !lost && (!Starting || Environment.TickCount64 - began < 10_000)) return null;
@@ -201,10 +201,11 @@ public sealed partial class Launcher
         }
         else
         {
-            if (g.Exe is null || !File.Exists(g.Exe)) return Text.L("Das Programm ist nicht mehr da. Vielleicht wurde es verschoben oder gelöscht.", "The program is gone. Maybe it was moved or deleted.");
+            if (g.Exe is not { } exe || !await Task.Run(() => File.Exists(exe))) return Text.L("Das Programm ist nicht mehr da. Vielleicht wurde es verschoben oder gelöscht.", "The program is gone. Maybe it was moved or deleted.");
             try
             {
-                fresh = Process.Start(new ProcessStartInfo(g.Exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(g.Exe) ?? "" });
+                // A drive that wakes up or Windows' own question may take a while: the window must not stand still.
+                fresh = await Task.Run(() => Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(exe) ?? "" }));
             }
             catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return ""; }   // the user said no to Windows' question
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("play", e.Message); return Text.L("Windows konnte das Spiel nicht starten: ", "Windows could not start the game: ") + e.Message; }
@@ -265,6 +266,17 @@ public sealed partial class Launcher
         Boost.End();
         Changed?.Invoke();
         if (g.Store == Store.Steam) { await Task.Delay(4000, CancellationToken.None); await Library.Now.Refresh(); }   // Steam writes the time a little later
+    }
+
+    /// <summary>Asks the running game to close, as its window's X would. Medium never ends one by force: it might lose what was not saved.</summary>
+    public async Task Quit()
+    {
+        if (Running is not { } g || !OperatingSystem.IsWindows()) return;
+        await Task.Run(() =>
+        {
+            foreach (var id in Programs(g))
+                try { using var p = Process.GetProcessById(id); p.CloseMainWindow(); } catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        });
     }
 
     private bool Alive(Game g)

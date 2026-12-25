@@ -104,7 +104,7 @@ private struct ModPick: ViewModifier {
     @Binding var isPresented: Bool
     var add: ([URL]) -> Void
     func body(content: Content) -> some View {
-        if Couch.shared.on, !ControllerMonitor.shared.pads.isEmpty {
+        if Couch.shared.on, ControllerMonitor.hasPad {
             content.picksFile(isPresented: $isPresented, kinds: ["zip", "7z", "rar", "pak", "dll", "asi", "ini"], folders: true, title: L("Mod hinzufügen")) { add([$0]) }
         } else {
             content.fileImporter(isPresented: $isPresented, allowedContentTypes: [.item, .folder], allowsMultipleSelection: true) { r in if case .success(let u) = r { add(u) } }

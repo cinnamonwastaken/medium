@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-24, version 1.0.2
+← [Medium for Windows](../README.md) · as of 2026-12-25, version 1.0.3
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["104 automatic tests"]
+        A["111 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -27,7 +27,8 @@ flowchart TB
 
 | What | How | Result |
 |---|---|---|
-| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings | automatic tests with made-up files | 104 of 104 pass, on Windows |
+| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection | automatic tests with made-up files | 111 of 111 pass, on the Mac (104 of them earlier on Windows) |
+| Pairing a phone, its library, steering Medium with it | the Android app in an emulator, the Windows edition run on a Mac | works |
 | Every page, dialogs, Big Picture | pictures on the PC above at 760 × 560, 1280 × 800 and 1920 × 1080, German and English; each looked at | fine after fixes |
 | Every change of pages and the disc | slow motion, picture by picture | nothing blinks or jumps |
 | Games go first | a real program started through Medium | it gets "above normal", Medium "below normal", afterwards normal again |
@@ -55,6 +56,12 @@ flowchart TB
 - [ ] Xbox controller, also unplugging and plugging in
 - [ ] Switching to the fastest power plan and back (reading the plan is tested, changing it is not)
 - [ ] How much faster a game starts when Medium woke Steam before, and what the priority brings in a game
+- [ ] A phone with real Windows: the firewall's question, finding the PC again, delay over Wi-Fi
+- [ ] The phone in a game through the ViGEmBus driver: written after its public interface, **never tried with the driver**
+- [ ] Copying a game from the PC onto the phone
+- [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
+- [ ] Ending a game from the phone (asks its window to close)
+- [ ] Friends for the phone, with a real account
 - [ ] The opening's sound
 - [ ] A library with several hundred games
 - [ ] Windows on ARM (would run through Windows' own emulation)
@@ -85,6 +92,20 @@ Changing pages, 1920 × 1040, not on the screen, longest pause between two pictu
 | Settings, a game's page | 15 to 27 ms | 16 to 29 ms |
 
 One of the two runs was free of late pictures, the other had single ones (26 to 29 ms).
+
+Changing pages in 1.0.3, on a Mac (M5, 60 Hz, debug build, one run), so not comparable with the table above: 14 changes, longest pause 36 ms,
+twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at 18 ms, where 16.7 is the least possible.
+
+## New in 1.0.3
+
+| Change | Checked |
+|---|---|
+| Home: covers and words share the spare room of a tall window, so they stand in the middle | pictures from 760 × 480 to 2560 × 1392 |
+| The window has a smallest size; dialogs scroll and keep their buttons in sight | pictures |
+| Play no longer blocks the window, and a second click does not start a game twice | tests |
+| The Library keeps its place; the wishlist is not loaded anew on every visit | pictures, tests |
+| Steam renews its sign-in address while the QR code is shown | tests, **not with a real sign-in** |
+| The phone app: pairing, library, controller, copying games | on a Mac, see "Not tested" |
 
 ## Known limits
 

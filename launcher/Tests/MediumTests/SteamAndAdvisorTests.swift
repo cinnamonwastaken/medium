@@ -61,6 +61,23 @@ func makePE(machine: UInt16 = 0x8664, imports: [String], clr: Bool = false) -> D
     #expect(PEReader.mainExecutable(in: dir, gameName: "Game")?.resolvingSymlinksInPath() == exe.resolvingSymlinksInPath())
 }
 
+/// Portal 2: a 32-bit Source game whose program imports no Direct3D, with a folder "engine" deep inside.
+@Test func sourceGameIsNotUnreal() throws {
+    let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? fm.removeItem(at: dir) }
+    for d in ["bin", "platform/materials/engine"] { try fm.createDirectory(at: dir.appending(path: d), withIntermediateDirectories: true) }
+    let exe = dir.appending(path: "portal2.exe")
+    try makePE(machine: 0x14C, imports: ["KERNEL32.dll"]).write(to: exe)
+    for f in ["engine.dll", "vphysics.dll", "shaderapidx9.dll"] { try Data().write(to: dir.appending(path: "bin/\(f)")) }
+    let a = try #require(PEReader.analyzeFolder(exe: exe, root: dir))
+    #expect(a.engine == .source && a.graphics == [.d3d9] && a.arch == .x86 && a.rules == ExeAnalysis.currentRules)
+
+    let other = dir.appending(path: "other")
+    try fm.createDirectory(at: other.appending(path: "Engine/Binaries"), withIntermediateDirectories: true)
+    try makePE(imports: []).write(to: other.appending(path: "Game.exe"))
+    #expect(PEReader.analyzeFolder(exe: other.appending(path: "Game.exe"), root: other)?.engine == .unreal)
+}
+
 @Test func advisorPicksFastestCorrectPath() {
     let m5 = ChipInfo(brand: "Apple M5", generation: 5)
     var a = ExeAnalysis(exe: "x.exe", arch: .x64, graphics: [.d3d11])

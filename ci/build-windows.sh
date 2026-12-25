@@ -3,6 +3,7 @@
 #   ci/build-windows.sh          → build/dist/Medium-Windows.zip and build/dist/Medium for Windows/
 # Runs on a Mac, on Linux and in Git Bash on Windows; needs the .NET SDK 10 or later and Python 3.
 # MEDIUM_OFFLINE=1 takes every package from the local NuGet cache and never asks the network.
+# MEDIUM_DOTNET=10.0.15 builds with that .NET runtime instead of the one in Medium.csproj (for test builds; it says so at the end).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/build/dist"
@@ -14,12 +15,13 @@ command -v dotnet >/dev/null || { echo "the .NET SDK is missing: https://dotnet.
 SOURCE=()
 if [ "${MEDIUM_OFFLINE:-}" = 1 ]; then mkdir "$WORK/empty"; SOURCE=(--source "$WORK/empty"); fi
 
+PINNED="$(sed -n 's/.*<RuntimeFrameworkVersion>\(.*\)<.*/\1/p' "$ROOT/windows/Medium/Medium.csproj")"; NET="${MEDIUM_DOTNET:-$PINNED}"
 echo "tests"
 dotnet build "$ROOT/windows/Tests" -v quiet ${SOURCE[@]+"${SOURCE[@]}"}
 dotnet test "$ROOT/windows/Tests" --no-build | tail -1
 
 echo "exe"
-dotnet publish "$ROOT/windows/Medium" -c Release -r win-x64 -v quiet -o "$WORK/out" ${SOURCE[@]+"${SOURCE[@]}"}
+dotnet publish "$ROOT/windows/Medium" -c Release -r win-x64 -v quiet -p:RuntimeFrameworkVersion="$NET" -o "$WORK/out" ${SOURCE[@]+"${SOURCE[@]}"}
 EXE="$WORK/out/Medium.exe"
 [ "$(ls "$WORK/out")" = "Medium.exe" ] || { echo "more than one file was published:" >&2; ls "$WORK/out" >&2; exit 1; }
 
@@ -50,7 +52,7 @@ cp "$EXE" "$STAGE/"
 # Windows' Editor before 2018 needs its own line ends.
 { printf '\357\273\277'; sed 's/$/\r/' "$ROOT/windows/Read Me First.txt"; } > "$STAGE/Read Me First.txt"
 P="${NUGET_PACKAGES:-$HOME/.nuget/packages}"
-RT="$P/microsoft.netcore.app.runtime.win-x64/$(sed -n 's/.*<RuntimeFrameworkVersion>\(.*\)<.*/\1/p' "$ROOT/windows/Medium/Medium.csproj")"
+RT="$P/microsoft.netcore.app.runtime.win-x64/$NET"
 {
   cat "$ROOT/windows/licenses/intro.txt"
   while IFS='|' read -r name file; do
@@ -82,3 +84,4 @@ else python3 -c 'import shutil,sys; shutil.make_archive(sys.argv[1][:-4], "zip",
 mkdir -p "$OUT/Medium for Windows"
 cp "$STAGE"/* "$OUT/Medium for Windows/"
 echo "built $OUT/Medium-Windows.zip ($(du -h "$OUT/Medium-Windows.zip" | cut -f1))"
+[ "$NET" = "$PINNED" ] || echo "note: built with .NET $NET, the project asks for $PINNED"

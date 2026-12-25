@@ -70,6 +70,8 @@ struct PadMap: Codable, Hashable {
 /// Controllers connected to the Mac. Event-driven; the battery is read when a view asks.
 @MainActor @Observable
 final class ControllerMonitor {
+    /// A real controller, or a phone that acts as one.
+    static var hasPad: Bool { !shared.pads.isEmpty || !PhoneLink.shared.playing.isEmpty }
     struct Pad: Identifiable {
         var id: ObjectIdentifier
         var name: String

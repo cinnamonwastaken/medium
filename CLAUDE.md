@@ -153,6 +153,9 @@ launcher/     macOS app: prefixes, game library, per-game profiles
 profiles/     per-game FEX/Wine/DXMT settings (TOML)
 patches/      patches against upstream Wine, FEX, DXMT (upstream them)
 ci/           arm64-only checks, build scripts (build-runtime.sh + runtime.lock: the runtime package)
+android/      companion app (Kotlin, Compose; run.sh = Gradle), PROTOCOL.md; built by ci/build-android.sh
+              also plays Windows games on the phone: Windows.kt (engine), Here.kt (games), GameTouch.kt/GameGlass.kt (touch), org/winehq/wine (Wine's
+              Java side); the engine comes from ci/build-android-engine.sh and is packed inside the APK
 windows/      Medium for Windows (C#, Avalonia): Medium/ the app, Tests/, docs/; built by ci/build-windows.sh
 build/        output of ci/build-app.sh (Medium.app) and the packages in dist/, not checked in
 ```
@@ -550,3 +553,31 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
   exit without a window; the first download from Valve's own servers and an M2 are not tried.
 - 2026-12-24: Home (owner's wish): the game's name drifts along with the covers and stays within its own line (`PassingTitle`); the age stands as Medium's coloured seal left of the main button, as the dice does on the right,
   also without Medium Mini, and only where a rating is known. A click tells how and why. Name and button share one middle.
+- 2026-12-24: Companion app for Android (owner's wish), `android/`, for both editions: library with covers and discs, remote start, shop, wishlist with sale alerts, friends, achievements, downloads, controller.
+  Everything about the account comes from the paired Medium, so the phone has no Steam sign-in. Pairing by QR code with the phone's own camera; commands over TCP, the controller over UDP, all AES-GCM (`android/PROTOCOL.md`,
+  same test numbers in all three test suites). Medium listens only while a phone is paired or a code is shown. targetSdk 36 on purpose: 37 needs a permission for the local network.
+- 2026-12-24: The phone in games. Mac: rosetta/xinput reads `C:\medium\controllers\phone.state` (shared memory); tried with a Windows test program in Wine, not with a real game. Windows: only through the ViGEmBus driver if the user
+  installed it (owner's decision; Medium links to it, never downloads it), written after its public header, **never run against the driver**. Second way: the phone as a Bluetooth gamepad (`Hid.kt`), untested, emulators have no Bluetooth.
+  Only an emulator so far, no real phone; delay over Wi-Fi is not measured.
+- 2026-12-24: The game's name turns letter by letter on the Mac too, as on Windows (owner liked that more; replaces the drifting name); the age turns like a number, the old one leaves before the new one comes, on both.
+- 2026-12-24: Owner: Mac and Windows stay in step; every round changes and builds both (`ci/build-dmg.sh`, `ci/build-windows.sh`), and the Android app when it is touched.
+- 2026-12-24: Steam moved the achievements' pictures (old address: 404); all editions use `shared.fastly.steamstatic.com/community_assets/images/apps/` now.
+- 2026-12-25: First try on a real phone (Nothing Phone (3)): its camera does not open `medium://` links, it only copies them. The Android app therefore has "Paste code" (0.1.1). A scanner inside the app would need a camera permission and a library.
+- 2026-12-25: Mac, 32-bit games (Portal 2) and some others crashed at the start under Rosetta: Rosetta sometimes misses the switch between 32 and 64 bit in Wine's `wow64cpu.dll`. winemac patch 0006 repeats it; Medium ships that DLL
+  (a Windows file, no Mach-O) and puts it into Wine. Test program: good starts 8 of 25 before, 25 of 25 after; Portal 2 8 of 8, ULTRAKILL 4 of 4. LogDoctor now also reads the exit code from Steam's log.
+- 2026-12-25: Windows games run **on the Android phone itself** (owner's wish). Wine 12.0-rc3 for Android with FEX as its ARM64EC/WoW64 emulator and DXVK 3.2.1 on the phone's own Vulkan driver; all built from source by `ci/build-android-engine.sh`
+  (so far only its packing step has been run as a script). No Steam on the phone: a game that needs a running Steam does not start there, and Medium does not get around that. No D3D12, no OpenGL checked, no TLS (no gnutls), no controller in these games yet.
+- 2026-12-25: Android's rules that shaped it: only programs from the app's own library folder may start (hence `libwine.so` and `useLegacyPackaging`), libraries may be loaded from the data folder. The engine travels as `engine.pack` (225 MB) and is unpacked on the
+  first Play; Windows' folder links to it instead of copying a gigabyte. First Play on the Nothing Phone (3) took about 30 and 45 s until the picture (two runs).
+- 2026-12-25: Own parts for Wine on Android (`patches/wine/0002`): Vulkan surfaces, frames paced at the screen's own rate (120 Hz, 120.0 fps with a test program), a sound driver on AAudio, mouse and key input from Medium's touch controls. Keys go to the window in
+  front, mouse input to the desktop window; naming neither or the wrong one loses the input.
+- 2026-12-25: Games get onto the phone from a folder (Android's picker) or from the paired computer ("Put on this phone", `files`/`file` in PROTOCOL.md, on a connection of its own). Medium only hands out the game's own folder, never Downloads, a home folder or a drive.
+  Tried through the cable with a test server: 284 MB in about 10 s, every file the same. Over Wi-Fi and from the Windows edition not tried.
+- 2026-12-25: Owner cancelled Sentry and automatic measuring, tuning and repairing on the phone.
+- 2026-12-25: Bug sweep over all three editions (three read-only reviewers, owner's wish), findings fixed: Mac: a game that ends at once is noticed, the phone counts as a controller, a window comes back onto a screen that exists; Windows: Home centred in tall windows,
+  Play off the window's own thread and only once, dialogs that scroll; list in `windows/docs/status.md`.
+- 2026-12-25: Android 0.3.0, new look: a floating bar instead of a black one, Phosphor icons, covers with a centred disc. The disc stuttered because its frames alternated between 8.3 and 16.7 ms (358 and 504 of 864); it now follows the frame clock: 871 of 871 at 16.7 ms
+  at rest, 8.3 ms while touched. The Nothing Phone (3) goes down to 60 Hz about a second after the last touch; ten ways of asking for 120 Hz changed nothing. Page changes there: 0 to 2 missed frames.
+- 2026-12-25: Mac, dropped frames, M5, 60 Hz, scripted, one run each, published version against this one: 19 before, 31 now, within the noise seen between equal builds; memory 542 and 586 MB. So no gain. Tried and dropped: building the library's cards row by row (8 against 10, three
+  rounds each). Closing a game still pauses for 50 to 107 ms; the time goes to SwiftUI rebuilding the page.
+- 2026-12-25: One version number and one release for all editions from 1.0.3 on (Android keeps its own, 0.3.0). Wine's source stands beside the files in the release, for the Mac's driver (11.23) and for the phone (12.0-rc3).

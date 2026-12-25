@@ -8,7 +8,7 @@ Missing, or credited the wrong way? Please [open an issue](https://github.com/ci
 
 Medium's own code is under the MIT license ([`LICENSE`](LICENSE)).
 
-## In both editions
+## In both editions and the Android app
 
 | Work | By | Used for | License |
 |---|---|---|---|
@@ -25,12 +25,12 @@ and "Medium Display". They stay under the OFL; its text lies beside the fonts.
 
 | Work | By | Used for | License |
 |---|---|---|---|
-| [Wine](https://gitlab.winehq.org/wine/wine) 11.23 | the Wine project authors, © 1993-2026 | `winemac.so`, Wine's Mac display driver | LGPL-2.1-or-later |
+| [Wine](https://gitlab.winehq.org/wine/wine) 11.23 | the Wine project authors, © 1993-2026 | `winemac.so`, Wine's Mac display driver, and `wow64cpu.dll`, its switch between 32-bit and 64-bit code | LGPL-2.1-or-later |
 | [Wine Staging](https://github.com/wine-staging/wine-staging) | Ken Thomases (CodeWeavers) | "No Flicker" patch in that driver | LGPL-2.1-or-later |
 | [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), [LLVM](https://github.com/llvm/llvm-project), mingw-w64 | Martin Storsjö; the LLVM and mingw-w64 projects | compiler and start-up code of the small Windows helpers | ISC; Apache-2.0 with LLVM exceptions; ZPL-2.1 and others |
 
 > [!IMPORTANT]
-> `winemac.so` is the only part of Medium.app built from Wine's source. The complete source is
+> `winemac.so` and `wow64cpu.dll` are the only parts of Medium.app built from Wine's source. The complete source is
 > [wine-11.23.tar.xz](https://dl.winehq.org/wine/source/11.x/wine-11.23.tar.xz) plus the patches in
 > [`rosetta/winemac/`](rosetta/winemac), which also lie inside the app with the build script and the licence text.
 > Anyone can build a changed version and put it in its place.
@@ -76,9 +76,23 @@ Inside `Medium.exe`, unchanged from nuget.org. The full licence texts are in `Li
 | [Skia](https://skia.org) | Google and contributors | drawing | BSD-3-Clause |
 | [HarfBuzz](https://github.com/harfbuzz/harfbuzz) | Google, Behdad Esfahbod and many others | text shaping | Old MIT |
 | [ANGLE](https://github.com/google/angle) | The ANGLE Project Authors | access to the graphics chip | BSD-3-Clause |
-| [QRCoder](https://github.com/Shane32/QRCoder) | Raffael Herrmann, © 2013-2025; Shane Krueger, © 2024-2025 | the code for the Steam sign-in | MIT |
+| [QRCoder](https://github.com/Shane32/QRCoder) | Raffael Herrmann, © 2013-2025; Shane Krueger, © 2024-2025 | the codes for the Steam sign-in and for pairing a phone | MIT |
 | [MicroCom](https://github.com/kekekeks/MicroCom) | Nikita Tsukanov, © 2021 | part of Avalonia | MIT |
 | [Tmds.DBus](https://github.com/tmds/Tmds.DBus) | Tom Deseyn and others | part of Avalonia | MIT |
+
+## Medium for Android
+
+Inside `Medium-Android.apk`. The first two are unchanged from Google's and JetBrains' own packages, the others are built from their sources by
+`ci/build-android-engine.sh` and make Windows games run on the phone. The licence texts are in the app under "Controller → Licences".
+
+| Work | By | Used for | License |
+|---|---|---|---|
+| [AndroidX and Jetpack Compose](https://github.com/androidx/androidx) | The Android Open Source Project | window, controls, drawing | Apache-2.0 |
+| [Kotlin](https://github.com/JetBrains/kotlin), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | JetBrains s.r.o. and contributors | language and its library | Apache-2.0 |
+| [Wine](https://gitlab.winehq.org/wine/wine) 12.0-rc3 | the Wine project authors, © 1993-2026 | Windows itself on the phone; Medium's changes are in `patches/wine/0002-…`, among them a sound driver made from Wine's OSS driver | LGPL-2.1-or-later |
+| [FEX-Emu](https://github.com/FEX-Emu/FEX) 2612.1 | Ryan Houdek and contributors | x86 programs on the phone's ARM processor | MIT, its parts under their own |
+| [DXVK](https://github.com/doitsujin/dxvk) 3.2.1 | Philip Rebohle, Joshua Ashton, Robin Kertels and contributors | Direct3D 8 to 11 on Vulkan | Zlib |
+| [FreeType](https://freetype.org) 2.14.1 | David Turner, Robert Wilhelm, Werner Lemberg and others | Wine's writing. Portions of this software are copyright © 2025 The FreeType Project (www.freetype.org). All rights reserved. | FTL |
 
 ## Whose research Medium learned from
 
@@ -90,6 +104,7 @@ No code of these projects is in Medium. Their public work explained how somethin
 | [steam-on-m1-wine](https://github.com/notpop/steam-on-m1-wine) | notpop | where that trick comes from, as the project above says | MIT |
 | [mach9](https://github.com/athei/mach9) | Alexander Theißen, © 2026 | the cause of Steam's hang in Wine ([issue 297](https://github.com/athei/mach9/issues/297)); Medium's patch in `patches/wine` follows that explanation | Zlib |
 | [Unofficial GOG API documentation](https://github.com/Yepoleb/gogapidocs) | Yepoleb and contributors | the addresses and answers of GOG's service | CC-BY-SA-4.0 |
+| [ViGEmClient](https://github.com/nefarius/ViGEmClient) | Nefarius Software Solutions e.U. and contributors, © 2016-2019 | how a program talks to the ViGEmBus driver. Medium neither contains nor downloads the driver; it uses it if the user has installed it | MIT |
 | [Steam protobufs](https://github.com/SteamTracking/Protobufs) | SteamDatabase | the form of Steam's answers about friends and achievements | Unlicense |
 
 ## Data and pictures
@@ -99,7 +114,7 @@ Medium shows prices, texts and pictures it loads from the stores while it runs. 
 | Source | Used for |
 |---|---|
 | Steam, © Valve Corporation | store pages, pictures, news, achievements, friends |
-| [CheapShark](https://www.cheapshark.com) | free games and prices of Epic Games and GOG, lowest price so far (Mac edition). Offers open through its links, which is its condition |
+| [CheapShark](https://www.cheapshark.com) | free games and prices of Epic Games and GOG, lowest price so far. Offers open through its links, which is its condition |
 
 Names and pictures of games belong to their developers and publishers.
 

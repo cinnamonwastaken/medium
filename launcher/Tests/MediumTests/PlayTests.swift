@@ -154,3 +154,18 @@ func loaderIsMarkedAsGameAndStaysSigned() throws {
     let kept = try Data(contentsOf: lib.appending(path: "x86_64-windows/xinput1_4_wine.dll"))
     #expect(kept.count == wine.count && kept.range(of: Data("wine's own".utf8)) != nil && kept.range(of: Data("builtin".utf8)) == nil)
 }
+
+@Test func ownWineFileKeepsTheOriginal() throws {
+    let fm = FileManager.default, dir = fm.temporaryDirectory.appending(path: UUID().uuidString)
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(at: dir) }
+    let ours = dir.appending(path: "ours.dll"), target = dir.appending(path: "wow64cpu.dll")
+    try Data("wine".utf8).write(to: target)
+    for v in ["v1", "v2"] {
+        try Data(v.utf8).write(to: ours)
+        #expect(RosettaRuntime.swapIn(ours, for: target) && RosettaRuntime.swapIn(ours, for: target))
+        #expect(try String(contentsOf: target, encoding: .utf8) == v)
+        #expect(try String(contentsOf: target.appendingPathExtension("orig"), encoding: .utf8) == "wine")
+    }
+    #expect(!RosettaRuntime.swapIn(dir.appending(path: "none"), for: target))
+}

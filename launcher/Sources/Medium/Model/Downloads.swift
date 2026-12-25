@@ -68,6 +68,8 @@ struct SteamLog {
         /// Bytes up to `mark`, and the rate since then in bytes per second.
         var bytes = 0.0, rate = 0.0
         var mark: Date?
+        /// The last run Steam noted, to the second: one that ended at once is over before anybody looks.
+        var began: Date?, ended: Date?
 
         func done(at now: Date) -> Int64 {
             start + Int64(bytes + rate * (mark.map { min(now.timeIntervalSince($0), 75) } ?? 0))
@@ -75,6 +77,8 @@ struct SteamLog {
     }
     var apps: [Int: App] = [:]
 
+    /// Runs that are over, by app: when they began.
+    var pastRuns: [Int: Date] { apps.compactMapValues { $0.ended == nil ? nil : $0.began } }
     var runningApps: Set<Int> { Set(apps.filter { $0.value.state.contains("App Running") }.keys) }
 
     /// `[2026-12-22 15:27:48] AppID 1167630 App update changed : Running Update,Downloading,Staging,`
@@ -115,7 +119,11 @@ struct SteamLog {
                 }
                 a.update = phase
             } else if let r = rest.range(of: " state changed : ") {
+                let was = a.state.contains("App Running")
                 a.state = String(rest[r.upperBound...])
+                let runs = a.state.contains("App Running")
+                if runs, !was { a.began = f.date(from: stamp); a.ended = nil }
+                if was, !runs { a.ended = f.date(from: stamp) }
             } else if let r = rest.range(of: " update started : download ") {
                 let n = rest[r.upperBound...].prefix { $0.isNumber || $0 == "/" }.split(separator: "/").compactMap { Int64($0) }
                 if n.count == 2 { a.start = n[0]; a.total = n[1]; a.bytes = 0; a.rate = 0 }
@@ -142,6 +150,7 @@ struct SteamLook: Sendable {
     var installed: [InstalledSteamApp] = []
     var downloads: [SteamDownload] = []
     var running: Set<Int> = []
+    var past: [Int: Date] = [:]
     var steamAlive = false
     var settingUp = false
     /// Bottles whose Steam runs with its own window helper, which stays black (RosettaRuntime.steamHelper).
@@ -172,7 +181,7 @@ struct SteamLook: Sendable {
             }
             let file = root.appending(path: "logs/content_log.txt")
             let log = logs.value(file, "\(started?.timeIntervalSince1970 ?? 0)") { SteamLog.parse(LogDoctor.tail(of: file, bytes: 400_000), since: started) }
-            if started != nil { look.running.formUnion(log.runningApps) }
+            if started != nil { look.running.formUnion(log.runningApps); look.past.merge(log.pastRuns) { max($0, $1) } }
             for app in SteamLocal.apps(in: b) {
                 if app.isComplete, app.appID != SteamLocal.redistributables { look.installed.append(app) }
                 let a = log.apps[app.appID]
@@ -240,6 +249,16 @@ extension LibraryStore {
         let done = wasLoading.intersection(map.keys)
         let fresh = done.subtracting(finishedDownloads)
         if !fresh.isEmpty { finishedDownloads.formUnion(fresh); for id in fresh { downloadFinished(map[id]?.name ?? "", to: .steam(id)) } }
+        // A game that crashes at once is gone before the next look: it counts as started and ended all the same.
+        let brief = games.compactMap { g -> (Game.ID, Int, Date)? in
+            guard let app = g.steamAppID, !look.running.contains(app), !steamRunning.contains(app), let asked = steamStarts[g.id], let began = look.past[app],
+                  began > asked.addingTimeInterval(-1) else { return nil }
+            return (g.id, app, began)
+        }
+        if !brief.isEmpty {
+            follow(running: look.running.union(brief.map(\.1)))
+            for (id, _, began) in brief where startedAt[id] != nil { startedAt[id] = began }
+        }
         follow(running: look.running)
         if steamOpen != look.steamAlive { steamOpen = look.steamAlive }
         if steamSettingUp != look.settingUp { steamSettingUp = look.settingUp }
@@ -370,8 +389,16 @@ extension LibraryStore {
         }
         if known != before { UserDefaults.standard.set(Array(known), forKey: key) }
         // Entries added by older versions in the middle of a download know no program.
-        for g in games where g.analysis == nil && !rescanned.contains(g.id) {
-            guard let id = g.steamAppID, let inst = steamInstalled[id], g.exePath == inst.installDir.path else { continue }
+        // Results of older rules are read again; the program, the settings and the arguments stay.
+        for g in games where g.analysis?.rules != ExeAnalysis.currentRules && !rescanned.contains(g.id) {
+            guard let id = g.steamAppID, let inst = steamInstalled[id] else { continue }
+            if g.analysis != nil {
+                rescanned.insert(g.id)
+                let exe = URL(filePath: g.exePath), root = inst.installDir
+                if let a = await Task.detached(priority: .utility, operation: { PEReader.analyzeFolder(exe: exe, root: root) }).value { modify(g.id) { $0.analysis = a } }
+                continue
+            }
+            guard g.exePath == inst.installDir.path else { continue }
             rescanned.insert(g.id)
             let (exe, analysis) = await Self.scan(inst)
             if let exe { modify(g.id) { $0.exePath = exe.path; $0.analysis = analysis } }

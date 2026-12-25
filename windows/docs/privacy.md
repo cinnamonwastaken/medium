@@ -23,12 +23,14 @@ flowchart LR
 | Search text | Steam | while you type in the search |
 | Your sign-in token | Steam only | owned games, wishlist, achievements |
 | Language, country | Steam | texts and prices; taken from Windows |
+| Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
 | IP address | every store asked | unavoidable with any request |
 
 - The Shop and the wishlist are loaded shortly after the start, so that they open without waiting.
 - All requests are encrypted (https). Cookies are neither kept nor sent, except the token Steam itself asks for when renewing the sign-in.
 - Medium identifies itself as `Medium/1.0 (Windows)`, without anything about you.
 - The Steam sign-in appears in your account's device list as "Medium (Windows)".
+- Without a paired phone, or a pairing code on the screen, Medium does not listen in the network. The keys of paired phones are encrypted by Windows (`phones.secret`). More: [the Android app](../../PRIVACY.md#the-android-app).
 - Tokens never go into the log.
 - Your name, taste, collections and play time per day stay on the PC.
 

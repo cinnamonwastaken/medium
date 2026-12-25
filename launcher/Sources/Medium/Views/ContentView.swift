@@ -58,7 +58,7 @@ struct ContentView: View {
                             .frame(height: (nav.bigPicture ? 120 : 66) + FullScreen.shared.strip).allowsHitTesting(false)
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { if nav.bigPicture, !ControllerMonitor.shared.pads.isEmpty { PageHints() } }
+                .safeAreaInset(edge: .bottom, spacing: 0) { if nav.bigPicture, ControllerMonitor.hasPad { PageHints() } }
                 .ignoresSafeArea(edges: .top)   // the bar takes the title bar's place
                 .background { escape }
                 .id(fonts).font(.ui(.body))
@@ -105,6 +105,7 @@ struct ContentView: View {
         .environment(backdrop)
         .task {
             PadInput.shared.start(nav)
+            PhoneLink.shared.start(store)
             Notices.ready(store, nav) { openWindow(id: "main") }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in nav.leaveBigPicture() }
@@ -206,7 +207,7 @@ private struct PageEnds: ViewModifier {
                 VStack(spacing: 0) {
                     if under { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 12) }
                     Color.black
-                    if !ControllerMonitor.shared.pads.isEmpty {
+                    if ControllerMonitor.hasPad {
                         LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 44)
                         Color.clear.frame(height: 52)
                     }

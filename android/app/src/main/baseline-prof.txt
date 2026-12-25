@@ -1,0 +1,3 @@
+# Medium's own code is compiled when the app is installed, not at the first press. Compose and AndroidX bring lists of their own.
+Lapp/medium/companion/**;
+HSPLapp/medium/companion/**;->**(**)**

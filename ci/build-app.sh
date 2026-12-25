@@ -43,11 +43,13 @@ fi
 # Rosetta path: Wine's display driver with the DXMT export (rosetta/winemac/build.sh). An x86-64 Mach-O,
 # allowed in the app by the owner's decision of 2026-12-21 (the only entry in ci/check-arm64.sh's allowlist).
 SO="$ROOT/build/rosetta/winemac.so"
-if [ ! -f "$SO" ] || [ -n "$(find "$ROOT/rosetta/winemac" -type f \( -name "*.patch" -o -name build.sh \) -newer "$SO")" ]; then "$ROOT/rosetta/winemac/build.sh"; fi ||
+if [ ! -f "$SO" ] || [ ! -f "$ROOT/build/rosetta/wow64cpu.dll" ] || [ -n "$(find "$ROOT/rosetta/winemac" -type f \( -name "*.patch" -o -name build.sh \) -newer "$SO")" ]; then "$ROOT/rosetta/winemac/build.sh"; fi ||
   echo "warning: rosetta/winemac/build.sh failed; D3D10/11 games crash on the Rosetta path" >&2
 if [ -f "$ROOT/build/rosetta/winemac.so" ]; then
   mkdir -p "$APP/Contents/Resources/rosetta"
   cp "$ROOT/build/rosetta/winemac.so" "$APP/Contents/Resources/rosetta/"
+  # Wine's switch between 32-bit and 64-bit code, a Windows DLL (patch 0006).
+  cp "$ROOT/build/rosetta/wow64cpu.dll" "$APP/Contents/Resources/rosetta/"
   # Without debug symbols: they name this Mac's folders. Exports (macdrv_functions) stay.
   strip -Sx "$APP/Contents/Resources/rosetta/winemac.so" 2>/dev/null
   codesign -s - -f "$APP/Contents/Resources/rosetta/winemac.so" 2>/dev/null
@@ -86,7 +88,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>1.0.3</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d%H%M)</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>
@@ -101,6 +103,7 @@ $RUNTIME_KEY
   <key>GCSupportsControllerUserInteraction</key><true/>
   <key>GCSupportedGameControllers</key><array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSLocalNetworkUsageDescription</key><string>Medium talks to its companion app on your phone, in your own network only.</string>
 </dict></plist>
 PLIST
 # Sign with a stable identity when one exists (MEDIUM_SIGN_IDENTITY, else the first Apple Development

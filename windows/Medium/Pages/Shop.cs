@@ -122,6 +122,10 @@ public sealed class WishPage : Page
     private readonly WrapPanel grid = new();
     private readonly TextBlock none = Kit.T("", 15, FontWeight.Medium, 0.6, true);
     private int asked;
+    private static int[]? steam;
+    private static long heard = -60_001;
+    /// <summary>Another account, or none.</summary>
+    public static void Forget() { steam = null; heard = -60_001; }
     public override string Tab => "wishes";
     public WishPage()
     {
@@ -136,11 +140,15 @@ public sealed class WishPage : Page
     {
         var mine = ++asked;
         if (grid.Children.Count == 0) none.Text = L("Wird geladen …", "Loading…");
-        var steam = await SteamAccount.Wishes();
+        // Steam's list does not change by the minute, and one answer that failed must not empty the page.
+        if (Environment.TickCount64 - heard > 60_000 || steam is null)
+            if (await SteamAccount.Wishes() is { } now) { steam = now; heard = Environment.TickCount64; }
+        if (!SteamAccount.SignedIn) steam = null;
         var ids = Library.Now.Mine.Wishes.Concat(steam ?? []).Distinct().Where(i => !Library.Now.Has(i)).Take(200).ToArray();
         ShopItem[]? items = ids.Length == 0 ? steam is null && SteamAccount.SignedIn ? null : [] : await SteamShop.Items(ids);
         await Window.Calm();
         if (mine != asked) return;
+        if (items is null && grid.Children.Count > 0) return;
         none.IsVisible = items is not { Length: > 0 };
         none.Text = items is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L("Noch leer. Das Herz auf der Seite eines Spiels aus dem Shop setzt es auf diese Liste. Bist du mit Steam verbunden, steht auch deine Steam-Wunschliste hier.", "Still empty. The heart on a shop game’s page puts it on this list. If Steam is connected, your Steam wishlist is here too.");
         // What is on sale comes first.

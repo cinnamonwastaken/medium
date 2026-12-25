@@ -274,6 +274,7 @@ struct ControllerSettings: View {
                     Button("In macOS ändern") { try? GCControllerHomeButtonSettingsManager().openControllerHomeButtonSettings(for: .customizeSystemAction) }.buttonStyle(SoftButtonStyle())
                 }
             }
+            PhoneSettings()
             SettingsRow(title: L("Controller verbinden"),
                         text: monitor.pads.isEmpty ? L("Gerade ist keiner verbunden. Es geht per Kabel oder Bluetooth.") : L("Per Kabel oder Bluetooth.")) {
                 Button("Bluetooth öffnen") {

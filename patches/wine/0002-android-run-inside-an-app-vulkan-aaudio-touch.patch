@@ -1,0 +1,2487 @@
+diff --git a/configure b/configure
+index 770c34e..8f1bc87 100755
+--- a/configure
++++ b/configure
+@@ -1629,6 +1629,7 @@ enable_winehid_sys
+ enable_winemac_drv
+ enable_winemapi
+ enable_wineoss_drv
++enable_wineaaudio_drv
+ enable_wineps_drv
+ enable_wineps16_drv16
+ enable_winepulse_drv
+@@ -13120,6 +13121,7 @@ esac
+ 
+ enable_winecoreaudio_drv=${enable_winecoreaudio_drv:-no}
+ enable_wineandroid_drv=${enable_wineandroid_drv:-no}
++enable_wineaaudio_drv=${enable_wineaaudio_drv:-$enable_wineandroid_drv}
+ enable_winemac_drv=${enable_winemac_drv:-no}
+ 
+ 
+@@ -22998,6 +23000,7 @@ wine_fn_config_makefile dlls/winehid.sys enable_winehid_sys
+ wine_fn_config_makefile dlls/winemac.drv enable_winemac_drv
+ wine_fn_config_makefile dlls/winemapi enable_winemapi
+ wine_fn_config_makefile dlls/wineoss.drv enable_wineoss_drv
++wine_fn_config_makefile dlls/wineaaudio.drv enable_wineaaudio_drv
+ wine_fn_config_makefile dlls/wineps.drv enable_wineps_drv
+ wine_fn_config_makefile dlls/wineps16.drv16 enable_wineps16_drv16
+ wine_fn_config_makefile dlls/winepulse.drv enable_winepulse_drv
+diff --git a/configure.ac b/configure.ac
+index 1ff1767..7ab1da0 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -1132,6 +1132,7 @@ esac
+ 
+ enable_winecoreaudio_drv=${enable_winecoreaudio_drv:-no}
+ enable_wineandroid_drv=${enable_wineandroid_drv:-no}
++enable_wineaaudio_drv=${enable_wineaaudio_drv:-$enable_wineandroid_drv}
+ enable_winemac_drv=${enable_winemac_drv:-no}
+ 
+ dnl **** External libraries ****
+@@ -3347,6 +3348,7 @@ WINE_CONFIG_MAKEFILE(dlls/winegstreamer)
+ WINE_CONFIG_MAKEFILE(dlls/winehid.sys)
+ WINE_CONFIG_MAKEFILE(dlls/winemac.drv)
+ WINE_CONFIG_MAKEFILE(dlls/winemapi)
++WINE_CONFIG_MAKEFILE(dlls/wineaaudio.drv)
+ WINE_CONFIG_MAKEFILE(dlls/wineoss.drv)
+ WINE_CONFIG_MAKEFILE(dlls/wineps.drv)
+ WINE_CONFIG_MAKEFILE(dlls/wineps16.drv16)
+diff --git a/dlls/mmdevapi/main.c b/dlls/mmdevapi/main.c
+index 70eace8..c9c7dc5 100644
+--- a/dlls/mmdevapi/main.c
++++ b/dlls/mmdevapi/main.c
+@@ -120,7 +120,7 @@ fail:
+ 
+ static BOOL WINAPI init_driver(INIT_ONCE *once, void *param, void **context)
+ {
+-    static WCHAR default_list[] = L"pulse,alsa,oss,coreaudio";
++    static WCHAR default_list[] = L"pulse,alsa,oss,coreaudio,aaudio";
+     DriverFuncs driver;
+     HKEY key;
+     WCHAR reg_list[256], *p, *next, *driver_list = default_list;
+diff --git a/dlls/ntdll/unix/loader.c b/dlls/ntdll/unix/loader.c
+index b981480..e615ce8 100644
+--- a/dlls/ntdll/unix/loader.c
++++ b/dlls/ntdll/unix/loader.c
+@@ -405,6 +405,9 @@ static void init_paths(void)
+         wineloader = build_path( ntdll_dir, "wine.app/Contents/MacOS/wine" );
+ #else
+         wineloader = build_path( ntdll_dir, "wine" );
++#ifdef __ANDROID__
++        if (getenv( "WINEANDROIDLOADER" )) wineloader = strdup( getenv( "WINEANDROIDLOADER" ));
++#endif
+ #endif
+     }
+ 
+@@ -436,6 +439,10 @@ char *get_alternate_wineloader( WORD machine )
+     }
+ 
+     if (!build_dir)
++#ifdef __ANDROID__
++        if (getenv( "WINEANDROIDLOADER" )) ret = strdup( getenv( "WINEANDROIDLOADER" ));
++        else
++#endif
+         asprintf( &ret, "%s%s/wine", dll_dir, get_so_dir( machine ));
+     else if (alt_build_dir)
+         asprintf( &ret, "%s/loader/wine", alt_build_dir );
+@@ -529,6 +536,9 @@ static int exec_wineserver( pid_t *pid, char **argv )
+     if (build_dir)
+         return build_path_and_exec( pid, build_dir, "server/wineserver", argv );
+ 
++#ifdef __ANDROID__  /* only programs from the app's package may be started, and Android reports a refusal too late */
++    if ((path = getenv( "WINESERVER" ))) return build_path_and_exec( pid, "", path, argv );
++#endif
+     if (!build_path_and_exec( pid, bin_dir, "wineserver", argv )) return 0;
+     if ((path = getenv( "WINESERVER" )) && !build_path_and_exec( pid, "", path, argv )) return 0;
+ 
+diff --git a/dlls/ntdll/unix/virtual.c b/dlls/ntdll/unix/virtual.c
+index b86bef7..5574941 100644
+--- a/dlls/ntdll/unix/virtual.c
++++ b/dlls/ntdll/unix/virtual.c
+@@ -2877,6 +2877,18 @@ static IMAGE_BASE_RELOCATION *process_relocation_block( char *page, IMAGE_BASE_R
+ }
+ 
+ 
++/* Android lets an app run code from anonymous memory, but not from file pages that were changed (SELinux execmod):
++ * read such sections instead of mapping them. */
++static inline BOOL needs_anon_exec( DWORD characteristics )
++{
++#ifdef __ANDROID__
++    return (characteristics & (IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_WRITE)) != 0;
++#else
++    return FALSE;
++#endif
++}
++
++
+ /***********************************************************************
+  *           map_image_into_view
+  *
+@@ -2938,7 +2950,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+ 
+         total_size = min( total_size, ROUND_SIZE( 0, st.st_size, page_mask ));
+         if (map_file_into_view( view, fd, 0, total_size, 0, VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY,
+-                                removable ) != STATUS_SUCCESS) goto done;
++                                removable || needs_anon_exec( IMAGE_SCN_MEM_EXECUTE )) != STATUS_SUCCESS) goto done;
+ 
+         /* check that all sections are loaded at the right offset */
+         if (nt->OptionalHeader.FileAlignment != nt->OptionalHeader.SectionAlignment) goto done;
+@@ -3029,7 +3041,7 @@ static NTSTATUS map_image_into_view( struct file_view *view, const UNICODE_STRIN
+             end < file_start ||
+             map_file_into_view( view, fd, sec[i].VirtualAddress, file_size, file_start,
+                                 VPROT_COMMITTED | VPROT_READ | VPROT_WRITECOPY,
+-                                removable ) != STATUS_SUCCESS)
++                                removable || needs_anon_exec( sec[i].Characteristics )) != STATUS_SUCCESS)
+         {
+             ERR_(module)( "Could not map %s section %.8s, file probably truncated\n",
+                           debugstr_us(nt_name), sec[i].Name );
+diff --git a/dlls/win32u/opengl.c b/dlls/win32u/opengl.c
+index b8ccc5a..f717835 100644
+--- a/dlls/win32u/opengl.c
++++ b/dlls/win32u/opengl.c
+@@ -1845,7 +1845,9 @@ static BOOL egl_init( const struct opengl_driver_funcs **driver_funcs )
+         ERR( "Failed to find required extension %s\n", #ext );  \
+         goto failed;                                            \
+     }
++#ifndef __ANDROID__  /* Android's loader answers for every function without announcing it */
+     CHECK_EXTENSION( EGL_KHR_client_get_all_proc_addresses );
++#endif
+     CHECK_EXTENSION( EGL_EXT_platform_base );
+ #undef CHECK_EXTENSION
+ 
+diff --git a/dlls/wineaaudio.drv/Makefile.in b/dlls/wineaaudio.drv/Makefile.in
+new file mode 100644
+index 0000000..0489bb1
+--- /dev/null
++++ b/dlls/wineaaudio.drv/Makefile.in
+@@ -0,0 +1,5 @@
++UNIXLIB   = wineaaudio.so
++UNIX_LIBS = -laaudio $(PTHREAD_LIBS)
++
++SOURCES = \
++	aaudio.c
+diff --git a/dlls/wineaaudio.drv/aaudio.c b/dlls/wineaaudio.drv/aaudio.c
+new file mode 100644
+index 0000000..9762915
+--- /dev/null
++++ b/dlls/wineaaudio.drv/aaudio.c
+@@ -0,0 +1,1584 @@
++/* Sound through Android's AAudio
++ *
++ * Copyright 2026 the Medium project
++ * Derived from wineoss.drv, Copyright 2011 Andrew Eikum for CodeWeavers, 2022 Huw Davies
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include <stdarg.h>
++#include <sys/types.h>
++#include <sys/stat.h>
++#include <fcntl.h>
++#include <unistd.h>
++#include <errno.h>
++#include <aaudio/AAudio.h>
++#include <pthread.h>
++
++#include "ntstatus.h"
++#include "winternl.h"
++#include "initguid.h"
++#include "audioclient.h"
++#include "mmddk.h"
++
++#include "wine/debug.h"
++#include "wine/unixlib.h"
++
++#include "unixlib.h"
++
++struct aaudio_stream
++{
++    WAVEFORMATEX *fmt;
++    EDataFlow flow;
++    UINT flags;
++    AUDCLNT_SHAREMODE share;
++    HANDLE event;
++    HANDLE timer_thread;
++
++    AAudioStream *out;
++    int64_t out_written;           /* frames handed to AAudio since the stream was opened */
++    float volume[8];
++
++    BOOL playing, mute, please_quit;
++    UINT64 written_frames, last_pos_frames;
++    UINT32 period_frames, bufsize_frames, held_frames, tmp_buffer_frames;
++    UINT32 lcl_offs_frames; /* offs into local_buffer where valid data starts */
++    REFERENCE_TIME period;
++
++    BYTE *local_buffer, *tmp_buffer;
++    INT32 getbuf_last; /* <0 when using tmp_buffer */
++
++    pthread_mutex_t lock;
++};
++
++WINE_DEFAULT_DEBUG_CHANNEL(aaudio);
++
++static const REFERENCE_TIME def_period = 100000;
++static const REFERENCE_TIME min_period = 50000;
++
++static ULONG_PTR zero_bits = 0;
++
++static NTSTATUS aaudio_not_implemented(void *args)
++{
++    return STATUS_SUCCESS;
++}
++
++/* copied from kernelbase */
++static int muldiv( int a, int b, int c )
++{
++    LONGLONG ret;
++
++    if (!c) return -1;
++
++    /* We want to deal with a positive divisor to simplify the logic. */
++    if (c < 0)
++    {
++        a = -a;
++        c = -c;
++    }
++
++    /* If the result is positive, we "add" to round. else, we subtract to round. */
++    if ((a < 0 && b < 0) || (a >= 0 && b >= 0))
++        ret = (((LONGLONG)a * b) + (c / 2)) / c;
++    else
++        ret = (((LONGLONG)a * b) - (c / 2)) / c;
++
++    if (ret > 2147483647 || ret < -2147483647) return -1;
++    return ret;
++}
++
++static void aaudio_lock(struct aaudio_stream *stream)
++{
++    pthread_mutex_lock(&stream->lock);
++}
++
++static void aaudio_unlock(struct aaudio_stream *stream)
++{
++    pthread_mutex_unlock(&stream->lock);
++}
++
++static NTSTATUS aaudio_unlock_result(struct aaudio_stream *stream,
++                                  HRESULT *result, HRESULT value)
++{
++    *result = value;
++    aaudio_unlock(stream);
++    return STATUS_SUCCESS;
++}
++
++static struct aaudio_stream *handle_get_stream(stream_handle h)
++{
++    return (struct aaudio_stream *)(UINT_PTR)h;
++}
++
++static NTSTATUS aaudio_test_connect(void *args)
++{
++    struct test_connect_params *params = args;
++    params->priority = Priority_Preferred;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_get_endpoint_ids(void *args)
++{
++    static const WCHAR nameW[] = {'S','p','e','a','k','e','r','s',0};
++    static const char device[] = "default";
++    struct get_endpoint_ids_params *params = args;
++    unsigned int offset = sizeof(*params->endpoints), needed = offset + sizeof(nameW) + sizeof(device);
++
++    params->num = params->default_idx = 0;
++    params->result = S_OK;
++    if(params->flow != eRender)  /* no microphone */
++        return STATUS_SUCCESS;
++
++    params->num = 1;
++    if(needed > params->size){
++        params->size = needed;
++        params->result = HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
++        return STATUS_SUCCESS;
++    }
++    params->endpoints->name = offset;
++    memcpy((char *)params->endpoints + offset, nameW, sizeof(nameW));
++    params->endpoints->device = offset + sizeof(nameW);
++    memcpy((char *)params->endpoints + offset + sizeof(nameW), device, sizeof(device));
++    return STATUS_SUCCESS;
++}
++
++static UINT get_channel_mask(unsigned int channels)
++{
++    switch(channels){
++    case 0:
++        return 0;
++    case 1:
++        return KSAUDIO_SPEAKER_MONO;
++    case 2:
++        return KSAUDIO_SPEAKER_STEREO;
++    case 3:
++        return KSAUDIO_SPEAKER_STEREO | SPEAKER_LOW_FREQUENCY;
++    case 4:
++        return KSAUDIO_SPEAKER_QUAD;    /* not _SURROUND */
++    case 5:
++        return KSAUDIO_SPEAKER_QUAD | SPEAKER_LOW_FREQUENCY;
++    case 6:
++        return KSAUDIO_SPEAKER_5POINT1; /* not 5POINT1_SURROUND */
++    case 7:
++        return KSAUDIO_SPEAKER_5POINT1 | SPEAKER_BACK_CENTER;
++    case 8:
++        return KSAUDIO_SPEAKER_7POINT1_SURROUND; /* Vista deprecates 7POINT1 */
++    }
++    FIXME("Unknown speaker configuration: %u\n", channels);
++    return 0;
++}
++
++enum sample { SAMPLE_NONE, SAMPLE_U8, SAMPLE_S16, SAMPLE_S24, SAMPLE_S32, SAMPLE_FLOAT };
++
++static enum sample get_sample_format(const WAVEFORMATEX *fmt)
++{
++    const WAVEFORMATEXTENSIBLE *fmtex = (const WAVEFORMATEXTENSIBLE *)fmt;
++    BOOL ext = fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE;
++
++    if(fmt->wFormatTag == WAVE_FORMAT_PCM || (ext && IsEqualGUID(&fmtex->SubFormat, &KSDATAFORMAT_SUBTYPE_PCM))){
++        switch(fmt->wBitsPerSample){
++        case 8: return SAMPLE_U8;
++        case 16: return SAMPLE_S16;
++        case 24: return SAMPLE_S24;
++        case 32: return SAMPLE_S32;
++        }
++        return SAMPLE_NONE;
++    }
++    if(fmt->wFormatTag == WAVE_FORMAT_IEEE_FLOAT || (ext && IsEqualGUID(&fmtex->SubFormat, &KSDATAFORMAT_SUBTYPE_IEEE_FLOAT)))
++        return fmt->wBitsPerSample == 32 ? SAMPLE_FLOAT : SAMPLE_NONE;
++    return SAMPLE_NONE;
++}
++
++static WAVEFORMATEXTENSIBLE *clone_format(const WAVEFORMATEX *fmt)
++{
++    WAVEFORMATEXTENSIBLE *ret;
++    size_t size;
++
++    if(fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE)
++        size = sizeof(WAVEFORMATEXTENSIBLE);
++    else
++        size = sizeof(WAVEFORMATEX);
++
++    ret = malloc(size);
++    if(!ret)
++        return NULL;
++
++    memcpy(ret, fmt, size);
++
++    ret->Format.cbSize = size - sizeof(WAVEFORMATEX);
++
++    return ret;
++}
++
++static HRESULT check_format(AUDCLNT_SHAREMODE share, const WAVEFORMATEX *fmt)
++{
++    const WAVEFORMATEXTENSIBLE *fmtex = (const WAVEFORMATEXTENSIBLE *)fmt;
++    BOOL ext = fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE;
++
++    if(get_sample_format(fmt) == SAMPLE_NONE) return AUDCLNT_E_UNSUPPORTED_FORMAT;
++    if(ext && (!fmt->nAvgBytesPerSec || !fmt->nBlockAlign || fmtex->Samples.wValidBitsPerSample > fmt->wBitsPerSample))
++        return E_INVALIDARG;
++    if(!fmt->nChannels || fmt->nChannels > 8 || fmt->nSamplesPerSec < 8000 || fmt->nSamplesPerSec > 192000)
++        return AUDCLNT_E_UNSUPPORTED_FORMAT;
++    if(fmt->nBlockAlign != fmt->nChannels * fmt->wBitsPerSample / 8 ||
++            fmt->nAvgBytesPerSec != fmt->nBlockAlign * fmt->nSamplesPerSec ||
++            (ext && fmtex->Samples.wValidBitsPerSample < fmt->wBitsPerSample))
++        return S_FALSE;
++    if(share == AUDCLNT_SHAREMODE_EXCLUSIVE && ext && (!fmtex->dwChannelMask || fmtex->dwChannelMask & SPEAKER_RESERVED))
++        return S_FALSE;
++    return S_OK;
++}
++
++/* Always stereo float; the rate is the program's, Android converts it. */
++static BOOL open_output(struct aaudio_stream *stream)
++{
++    AAudioStreamBuilder *builder;
++    aaudio_result_t res;
++
++    if(AAudio_createStreamBuilder(&builder) != AAUDIO_OK) return FALSE;
++    AAudioStreamBuilder_setDirection(builder, AAUDIO_DIRECTION_OUTPUT);
++    AAudioStreamBuilder_setSharingMode(builder, AAUDIO_SHARING_MODE_SHARED);
++    AAudioStreamBuilder_setFormat(builder, AAUDIO_FORMAT_PCM_FLOAT);
++    AAudioStreamBuilder_setChannelCount(builder, 2);
++    AAudioStreamBuilder_setSampleRate(builder, stream->fmt->nSamplesPerSec);
++    AAudioStreamBuilder_setUsage(builder, AAUDIO_USAGE_GAME);
++    AAudioStreamBuilder_setPerformanceMode(builder, AAUDIO_PERFORMANCE_MODE_LOW_LATENCY);
++    AAudioStreamBuilder_setBufferCapacityInFrames(builder, max(stream->period_frames * 8, stream->fmt->nSamplesPerSec / 10));
++    res = AAudioStreamBuilder_openStream(builder, &stream->out);
++    AAudioStreamBuilder_delete(builder);
++    if(res != AAUDIO_OK){
++        WARN("cannot open a stream: %s\n", AAudio_convertResultToText(res));
++        stream->out = NULL;
++        return FALSE;
++    }
++    /* room for four periods, 40 ms: x86 games wake up less evenly than native ones */
++    AAudioStream_setBufferSizeInFrames(stream->out, max(stream->period_frames * 4, AAudioStream_getFramesPerBurst(stream->out) * 2));
++    stream->out_written = 0;
++    if(stream->playing) AAudioStream_requestStart(stream->out);
++    return TRUE;
++}
++
++static void close_output(struct aaudio_stream *stream)
++{
++    if(stream->out) AAudioStream_close(stream->out);
++    stream->out = NULL;
++}
++
++static NTSTATUS aaudio_create_stream(void *args)
++{
++    struct create_stream_params *params = args;
++    WAVEFORMATEXTENSIBLE *fmtex = (WAVEFORMATEXTENSIBLE *)params->fmt;
++    struct aaudio_stream *stream;
++    SIZE_T size;
++    unsigned int i;
++
++    params->result = S_OK;
++
++    stream = calloc(1, sizeof(*stream));
++    if(!stream){
++        params->result = E_OUTOFMEMORY;
++        return STATUS_SUCCESS;
++    }
++
++    stream->flow = params->flow;
++    pthread_mutex_init(&stream->lock, NULL);
++
++    if(params->flow != eRender){
++        params->result = AUDCLNT_E_DEVICE_INVALIDATED;
++        goto exit;
++    }
++    params->result = check_format(params->share, params->fmt);
++    if(FAILED(params->result))
++        goto exit;
++
++    fmtex = clone_format(params->fmt);
++    if(!fmtex){
++        params->result = E_OUTOFMEMORY;
++        goto exit;
++    }
++    stream->fmt = &fmtex->Format;
++
++    stream->period = params->period;
++    stream->period_frames = muldiv(params->fmt->nSamplesPerSec, params->period, 10000000);
++
++    if (stream->period_frames == 0)
++    {
++        params->result = E_INVALIDARG;
++        goto exit;
++    }
++
++    stream->bufsize_frames = muldiv(params->duration, params->fmt->nSamplesPerSec, 10000000);
++    if(params->share == AUDCLNT_SHAREMODE_EXCLUSIVE)
++        stream->bufsize_frames -= stream->bufsize_frames % stream->period_frames;
++    size = stream->bufsize_frames * params->fmt->nBlockAlign;
++    if(NtAllocateVirtualMemory(GetCurrentProcess(), (void **)&stream->local_buffer, zero_bits,
++                               &size, MEM_COMMIT, PAGE_READWRITE)){
++        params->result = E_OUTOFMEMORY;
++        goto exit;
++    }
++
++    stream->share = params->share;
++    stream->flags = params->flags;
++    for(i = 0; i < ARRAY_SIZE(stream->volume); i++) stream->volume[i] = 1.0f;
++    if(!open_output(stream)) params->result = AUDCLNT_E_DEVICE_INVALIDATED;
++
++exit:
++    if(FAILED(params->result)){
++        close_output(stream);
++        if(stream->local_buffer){
++            size = 0;
++            NtFreeVirtualMemory(GetCurrentProcess(), (void **)&stream->local_buffer, &size, MEM_RELEASE);
++        }
++        pthread_mutex_destroy(&stream->lock);
++        free(stream->fmt);
++        free(stream);
++    }else{
++        *params->channel_count = params->fmt->nChannels;
++        *params->stream = (stream_handle)(UINT_PTR)stream;
++    }
++
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_release_stream(void *args)
++{
++    struct release_stream_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    SIZE_T size;
++
++    if(stream->timer_thread){
++        stream->please_quit = TRUE;
++        NtWaitForSingleObject(stream->timer_thread, FALSE, NULL);
++        NtClose(stream->timer_thread);
++    }
++
++    close_output(stream);
++    if(stream->local_buffer){
++        size = 0;
++        NtFreeVirtualMemory(GetCurrentProcess(), (void **)&stream->local_buffer, &size, MEM_RELEASE);
++    }
++    if(stream->tmp_buffer){
++        size = 0;
++        NtFreeVirtualMemory(GetCurrentProcess(), (void **)&stream->tmp_buffer, &size, MEM_RELEASE);
++    }
++    free(stream->fmt);
++    pthread_mutex_destroy(&stream->lock);
++    free(stream);
++
++    params->result = S_OK;
++    return STATUS_SUCCESS;
++}
++
++static void silence_buffer(struct aaudio_stream *stream, BYTE *buffer, UINT32 frames)
++{
++    WAVEFORMATEXTENSIBLE *fmtex = (WAVEFORMATEXTENSIBLE*)stream->fmt;
++    if((stream->fmt->wFormatTag == WAVE_FORMAT_PCM ||
++            (stream->fmt->wFormatTag == WAVE_FORMAT_EXTENSIBLE &&
++             IsEqualGUID(&fmtex->SubFormat, &KSDATAFORMAT_SUBTYPE_PCM))) &&
++            stream->fmt->wBitsPerSample == 8)
++        memset(buffer, 128, frames * stream->fmt->nBlockAlign);
++    else
++        memset(buffer, 0, frames * stream->fmt->nBlockAlign);
++}
++
++static void convert_frames(struct aaudio_stream *stream, const BYTE *src, float *dst, UINT32 frames)
++{
++    enum sample format = get_sample_format(stream->fmt);
++    unsigned int c, channels = stream->fmt->nChannels;
++    float v[8];
++
++    for(; frames; frames--, dst += 2){
++        for(c = 0; c < channels; c++){
++            switch(format){
++            case SAMPLE_U8:    v[c] = (*src - 128) / 128.0f; src += 1; break;
++            case SAMPLE_S16:   v[c] = *(const INT16 *)src / 32768.0f; src += 2; break;
++            case SAMPLE_S24:   v[c] = (INT32)((UINT32)src[0] << 8 | (UINT32)src[1] << 16 | (UINT32)src[2] << 24) / 2147483648.0f; src += 3; break;
++            case SAMPLE_S32:   v[c] = *(const INT32 *)src / 2147483648.0f; src += 4; break;
++            default:           v[c] = *(const float *)src; src += 4; break;
++            }
++            v[c] *= stream->volume[c];
++        }
++        if(stream->mute) dst[0] = dst[1] = 0;
++        else if(channels == 1) dst[0] = dst[1] = v[0];
++        else{
++            dst[0] = v[0];
++            dst[1] = v[1];
++            if(channels == 4 || channels == 5){   /* quad */
++                dst[0] += v[2] * 0.7f;
++                dst[1] += v[3] * 0.7f;
++            }else if(channels >= 6){              /* 5.1 and 7.1: centre, bass, back, side */
++                float mid = v[2] * 0.7f + v[3] * 0.5f;
++                dst[0] += mid + v[4] * 0.7f + (channels > 6 ? v[6] * 0.7f : 0);
++                dst[1] += mid + v[5] * 0.7f + (channels > 7 ? v[7] * 0.7f : 0);
++            }
++        }
++    }
++}
++
++static void aaudio_write_data(struct aaudio_stream *stream)
++{
++    float buffer[2 * 512];
++
++    if(!stream->out && !open_output(stream)) return;
++    while(stream->held_frames){
++        UINT32 frames = min(ARRAY_SIZE(buffer) / 2, stream->held_frames);
++        aaudio_result_t written;
++
++        frames = min(frames, stream->bufsize_frames - stream->lcl_offs_frames);
++        convert_frames(stream, stream->local_buffer + stream->lcl_offs_frames * stream->fmt->nBlockAlign, buffer, frames);
++        written = AAudioStream_write(stream->out, buffer, frames, 0);
++        if(written < 0){
++            /* headphones plugged in or taken out: Android wants a new stream */
++            TRACE("write failed: %s\n", AAudio_convertResultToText(written));
++            close_output(stream);
++            return;
++        }
++        stream->out_written += written;
++        stream->held_frames -= written;
++        stream->lcl_offs_frames = (stream->lcl_offs_frames + written) % stream->bufsize_frames;
++        if(written < frames) return;  /* full */
++    }
++}
++
++static void aaudio_timer_loop(void *args)
++{
++    struct aaudio_stream *stream = args;
++    LARGE_INTEGER delay, now, next;
++    int adjust;
++
++    aaudio_lock(stream);
++
++    delay.QuadPart = -stream->period;
++    NtQueryPerformanceCounter(&now, NULL);
++    next.QuadPart = now.QuadPart + stream->period;
++
++    while(!stream->please_quit){
++        if(stream->playing){
++            if(stream->held_frames) aaudio_write_data(stream);
++        }
++        if(stream->event)
++            NtSetEvent(stream->event, NULL);
++        aaudio_unlock(stream);
++
++        NtDelayExecution(FALSE, &delay);
++
++        aaudio_lock(stream);
++        NtQueryPerformanceCounter(&now, NULL);
++        adjust = next.QuadPart - now.QuadPart;
++        if(adjust > stream->period / 2)
++            adjust = stream->period / 2;
++        else if(adjust < -stream->period / 2)
++            adjust = -stream->period / 2;
++        delay.QuadPart = -(stream->period + adjust);
++        next.QuadPart += stream->period;
++    }
++
++    aaudio_unlock(stream);
++}
++
++static NTSTATUS aaudio_start(void *args)
++{
++    struct start_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    static const WCHAR name[] = {'a','u','d','i','o','_','c','l','i','e','n','t','_','t','i','m','e','r',0};
++
++    aaudio_lock(stream);
++
++    if((stream->flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK) && !stream->event)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_EVENTHANDLE_NOT_SET);
++
++    if(stream->playing)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_NOT_STOPPED);
++
++    stream->playing = TRUE;
++    if(stream->out) AAudioStream_requestStart(stream->out);
++    if (!stream->timer_thread) create_unix_thread( &stream->timer_thread, name, aaudio_timer_loop, stream );
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_stop(void *args)
++{
++    struct stop_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++
++    aaudio_lock(stream);
++
++    if(!stream->playing)
++        return aaudio_unlock_result(stream, &params->result, S_FALSE);
++
++    stream->playing = FALSE;
++    if(stream->out) AAudioStream_requestPause(stream->out);
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_reset(void *args)
++{
++    struct reset_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++
++    aaudio_lock(stream);
++
++    if(stream->playing)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_NOT_STOPPED);
++
++    if(stream->getbuf_last)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_BUFFER_OPERATION_PENDING);
++
++    if(stream->flow == eRender){
++        stream->written_frames = 0;
++        stream->last_pos_frames = 0;
++    }else{
++        stream->written_frames += stream->held_frames;
++    }
++    stream->held_frames = 0;
++    stream->lcl_offs_frames = 0;
++    if(stream->out) AAudioStream_requestFlush(stream->out);
++    stream->out_written = stream->out ? AAudioStream_getFramesRead(stream->out) : 0;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_get_render_buffer(void *args)
++{
++    struct get_render_buffer_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT32 write_pos, frames = params->frames;
++    BYTE **data = params->data;
++    SIZE_T size;
++
++    aaudio_lock(stream);
++
++    if(stream->getbuf_last)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_OUT_OF_ORDER);
++
++    if(!frames)
++        return aaudio_unlock_result(stream, &params->result, S_OK);
++
++    if(stream->held_frames + frames > stream->bufsize_frames)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_BUFFER_TOO_LARGE);
++
++    write_pos =
++        (stream->lcl_offs_frames + stream->held_frames) % stream->bufsize_frames;
++    if(write_pos + frames > stream->bufsize_frames){
++        if(stream->tmp_buffer_frames < frames){
++            if(stream->tmp_buffer){
++                size = 0;
++                NtFreeVirtualMemory(GetCurrentProcess(), (void **)&stream->tmp_buffer, &size, MEM_RELEASE);
++                stream->tmp_buffer = NULL;
++            }
++            size = frames * stream->fmt->nBlockAlign;
++            if(NtAllocateVirtualMemory(GetCurrentProcess(), (void **)&stream->tmp_buffer, zero_bits,
++                                       &size, MEM_COMMIT, PAGE_READWRITE)){
++                stream->tmp_buffer_frames = 0;
++                return aaudio_unlock_result(stream, &params->result, E_OUTOFMEMORY);
++            }
++            stream->tmp_buffer_frames = frames;
++        }
++        *data = stream->tmp_buffer;
++        stream->getbuf_last = -frames;
++    }else{
++        *data = stream->local_buffer + write_pos * stream->fmt->nBlockAlign;
++        stream->getbuf_last = frames;
++    }
++
++    silence_buffer(stream, *data, frames);
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static void aaudio_wrap_buffer(struct aaudio_stream *stream, BYTE *buffer, UINT32 written_frames)
++{
++    UINT32 write_offs_frames =
++        (stream->lcl_offs_frames + stream->held_frames) % stream->bufsize_frames;
++    UINT32 write_offs_bytes = write_offs_frames * stream->fmt->nBlockAlign;
++    UINT32 chunk_frames = stream->bufsize_frames - write_offs_frames;
++    UINT32 chunk_bytes = chunk_frames * stream->fmt->nBlockAlign;
++    UINT32 written_bytes = written_frames * stream->fmt->nBlockAlign;
++
++    if(written_bytes <= chunk_bytes){
++        memcpy(stream->local_buffer + write_offs_bytes, buffer, written_bytes);
++    }else{
++        memcpy(stream->local_buffer + write_offs_bytes, buffer, chunk_bytes);
++        memcpy(stream->local_buffer, buffer + chunk_bytes,
++                written_bytes - chunk_bytes);
++    }
++}
++
++static NTSTATUS aaudio_release_render_buffer(void *args)
++{
++    struct release_render_buffer_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT32 written_frames = params->written_frames;
++    UINT flags = params->flags;
++    BYTE *buffer;
++
++    aaudio_lock(stream);
++
++    if(!written_frames){
++        stream->getbuf_last = 0;
++        return aaudio_unlock_result(stream, &params->result, S_OK);
++    }
++
++    if(!stream->getbuf_last)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_OUT_OF_ORDER);
++
++    if(written_frames > (stream->getbuf_last >= 0 ? stream->getbuf_last : -stream->getbuf_last))
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_INVALID_SIZE);
++
++    if(stream->getbuf_last >= 0)
++        buffer = stream->local_buffer + stream->fmt->nBlockAlign *
++          ((stream->lcl_offs_frames + stream->held_frames) % stream->bufsize_frames);
++    else
++        buffer = stream->tmp_buffer;
++
++    if(flags & AUDCLNT_BUFFERFLAGS_SILENT)
++        silence_buffer(stream, buffer, written_frames);
++
++    if(stream->getbuf_last < 0)
++        aaudio_wrap_buffer(stream, buffer, written_frames);
++
++    stream->held_frames += written_frames;
++    stream->written_frames += written_frames;
++    stream->getbuf_last = 0;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_get_capture_buffer(void *args)
++{
++    struct get_capture_buffer_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT64 *devpos = params->devpos, *qpcpos = params->qpcpos;
++    UINT32 *frames = params->frames;
++    UINT *flags = params->flags;
++    BYTE **data = params->data;
++    SIZE_T size;
++
++    aaudio_lock(stream);
++
++    if(stream->getbuf_last)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_OUT_OF_ORDER);
++
++    if(stream->held_frames < stream->period_frames){
++        *frames = 0;
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_S_BUFFER_EMPTY);
++    }
++
++    *flags = 0;
++
++    *frames = stream->period_frames;
++
++    if(stream->lcl_offs_frames + *frames > stream->bufsize_frames){
++        UINT32 chunk_bytes, offs_bytes, frames_bytes;
++        if(stream->tmp_buffer_frames < *frames){
++            if(stream->tmp_buffer){
++                size = 0;
++                NtFreeVirtualMemory(GetCurrentProcess(), (void **)&stream->tmp_buffer, &size, MEM_RELEASE);
++                stream->tmp_buffer = NULL;
++            }
++            size = *frames * stream->fmt->nBlockAlign;
++            if(NtAllocateVirtualMemory(GetCurrentProcess(), (void **)&stream->tmp_buffer, zero_bits,
++                                       &size, MEM_COMMIT, PAGE_READWRITE)){
++                stream->tmp_buffer_frames = 0;
++                return aaudio_unlock_result(stream, &params->result, E_OUTOFMEMORY);
++            }
++            stream->tmp_buffer_frames = *frames;
++        }
++
++        *data = stream->tmp_buffer;
++        chunk_bytes = (stream->bufsize_frames - stream->lcl_offs_frames) *
++            stream->fmt->nBlockAlign;
++        offs_bytes = stream->lcl_offs_frames * stream->fmt->nBlockAlign;
++        frames_bytes = *frames * stream->fmt->nBlockAlign;
++        memcpy(stream->tmp_buffer, stream->local_buffer + offs_bytes, chunk_bytes);
++        memcpy(stream->tmp_buffer + chunk_bytes, stream->local_buffer,
++                frames_bytes - chunk_bytes);
++    }else
++        *data = stream->local_buffer +
++            stream->lcl_offs_frames * stream->fmt->nBlockAlign;
++
++    stream->getbuf_last = *frames;
++
++    if(devpos)
++       *devpos = stream->written_frames;
++    if(qpcpos){
++        LARGE_INTEGER stamp;
++        NtQueryPerformanceCounter(&stamp, NULL);
++        *qpcpos = stamp.QuadPart;
++    }
++
++    return aaudio_unlock_result(stream, &params->result, *frames ? S_OK : AUDCLNT_S_BUFFER_EMPTY);
++}
++
++static NTSTATUS aaudio_release_capture_buffer(void *args)
++{
++    struct release_capture_buffer_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT32 done = params->done;
++
++    aaudio_lock(stream);
++
++    if(!done){
++        stream->getbuf_last = 0;
++        return aaudio_unlock_result(stream, &params->result, S_OK);
++    }
++
++    if(!stream->getbuf_last)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_OUT_OF_ORDER);
++
++    if(stream->getbuf_last != done)
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_INVALID_SIZE);
++
++    stream->written_frames += done;
++    stream->held_frames -= done;
++    stream->lcl_offs_frames += done;
++    stream->lcl_offs_frames %= stream->bufsize_frames;
++    stream->getbuf_last = 0;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_is_format_supported(void *args)
++{
++    struct is_format_supported_params *params = args;
++
++    params->result = check_format(params->share, params->fmt_in);
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_get_mix_format(void *args)
++{
++    struct get_mix_format_params *params = args;
++    WAVEFORMATEXTENSIBLE *fmt = params->fmt;
++
++    fmt->Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
++    fmt->Format.nChannels = 2;
++    fmt->Format.nSamplesPerSec = 48000;
++    fmt->Format.wBitsPerSample = 32;
++    fmt->Format.nBlockAlign = fmt->Format.nChannels * fmt->Format.wBitsPerSample / 8;
++    fmt->Format.nAvgBytesPerSec = fmt->Format.nSamplesPerSec * fmt->Format.nBlockAlign;
++    fmt->Format.cbSize = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
++    fmt->Samples.wValidBitsPerSample = fmt->Format.wBitsPerSample;
++    fmt->dwChannelMask = get_channel_mask(fmt->Format.nChannels);
++    fmt->SubFormat = KSDATAFORMAT_SUBTYPE_IEEE_FLOAT;
++    params->result = S_OK;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_get_device_period(void *args)
++{
++    struct get_device_period_params *params = args;
++
++    if (params->def_period)
++        *params->def_period = def_period;
++    if (params->min_period)
++        *params->min_period = min_period;
++
++    params->result = S_OK;
++
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_get_buffer_size(void *args)
++{
++    struct get_buffer_size_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++
++    aaudio_lock(stream);
++
++    *params->frames = stream->bufsize_frames;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_get_latency(void *args)
++{
++    struct get_latency_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++
++    aaudio_lock(stream);
++
++    /* pretend we process audio in Period chunks, so max latency includes
++     * the period time.  Some native machines add .6666ms in shared mode. */
++    *params->latency = stream->period + 6666;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_get_current_padding(void *args)
++{
++    struct get_current_padding_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++
++    aaudio_lock(stream);
++
++    *params->padding = stream->held_frames;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_get_next_packet_size(void *args)
++{
++    struct get_next_packet_size_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT32 *frames = params->frames;
++
++    aaudio_lock(stream);
++
++    *frames = stream->held_frames < stream->period_frames ? 0 : stream->period_frames;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_get_frequency(void *args)
++{
++    struct get_frequency_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT64 *freq = params->freq;
++
++    aaudio_lock(stream);
++
++    if(stream->share == AUDCLNT_SHAREMODE_SHARED)
++        *freq = (UINT64)stream->fmt->nSamplesPerSec * stream->fmt->nBlockAlign;
++    else
++        *freq = stream->fmt->nSamplesPerSec;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_get_position(void *args)
++{
++    struct get_position_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT64 *pos = params->pos, *qpctime = params->qpctime;
++
++    if (params->device) {
++        FIXME("Device position reporting not implemented\n");
++        params->result = E_NOTIMPL;
++        return STATUS_SUCCESS;
++    }
++
++    aaudio_lock(stream);
++
++    *pos = stream->written_frames - stream->held_frames;
++    if(stream->out){
++        int64_t queued = stream->out_written - AAudioStream_getFramesRead(stream->out);
++        if(queued > 0) *pos -= min(queued, *pos);
++    }
++    if(*pos < stream->last_pos_frames)
++        *pos = stream->last_pos_frames;
++
++    stream->last_pos_frames = *pos;
++
++    TRACE("returning: %s\n", wine_dbgstr_longlong(*pos));
++    if(stream->share == AUDCLNT_SHAREMODE_SHARED)
++        *pos *= stream->fmt->nBlockAlign;
++
++    if(qpctime){
++        LARGE_INTEGER stamp;
++        NtQueryPerformanceCounter(&stamp, NULL);
++        *qpctime = stamp.QuadPart;
++    }
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_set_volumes(void *args)
++{
++    struct set_volumes_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++    UINT16 i;
++
++    aaudio_lock(stream);
++    for (i = 0; i < min(stream->fmt->nChannels, ARRAY_SIZE(stream->volume)); ++i)
++        stream->volume[i] = params->master_volume * params->volumes[i] * params->session_volumes[i];
++    stream->mute = !params->master_volume;
++    aaudio_unlock(stream);
++
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_set_event_handle(void *args)
++{
++    struct set_event_handle_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++
++    aaudio_lock(stream);
++
++    if(!(stream->flags & AUDCLNT_STREAMFLAGS_EVENTCALLBACK))
++        return aaudio_unlock_result(stream, &params->result, AUDCLNT_E_EVENTHANDLE_NOT_EXPECTED);
++
++    if (stream->event){
++        FIXME("called twice\n");
++        return aaudio_unlock_result(stream, &params->result, HRESULT_FROM_WIN32(ERROR_INVALID_NAME));
++    }
++
++    stream->event = params->event;
++
++    return aaudio_unlock_result(stream, &params->result, S_OK);
++}
++
++static NTSTATUS aaudio_is_started(void *args)
++{
++    struct is_started_params *params = args;
++    struct aaudio_stream *stream = handle_get_stream(params->stream);
++
++    aaudio_lock(stream);
++
++    return aaudio_unlock_result(stream, &params->result, stream->playing ? S_OK : S_FALSE);
++}
++
++static NTSTATUS aaudio_get_prop_value(void *args)
++{
++    struct get_prop_value_params *params = args;
++
++    params->result = E_NOTIMPL;
++
++    return STATUS_SUCCESS;
++}
++
++/* No MIDI and no auxiliary devices */
++
++static NTSTATUS aaudio_midi_out_message(void *args)
++{
++    struct midi_out_message_params *params = args;
++
++    params->notify->send_notify = FALSE;
++    *params->err = params->msg == MODM_GETDEVCAPS || params->msg == MODM_OPEN ? MMSYSERR_BADDEVICEID : 0;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_midi_in_message(void *args)
++{
++    struct midi_in_message_params *params = args;
++
++    params->notify->send_notify = FALSE;
++    *params->err = params->msg == MIDM_GETDEVCAPS || params->msg == MIDM_OPEN ? MMSYSERR_BADDEVICEID : 0;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_midi_notify_wait(void *args)
++{
++    struct midi_notify_wait_params *params = args;
++
++    params->notify->send_notify = FALSE;
++    *params->quit = TRUE;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_aux_message(void *args)
++{
++    struct aux_message_params *params = args;
++
++    *params->err = params->msg == AUXDM_GETDEVCAPS || params->msg == AUXDM_GETVOLUME || params->msg == AUXDM_SETVOLUME ? MMSYSERR_BADDEVICEID : 0;
++    return STATUS_SUCCESS;
++}
++
++const unixlib_entry_t __wine_unix_call_funcs[] =
++{
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_get_endpoint_ids,
++    aaudio_create_stream,
++    aaudio_release_stream,
++    aaudio_start,
++    aaudio_stop,
++    aaudio_reset,
++    aaudio_get_render_buffer,
++    aaudio_release_render_buffer,
++    aaudio_get_capture_buffer,
++    aaudio_release_capture_buffer,
++    aaudio_is_format_supported,
++    aaudio_not_implemented,
++    aaudio_get_mix_format,
++    aaudio_get_device_period,
++    aaudio_get_buffer_size,
++    aaudio_get_latency,
++    aaudio_get_current_padding,
++    aaudio_get_next_packet_size,
++    aaudio_get_frequency,
++    aaudio_get_position,
++    aaudio_set_volumes,
++    aaudio_set_event_handle,
++    aaudio_not_implemented,
++    aaudio_test_connect,
++    aaudio_is_started,
++    aaudio_get_prop_value,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_midi_out_message,
++    aaudio_midi_in_message,
++    aaudio_midi_notify_wait,
++    aaudio_aux_message,
++};
++
++C_ASSERT(ARRAYSIZE(__wine_unix_call_funcs) == funcs_count);
++
++#ifdef _WIN64
++
++typedef UINT PTR32;
++
++/* the 32-bit structures: only what is used */
++struct notify_context32
++{
++    BOOL send_notify;
++    WORD dev_id;
++    WORD msg;
++    UINT param_1;
++    UINT param_2;
++    UINT callback;
++    UINT flags;
++    PTR32 device;
++    UINT instance;
++};
++
++struct midi_message_params32
++{
++    UINT dev_id;
++    UINT msg;
++    UINT user;
++    UINT param_1;
++    UINT param_2;
++    PTR32 err;
++    PTR32 notify;
++};
++
++static NTSTATUS aaudio_wow64_midi_out_message(void *args)
++{
++    struct midi_message_params32 *params32 = args;
++    struct notify_context notify;
++    struct midi_out_message_params params = { .msg = params32->msg, .err = ULongToPtr(params32->err), .notify = &notify };
++
++    aaudio_midi_out_message(&params);
++    ((struct notify_context32 *)ULongToPtr(params32->notify))->send_notify = FALSE;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_midi_in_message(void *args)
++{
++    struct midi_message_params32 *params32 = args;
++    struct notify_context notify;
++    struct midi_in_message_params params = { .msg = params32->msg, .err = ULongToPtr(params32->err), .notify = &notify };
++
++    aaudio_midi_in_message(&params);
++    ((struct notify_context32 *)ULongToPtr(params32->notify))->send_notify = FALSE;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_midi_notify_wait(void *args)
++{
++    struct { PTR32 quit; PTR32 notify; } *params32 = args;
++
++    ((struct notify_context32 *)ULongToPtr(params32->notify))->send_notify = FALSE;
++    *(BOOL *)ULongToPtr(params32->quit) = TRUE;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_process_attach(void *args)
++{
++    SYSTEM_BASIC_INFORMATION info;
++
++    NtQuerySystemInformation(SystemEmulationBasicInformation, &info, sizeof(info), NULL);
++    zero_bits = (ULONG_PTR)info.HighestUserAddress | 0x7fffffff;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_test_connect(void *args)
++{
++    struct
++    {
++        PTR32 name;
++        enum driver_priority priority;
++    } *params32 = args;
++    struct test_connect_params params =
++    {
++        .name = ULongToPtr(params32->name),
++    };
++    aaudio_test_connect(&params);
++    params32->priority = params.priority;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_endpoint_ids(void *args)
++{
++    struct
++    {
++        EDataFlow flow;
++        PTR32 endpoints;
++        unsigned int size;
++        HRESULT result;
++        unsigned int num;
++        unsigned int default_idx;
++    } *params32 = args;
++    struct get_endpoint_ids_params params =
++    {
++        .flow = params32->flow,
++        .endpoints = ULongToPtr(params32->endpoints),
++        .size = params32->size
++    };
++    aaudio_get_endpoint_ids(&params);
++    params32->size = params.size;
++    params32->result = params.result;
++    params32->num = params.num;
++    params32->default_idx = params.default_idx;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_create_stream(void *args)
++{
++    struct
++    {
++        PTR32 name;
++        PTR32 device;
++        EDataFlow flow;
++        AUDCLNT_SHAREMODE share;
++        UINT flags;
++        REFERENCE_TIME duration;
++        REFERENCE_TIME period;
++        PTR32 fmt;
++        HRESULT result;
++        PTR32 channel_count;
++        PTR32 stream;
++    } *params32 = args;
++    struct create_stream_params params =
++    {
++        .name = ULongToPtr(params32->name),
++        .device = ULongToPtr(params32->device),
++        .flow = params32->flow,
++        .share = params32->share,
++        .flags = params32->flags,
++        .duration = params32->duration,
++        .period = params32->period,
++        .fmt = ULongToPtr(params32->fmt),
++        .channel_count = ULongToPtr(params32->channel_count),
++        .stream = ULongToPtr(params32->stream)
++    };
++    aaudio_create_stream(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_release_stream(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        HRESULT result;
++    } *params32 = args;
++    struct release_stream_params params =
++    {
++        .stream = params32->stream,
++    };
++    aaudio_release_stream(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_render_buffer(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        UINT32 frames;
++        HRESULT result;
++        PTR32 data;
++    } *params32 = args;
++    BYTE *data = NULL;
++    struct get_render_buffer_params params =
++    {
++        .stream = params32->stream,
++        .frames = params32->frames,
++        .data = &data
++    };
++    aaudio_get_render_buffer(&params);
++    params32->result = params.result;
++    *(unsigned int *)ULongToPtr(params32->data) = PtrToUlong(data);
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_capture_buffer(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        HRESULT result;
++        PTR32 data;
++        PTR32 frames;
++        PTR32 flags;
++        PTR32 devpos;
++        PTR32 qpcpos;
++    } *params32 = args;
++    BYTE *data = NULL;
++    struct get_capture_buffer_params params =
++    {
++        .stream = params32->stream,
++        .data = &data,
++        .frames = ULongToPtr(params32->frames),
++        .flags = ULongToPtr(params32->flags),
++        .devpos = ULongToPtr(params32->devpos),
++        .qpcpos = ULongToPtr(params32->qpcpos)
++    };
++    aaudio_get_capture_buffer(&params);
++    params32->result = params.result;
++    *(unsigned int *)ULongToPtr(params32->data) = PtrToUlong(data);
++    return STATUS_SUCCESS;
++};
++
++static NTSTATUS aaudio_wow64_is_format_supported(void *args)
++{
++    struct
++    {
++        PTR32 device;
++        EDataFlow flow;
++        AUDCLNT_SHAREMODE share;
++        PTR32 fmt_in;
++        HRESULT result;
++    } *params32 = args;
++    struct is_format_supported_params params =
++    {
++        .device = ULongToPtr(params32->device),
++        .flow = params32->flow,
++        .share = params32->share,
++        .fmt_in = ULongToPtr(params32->fmt_in),
++    };
++    aaudio_is_format_supported(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_mix_format(void *args)
++{
++    struct
++    {
++        PTR32 device;
++        EDataFlow flow;
++        PTR32 fmt;
++        HRESULT result;
++    } *params32 = args;
++    struct get_mix_format_params params =
++    {
++        .device = ULongToPtr(params32->device),
++        .flow = params32->flow,
++        .fmt = ULongToPtr(params32->fmt)
++    };
++    aaudio_get_mix_format(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_device_period(void *args)
++{
++    struct
++    {
++        PTR32 device;
++        EDataFlow flow;
++        HRESULT result;
++        PTR32 def_period;
++        PTR32 min_period;
++    } *params32 = args;
++    struct get_device_period_params params =
++    {
++        .device = ULongToPtr(params32->device),
++        .flow = params32->flow,
++        .def_period = ULongToPtr(params32->def_period),
++        .min_period = ULongToPtr(params32->min_period),
++    };
++    aaudio_get_device_period(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_buffer_size(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        HRESULT result;
++        PTR32 frames;
++    } *params32 = args;
++    struct get_buffer_size_params params =
++    {
++        .stream = params32->stream,
++        .frames = ULongToPtr(params32->frames)
++    };
++    aaudio_get_buffer_size(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_latency(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        HRESULT result;
++        PTR32 latency;
++    } *params32 = args;
++    struct get_latency_params params =
++    {
++        .stream = params32->stream,
++        .latency = ULongToPtr(params32->latency)
++    };
++    aaudio_get_latency(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_current_padding(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        HRESULT result;
++        PTR32 padding;
++    } *params32 = args;
++    struct get_current_padding_params params =
++    {
++        .stream = params32->stream,
++        .padding = ULongToPtr(params32->padding)
++    };
++    aaudio_get_current_padding(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_next_packet_size(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        HRESULT result;
++        PTR32 frames;
++    } *params32 = args;
++    struct get_next_packet_size_params params =
++    {
++        .stream = params32->stream,
++        .frames = ULongToPtr(params32->frames)
++    };
++    aaudio_get_next_packet_size(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_frequency(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        HRESULT result;
++        PTR32 freq;
++    } *params32 = args;
++    struct get_frequency_params params =
++    {
++        .stream = params32->stream,
++        .freq = ULongToPtr(params32->freq)
++    };
++    aaudio_get_frequency(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_position(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        BOOL device;
++        HRESULT result;
++        PTR32 pos;
++        PTR32 qpctime;
++    } *params32 = args;
++    struct get_position_params params =
++    {
++        .stream = params32->stream,
++        .device = params32->device,
++        .pos = ULongToPtr(params32->pos),
++        .qpctime = ULongToPtr(params32->qpctime)
++    };
++    aaudio_get_position(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_set_volumes(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        float master_volume;
++        PTR32 volumes;
++        PTR32 session_volumes;
++    } *params32 = args;
++    struct set_volumes_params params =
++    {
++        .stream = params32->stream,
++        .master_volume = params32->master_volume,
++        .volumes = ULongToPtr(params32->volumes),
++        .session_volumes = ULongToPtr(params32->session_volumes),
++    };
++    return aaudio_set_volumes(&params);
++}
++
++static NTSTATUS aaudio_wow64_set_event_handle(void *args)
++{
++    struct
++    {
++        stream_handle stream;
++        PTR32 event;
++        HRESULT result;
++    } *params32 = args;
++    struct set_event_handle_params params =
++    {
++        .stream = params32->stream,
++        .event = ULongToHandle(params32->event)
++    };
++
++    aaudio_set_event_handle(&params);
++    params32->result = params.result;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_get_prop_value(void *args)
++{
++    struct propvariant32
++    {
++        WORD vt;
++        WORD pad1, pad2, pad3;
++        union
++        {
++            ULONG ulVal;
++            PTR32 ptr;
++            ULARGE_INTEGER uhVal;
++        };
++    } *value32;
++    struct
++    {
++        PTR32 device;
++        EDataFlow flow;
++        PTR32 guid;
++        PTR32 prop;
++        HRESULT result;
++        PTR32 value;
++        PTR32 buffer; /* caller allocated buffer to hold value's strings */
++        PTR32 buffer_size;
++    } *params32 = args;
++    PROPVARIANT value;
++    struct get_prop_value_params params =
++    {
++        .device = ULongToPtr(params32->device),
++        .flow = params32->flow,
++        .guid = ULongToPtr(params32->guid),
++        .prop = ULongToPtr(params32->prop),
++        .value = &value,
++        .buffer = ULongToPtr(params32->buffer),
++        .buffer_size = ULongToPtr(params32->buffer_size)
++    };
++    aaudio_get_prop_value(&params);
++    params32->result = params.result;
++    if (SUCCEEDED(params.result))
++    {
++        value32 = UlongToPtr(params32->value);
++        value32->vt = value.vt;
++        switch (value.vt)
++        {
++        case VT_UI4:
++            value32->ulVal = value.ulVal;
++            break;
++        case VT_LPWSTR:
++            value32->ptr = params32->buffer;
++            break;
++        default:
++            FIXME("Unhandled vt %04x\n", value.vt);
++        }
++    }
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS aaudio_wow64_aux_message(void *args)
++{
++    struct
++    {
++        UINT dev_id;
++        UINT msg;
++        UINT user;
++        UINT param_1;
++        UINT param_2;
++        PTR32 err;
++    } *params32 = args;
++    struct aux_message_params params =
++    {
++        .dev_id = params32->dev_id,
++        .msg = params32->msg,
++        .user = params32->user,
++        .param_1 = params32->param_1,
++        .param_2 = params32->param_2,
++        .err = ULongToPtr(params32->err),
++    };
++    return aaudio_aux_message(&params);
++}
++
++const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
++{
++    aaudio_wow64_process_attach,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_wow64_get_endpoint_ids,
++    aaudio_wow64_create_stream,
++    aaudio_wow64_release_stream,
++    aaudio_start,
++    aaudio_stop,
++    aaudio_reset,
++    aaudio_wow64_get_render_buffer,
++    aaudio_release_render_buffer,
++    aaudio_wow64_get_capture_buffer,
++    aaudio_release_capture_buffer,
++    aaudio_wow64_is_format_supported,
++    aaudio_not_implemented,
++    aaudio_wow64_get_mix_format,
++    aaudio_wow64_get_device_period,
++    aaudio_wow64_get_buffer_size,
++    aaudio_wow64_get_latency,
++    aaudio_wow64_get_current_padding,
++    aaudio_wow64_get_next_packet_size,
++    aaudio_wow64_get_frequency,
++    aaudio_wow64_get_position,
++    aaudio_wow64_set_volumes,
++    aaudio_wow64_set_event_handle,
++    aaudio_not_implemented,
++    aaudio_wow64_test_connect,
++    aaudio_is_started,
++    aaudio_wow64_get_prop_value,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_not_implemented,
++    aaudio_wow64_midi_out_message,
++    aaudio_wow64_midi_in_message,
++    aaudio_wow64_midi_notify_wait,
++    aaudio_wow64_aux_message,
++};
++
++C_ASSERT(ARRAYSIZE(__wine_unix_call_wow64_funcs) == funcs_count);
++
++#endif /* _WIN64 */
+diff --git a/dlls/wineaaudio.drv/unixlib.h b/dlls/wineaaudio.drv/unixlib.h
+new file mode 100644
+index 0000000..fe277d1
+--- /dev/null
++++ b/dlls/wineaaudio.drv/unixlib.h
+@@ -0,0 +1 @@
++#include "../mmdevapi/unixlib.h"
+diff --git a/dlls/wineandroid.drv/Makefile.in b/dlls/wineandroid.drv/Makefile.in
+index 9a8be0e..0fab97c 100644
+--- a/dlls/wineandroid.drv/Makefile.in
++++ b/dlls/wineandroid.drv/Makefile.in
+@@ -10,6 +10,7 @@ SOURCES = \
+ 	init.c \
+ 	keyboard.c \
+ 	opengl.c \
++	vulkan.c \
+ 	window.c \
+ 	wine.svg
+ 
+diff --git a/dlls/wineandroid.drv/android.h b/dlls/wineandroid.drv/android.h
+index 9b1d2b0..2f7fc00 100644
+--- a/dlls/wineandroid.drv/android.h
++++ b/dlls/wineandroid.drv/android.h
+@@ -75,6 +75,9 @@ DECL_FUNCPTR( ALooper_release );
+  */
+ 
+ extern UINT ANDROID_OpenGLInit( UINT version, const struct opengl_funcs *opengl_funcs, const struct opengl_driver_funcs **driver_funcs );
++extern UINT ANDROID_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_driver_funcs **driver_funcs );
++extern ANativeWindow *client_surface_window( struct client_surface *client );
++extern BOOL wait_ioctl_window( struct ANativeWindow *window, int timeout_ms );
+ 
+ 
+ /**************************************************************************
+@@ -145,6 +148,9 @@ extern void surface_changed( JNIEnv *env, jobject obj, jint win, jobject surface
+                              jboolean client );
+ extern jboolean motion_event( JNIEnv *env, jobject obj, jint win, jint action,
+                               jint x, jint y, jint state, jint vscroll );
++extern void touch_mouse_event( JNIEnv *env, jobject obj, jint flags, jint x, jint y, jint wheel );
++extern double get_screen_rate(void);
++extern BOOL ANDROID_SetCursorPos( INT x, INT y );
+ extern jboolean keyboard_event( JNIEnv *env, jobject obj, jint win, jint action,
+                                 jint keycode, jint state );
+ 
+diff --git a/dlls/wineandroid.drv/android_native.h b/dlls/wineandroid.drv/android_native.h
+index 7c3c496..be201d0 100644
+--- a/dlls/wineandroid.drv/android_native.h
++++ b/dlls/wineandroid.drv/android_native.h
+@@ -98,7 +98,31 @@ enum native_window_perform
+     NATIVE_WINDOW_API_CONNECT                 = 13,
+     NATIVE_WINDOW_API_DISCONNECT              = 14,
+     NATIVE_WINDOW_SET_BUFFERS_USER_DIMENSIONS = 15,
+-    NATIVE_WINDOW_SET_POST_TRANSFORM_CROP     = 16
++    NATIVE_WINDOW_SET_POST_TRANSFORM_CROP     = 16,
++    NATIVE_WINDOW_SET_BUFFERS_DATA_SPACE      = 19,
++    NATIVE_WINDOW_SET_SURFACE_DAMAGE          = 20,
++    NATIVE_WINDOW_SET_SHARED_BUFFER_MODE      = 21,
++    NATIVE_WINDOW_SET_AUTO_REFRESH            = 22,
++    NATIVE_WINDOW_GET_REFRESH_CYCLE_DURATION  = 23,
++    NATIVE_WINDOW_GET_NEXT_FRAME_ID           = 24,
++    NATIVE_WINDOW_ENABLE_FRAME_TIMESTAMPS     = 25,
++    NATIVE_WINDOW_GET_WIDE_COLOR_SUPPORT      = 28,
++    NATIVE_WINDOW_GET_HDR_SUPPORT             = 29,
++    NATIVE_WINDOW_SET_USAGE64                 = 30,
++    NATIVE_WINDOW_GET_CONSUMER_USAGE64        = 31,
++    NATIVE_WINDOW_SET_BUFFERS_SMPTE2086_METADATA  = 32,
++    NATIVE_WINDOW_SET_BUFFERS_CTA861_3_METADATA   = 33,
++    NATIVE_WINDOW_SET_BUFFERS_HDR10_PLUS_METADATA = 34,
++    NATIVE_WINDOW_SET_AUTO_PREROTATION        = 35,
++    NATIVE_WINDOW_SET_DEQUEUE_TIMEOUT         = 37,
++    NATIVE_WINDOW_SET_FRAME_RATE              = 40,
++    NATIVE_WINDOW_ALLOCATE_BUFFERS            = 45,
++    /* Android 17, seen in its libvulkan */
++    NATIVE_WINDOW_SET_PRESENT_MODE            = 53,
++    NATIVE_WINDOW_GET_PRESENT_ID              = 54,
++    NATIVE_WINDOW_SET_ON_ACQUIRED_CALLBACK    = 55,
++    NATIVE_WINDOW_SET_ON_DROPPED_CALLBACK     = 56,
++    NATIVE_WINDOW_API_CONNECT_WITH_LISTENER   = 57
+ };
+ 
+ enum native_window_api
+diff --git a/dlls/wineandroid.drv/device.c b/dlls/wineandroid.drv/device.c
+index c1071ef..8976ca4 100644
+--- a/dlls/wineandroid.drv/device.c
++++ b/dlls/wineandroid.drv/device.c
+@@ -34,7 +34,11 @@
+ #include <sys/socket.h>
+ #include <sys/un.h>
+ #include <sys/uio.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <fcntl.h>
+ #include <unistd.h>
++#include <time.h>
+ 
+ #include "windef.h"
+ #include "winbase.h"
+@@ -51,7 +55,7 @@
+ #define ANDROID_LOG_TRACE ANDROID_LOG_VERBOSE
+ #define ANDROID_LOG_FIXME 16
+ 
+-static int log_flags;
++static int log_flags = (1 << __WINE_DBCL_INIT) | (1 << __WINE_DBCL_ERR);  /* not a line for every frame */
+ 
+ #define LOG(level, fmt, ...) \
+     do { \
+@@ -105,7 +109,7 @@ enum android_ioctl
+     NB_IOCTLS
+ };
+ 
+-#define NB_CACHED_BUFFERS 4
++#define NB_CACHED_BUFFERS 16  /* a Vulkan swapchain takes all of its buffers at once */
+ 
+ /* data about the native window in the context of the Java process */
+ struct native_win_data
+@@ -135,6 +139,11 @@ struct native_win_wrapper
+     HWND                          hwnd;
+     BOOL                          opengl;
+     LONG                          ref;
++    int                           interval;   /* swap interval asked for */
++    uint64_t                      last_frame; /* when the last frame was handed over, ns */
++    uint64_t                      last_done;  /* when the program could go on after it, ns */
++    uint64_t                      frame_id;
++    int                           connects;   /* Vulkan surfaces and swapchains that use the window */
+ };
+ 
+ #define IPC_SOCKET_NAME "\0\\Device\\WineAndroid"
+@@ -490,7 +499,7 @@ static int createDesktopView_ioctl( JNIEnv* env, void *data, DWORD in_size, DWOR
+     event_sink = event_pipe[1];
+     *reply_fd = event_pipe[0];
+ 
+-    log_flags = res->log_flags; /* Copy logging levels from client */
++    log_flags = res->log_flags | (1 << __WINE_DBCL_INIT); /* Copy logging levels from client */
+ 
+     if (!(object = load_java_method( env, &method, "createDesktopView", "()V" ))) return -ENOSYS;
+ 
+@@ -719,6 +728,14 @@ static int perform_ioctl( JNIEnv* env, void *data, DWORD in_size, DWORD out_size
+     case NATIVE_WINDOW_SET_SCALING_MODE:
+         ret = parent->perform( parent, res->operation, res->args[0] );
+         break;
++    case NATIVE_WINDOW_SET_BUFFERS_DATA_SPACE:
++    case NATIVE_WINDOW_SET_SHARED_BUFFER_MODE:
++    case NATIVE_WINDOW_SET_AUTO_REFRESH:
++        ret = parent->perform( parent, res->operation, res->args[0] );
++        break;
++    case NATIVE_WINDOW_SET_USAGE64:
++        ret = parent->perform( parent, res->operation, (uint64_t)(unsigned int)res->args[0] | ((uint64_t)res->args[1] << 32) );
++        break;
+     case NATIVE_WINDOW_SET_BUFFER_COUNT:
+         ret = parent->perform( parent, res->operation, (size_t)res->args[0] );
+         break;
+@@ -1147,6 +1164,88 @@ static int cancelBuffer( struct ANativeWindow *window, struct ANativeWindowBuffe
+     return android_ioctl( IOCTL_CANCEL_BUFFER, &cancel, sizeof(cancel), NULL, NULL, NULL );
+ }
+ 
++/* What the app and the games share: the app says how many frames a second it wants, the games note when each one was done. */
++struct frame_times
++{
++    uint32_t magic;
++    uint32_t cap;      /* frames per 1000 seconds; 0: as many as the screen shows */
++    uint64_t count;
++    uint64_t warp;     /* when a program last put the pointer somewhere itself, ns */
++    uint64_t reserved[5];
++    struct { uint64_t time; uint32_t busy; uint32_t pid; } ring[1024];  /* ns, us */
++};
++
++static struct frame_times *get_frame_times(void)
++{
++    static struct frame_times *times = MAP_FAILED;
++    const char *path;
++    int fd;
++
++    if (times != MAP_FAILED) return times;
++    if ((path = getenv( "WINEANDROIDFRAMES" )) && (fd = open( path, O_RDWR | O_CLOEXEC )) != -1)
++    {
++        struct stat st;
++        void *ptr = MAP_FAILED;
++        if (!fstat( fd, &st ) && st.st_size >= sizeof(*times))
++            ptr = mmap( NULL, sizeof(*times), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0 );
++        close( fd );
++        if (ptr != MAP_FAILED) return times = ptr;
++    }
++    return times = NULL;
++}
++
++BOOL ANDROID_SetCursorPos( INT x, INT y )
++{
++    struct frame_times *times = get_frame_times();
++    struct timespec ts;
++
++    if (times && !clock_gettime( CLOCK_MONOTONIC, &ts )) times->warp = ts.tv_sec * (uint64_t)1000000000 + ts.tv_nsec;
++    return TRUE;
++}
++
++/* the screen's rate, as the app found it */
++double get_screen_rate(void)
++{
++    static double rate;
++    const char *env;
++
++    if (!rate) rate = (env = getenv( "WINEANDROIDREFRESH" )) && atof( env ) >= 24 ? atof( env ) : 60;
++    return rate;
++}
++
++/* The surface behind a TextureView never makes the program wait, it drops frames instead. Without this a game would
++ * draw hundreds of frames nobody sees, and heat the phone. */
++static void pace_frame( struct native_win_wrapper *win )
++{
++    struct frame_times *times = get_frame_times();
++    struct timespec ts;
++    uint64_t now, next, period = 1000000000.0 / get_screen_rate();
++    uint32_t busy;
++
++    if (times && times->cap >= 10000) period = max( period, (uint64_t)1000000000000 / times->cap );
++    clock_gettime( CLOCK_MONOTONIC, &ts );
++    now = ts.tv_sec * (uint64_t)1000000000 + ts.tv_nsec;
++    busy = win->last_done && now > win->last_done ? min( (now - win->last_done) / 1000, 10000000 ) : 0;
++    next = win->last_frame + period * max( win->interval, 1 );
++    if (next > now)
++    {
++        ts.tv_sec = next / 1000000000;
++        ts.tv_nsec = next % 1000000000;
++        while (clock_nanosleep( CLOCK_MONOTONIC, TIMER_ABSTIME, &ts, NULL ) == EINTR) /* again */;
++        win->last_frame = next;
++    }
++    else win->last_frame = now - next < period ? next : now;
++    clock_gettime( CLOCK_MONOTONIC, &ts );
++    win->last_done = ts.tv_sec * (uint64_t)1000000000 + ts.tv_nsec;
++    if (times)
++    {
++        uint64_t n = __atomic_fetch_add( &times->count, 1, __ATOMIC_RELAXED ) % ARRAY_SIZE(times->ring);
++        times->ring[n].time = win->last_done;
++        times->ring[n].busy = busy;
++        times->ring[n].pid = getpid();
++    }
++}
++
+ static int queueBuffer( struct ANativeWindow *window, struct ANativeWindowBuffer *buffer, int fence )
+ {
+     struct native_win_wrapper *win = (struct native_win_wrapper *)window;
+@@ -1163,6 +1262,7 @@ static int queueBuffer( struct ANativeWindow *window, struct ANativeWindowBuffer
+     queue.hdr.hwnd = HandleToLong( win->hwnd );
+     queue.hdr.opengl = win->opengl;
+     wait_fence_and_close( fence );
++    if (win->opengl) pace_frame( win );
+     return android_ioctl( IOCTL_QUEUE_BUFFER, &queue, sizeof(queue), NULL, NULL, NULL );
+ }
+ 
+@@ -1194,6 +1294,7 @@ static int setSwapInterval( struct ANativeWindow *window, int interval )
+     struct native_win_wrapper *win = (struct native_win_wrapper *)window;
+     struct ioctl_android_set_swap_interval swap;
+ 
++    win->interval = interval;
+     TRACE( "hwnd %p interval %d\n", win->hwnd, interval );
+     swap.hdr.hwnd = HandleToLong( win->hwnd );
+     swap.hdr.opengl = win->opengl;
+@@ -1231,6 +1332,27 @@ static int perform( ANativeWindow *window, int operation, ... )
+     struct ioctl_android_perform perf;
+     va_list args;
+ 
++    switch (operation)
++    {
++    case NATIVE_WINDOW_API_CONNECT_WITH_LISTENER:  /* nobody listens: the listener lives in this process, the surface does not */
++        operation = NATIVE_WINDOW_API_CONNECT;
++        break;
++    case NATIVE_WINDOW_GET_NEXT_FRAME_ID:
++    {
++        uint64_t *id;
++        va_start( args, operation );
++        id = va_arg( args, uint64_t * );
++        va_end( args );
++        *id = ++win->frame_id;
++        return 0;
++    }
++    case NATIVE_WINDOW_SET_PRESENT_MODE:
++    case NATIVE_WINDOW_GET_PRESENT_ID:
++    case NATIVE_WINDOW_SET_ON_ACQUIRED_CALLBACK:
++    case NATIVE_WINDOW_SET_ON_DROPPED_CALLBACK:
++        return 0;
++    }
++
+     perf.hdr.hwnd  = HandleToLong( win->hwnd );
+     perf.hdr.opengl = win->opengl;
+     perf.operation = operation;
+@@ -1247,7 +1369,63 @@ static int perform( ANativeWindow *window, int operation, ... )
+     case NATIVE_WINDOW_API_DISCONNECT:
+         perf.args[0] = va_arg( args, int );
+         TRACE( "hwnd %p %s arg %d\n", win->hwnd, names[operation], perf.args[0] );
++        if (perf.args[0] != NATIVE_WINDOW_API_EGL) break;
++        /* Windows allows several swapchains on one window, Android only one: the newest takes the surface over,
++         * and closing an older one must not take it away again */
++        if (operation == NATIVE_WINDOW_API_CONNECT)
++        {
++            if (InterlockedIncrement( (LONG *)&win->connects ) > 1)
++            {
++                struct ioctl_android_perform old = perf;
++                old.operation = NATIVE_WINDOW_API_DISCONNECT;
++                android_ioctl( IOCTL_PERFORM, &old, sizeof(old), NULL, NULL, NULL );
++            }
++        }
++        else if (win->connects > 0 && InterlockedDecrement( (LONG *)&win->connects ) > 0)
++        {
++            va_end( args );
++            return 0;
++        }
++        break;
++    case NATIVE_WINDOW_SET_BUFFERS_DATA_SPACE:
++        perf.args[0] = va_arg( args, int );
++        break;
++    case NATIVE_WINDOW_SET_SHARED_BUFFER_MODE:
++    case NATIVE_WINDOW_SET_AUTO_REFRESH:
++        perf.args[0] = va_arg( args, int );
++        break;
++    case NATIVE_WINDOW_SET_USAGE64:
++    {
++        uint64_t usage = va_arg( args, uint64_t );
++        perf.args[0] = usage;
++        perf.args[1] = usage >> 32;
+         break;
++    }
++    case NATIVE_WINDOW_GET_REFRESH_CYCLE_DURATION:
++        *va_arg( args, int64_t * ) = 1000000000 / 60;
++        va_end( args );
++        return 0;
++    case NATIVE_WINDOW_GET_WIDE_COLOR_SUPPORT:
++    case NATIVE_WINDOW_GET_HDR_SUPPORT:
++        *va_arg( args, int * ) = 0;
++        va_end( args );
++        return 0;
++    case NATIVE_WINDOW_GET_CONSUMER_USAGE64:
++        *va_arg( args, uint64_t * ) = 0;
++        va_end( args );
++        return 0;
++    case NATIVE_WINDOW_SET_SURFACE_DAMAGE:
++    case NATIVE_WINDOW_ENABLE_FRAME_TIMESTAMPS:
++    case NATIVE_WINDOW_SET_BUFFERS_SMPTE2086_METADATA:
++    case NATIVE_WINDOW_SET_BUFFERS_CTA861_3_METADATA:
++    case NATIVE_WINDOW_SET_BUFFERS_HDR10_PLUS_METADATA:
++    case NATIVE_WINDOW_SET_AUTO_PREROTATION:
++    case NATIVE_WINDOW_SET_DEQUEUE_TIMEOUT:
++    case NATIVE_WINDOW_SET_FRAME_RATE:
++    case NATIVE_WINDOW_ALLOCATE_BUFFERS:
++        /* hints that make no difference here */
++        va_end( args );
++        return 0;
+     case NATIVE_WINDOW_SET_BUFFER_COUNT:
+         perf.args[0] = va_arg( args, size_t );
+         TRACE( "hwnd %p %s count %d\n", win->hwnd, names[operation], perf.args[0] );
+@@ -1391,6 +1569,19 @@ struct ANativeWindow *create_ioctl_window( HWND hwnd, BOOL opengl )
+     return &win->win;
+ }
+ 
++/* waits until the Java side has a surface behind the window */
++BOOL wait_ioctl_window( struct ANativeWindow *window, int timeout_ms )
++{
++    int value;
++
++    while (window->query( window, NATIVE_WINDOW_WIDTH, &value ) == -EWOULDBLOCK)
++    {
++        if ((timeout_ms -= 10) < 0) return FALSE;
++        usleep( 10000 );
++    }
++    return TRUE;
++}
++
+ struct ANativeWindow *grab_ioctl_window( struct ANativeWindow *window )
+ {
+     struct native_win_wrapper *win = (struct native_win_wrapper *)window;
+diff --git a/dlls/wineandroid.drv/init.c b/dlls/wineandroid.drv/init.c
+index 2dca736..7cd94d6 100644
+--- a/dlls/wineandroid.drv/init.c
++++ b/dlls/wineandroid.drv/init.c
+@@ -282,7 +282,7 @@ UINT ANDROID_UpdateDisplayDevices( const struct gdi_device_manager *device_manag
+         .dmSize = sizeof(mode),
+         .dmFields = DM_DISPLAYORIENTATION | DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL |
+                     DM_DISPLAYFLAGS | DM_DISPLAYFREQUENCY,
+-        .dmBitsPerPel = screen_bpp, .dmPelsWidth = screen_width, .dmPelsHeight = screen_height, .dmDisplayFrequency = 60,
++        .dmBitsPerPel = screen_bpp, .dmPelsWidth = screen_width, .dmPelsHeight = screen_height, .dmDisplayFrequency = get_screen_rate() + 0.5,
+     };
+     UINT dpi = NtUserGetSystemDpiForProcess( NULL );
+     DEVMODEW current = mode;
+@@ -309,6 +309,7 @@ static const struct user_driver_funcs android_drv_funcs =
+     .pMapVirtualKeyEx = ANDROID_MapVirtualKeyEx,
+     .pVkKeyScanEx = ANDROID_VkKeyScanEx,
+     .pSetCursor = ANDROID_SetCursor,
++    .pSetCursorPos = ANDROID_SetCursorPos,
+     .pChangeDisplaySettings = ANDROID_ChangeDisplaySettings,
+     .pUpdateDisplayDevices = ANDROID_UpdateDisplayDevices,
+     .pCreateDesktop = ANDROID_CreateDesktop,
+@@ -326,6 +327,7 @@ static const struct user_driver_funcs android_drv_funcs =
+     .pCreateWindowSurface = ANDROID_CreateWindowSurface,
+     .pWindowPosChanged = ANDROID_WindowPosChanged,
+     .pOpenGLInit = ANDROID_OpenGLInit,
++    .pVulkanInit = ANDROID_VulkanInit,
+ };
+ 
+ 
+@@ -336,6 +338,7 @@ static const JNINativeMethod methods[] =
+     { "wine_surface_changed", "(ILandroid/view/Surface;Z)V", surface_changed },
+     { "wine_motion_event", "(IIIIII)Z", motion_event },
+     { "wine_keyboard_event", "(IIII)Z", keyboard_event },
++    { "wine_mouse_event", "(IIII)V", touch_mouse_event },
+     { "wine_init", "()V", wine_init_jni }
+ };
+ 
+diff --git a/dlls/wineandroid.drv/keyboard.c b/dlls/wineandroid.drv/keyboard.c
+index b53bf64..36737cb 100644
+--- a/dlls/wineandroid.drv/keyboard.c
++++ b/dlls/wineandroid.drv/keyboard.c
+@@ -709,6 +709,18 @@ jboolean keyboard_event( JNIEnv *env, jobject obj, jint win, jint action, jint k
+ {
+     union event_data data;
+ 
++    if (keycode & 0x10000)  /* a character that no key stands for */
++    {
++        memset( &data, 0, sizeof(data) );
++        data.type = KEYBOARD_EVENT;
++        data.kbd.hwnd = LongToHandle( win );
++        data.kbd.lock_state = state;
++        data.kbd.input.type = INPUT_KEYBOARD;
++        data.kbd.input.ki.wScan = keycode & 0xffff;
++        data.kbd.input.ki.dwFlags = KEYEVENTF_UNICODE | (action == AKEY_EVENT_ACTION_UP ? KEYEVENTF_KEYUP : 0);
++        send_event( &data );
++        return JNI_TRUE;
++    }
+     if ((unsigned int)keycode >= ARRAY_SIZE( keycode_to_vkey ) ||
+         !keycode_to_vkey[keycode])
+     {
+diff --git a/dlls/wineandroid.drv/opengl.c b/dlls/wineandroid.drv/opengl.c
+index 04df3f2..bcf54b1 100644
+--- a/dlls/wineandroid.drv/opengl.c
++++ b/dlls/wineandroid.drv/opengl.c
+@@ -164,9 +164,24 @@ static struct opengl_driver_funcs android_driver_funcs =
+     .p_surface_create = android_surface_create,
+ };
+ 
++struct android_client_surface
++{
++    struct client_surface client;
++    ANativeWindow *window;  /* only for Vulkan, which keeps one window for the life of the surface */
++};
++
++ANativeWindow *client_surface_window( struct client_surface *client )
++{
++    struct android_client_surface *surface = CONTAINING_RECORD( client, struct android_client_surface, client );
++    if (!surface->window) surface->window = get_client_window( client->hwnd );
++    return surface->window;
++}
++
+ static void android_client_surface_destroy( struct client_surface *client )
+ {
++    struct android_client_surface *surface = CONTAINING_RECORD( client, struct android_client_surface, client );
+     TRACE( "%s\n", debugstr_client_surface( client ) );
++    if (surface->window) release_ioctl_window( surface->window );
+ }
+ 
+ static void android_client_surface_detach( struct client_surface *client )
+@@ -183,7 +198,7 @@ static void android_client_surface_present( struct client_surface *client, HDC h
+ 
+ static const struct client_surface_funcs android_client_surface_funcs =
+ {
+-    .size = sizeof(struct client_surface),
++    .size = sizeof(struct android_client_surface),
+     .destroy = android_client_surface_destroy,
+     .detach = android_client_surface_detach,
+     .update = android_client_surface_update,
+diff --git a/dlls/wineandroid.drv/vulkan.c b/dlls/wineandroid.drv/vulkan.c
+new file mode 100644
+index 0000000..ab0905a
+--- /dev/null
++++ b/dlls/wineandroid.drv/vulkan.c
+@@ -0,0 +1,95 @@
++/* Android driver: Vulkan surfaces
++ *
++ * Copyright 2026 the Medium project
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include "ntstatus.h"
++#include "android.h"
++#include "wine/debug.h"
++
++#define VK_NO_PROTOTYPES
++#define WINE_VK_HOST
++#include "wine/vulkan.h"
++#include "wine/vulkan_driver.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(vulkan);
++
++static VkResult android_vulkan_surface_create( struct client_surface *client, const struct vulkan_instance *instance, VkSurfaceKHR *handle )
++{
++    VkAndroidSurfaceCreateInfoKHR info = { .sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR };
++    VkResult res;
++
++    if (!(info.window = client_surface_window( client ))) return VK_ERROR_OUT_OF_HOST_MEMORY;
++    if (!wait_ioctl_window( info.window, 3000 )) WARN( "no surface behind %s yet\n", debugstr_client_surface( client ) );
++    res = instance->p_vkCreateAndroidSurfaceKHR( instance->host.instance, &info, NULL, handle );
++    TRACE( "%s -> %d surface 0x%s\n", debugstr_client_surface( client ), res, wine_dbgstr_longlong( *handle ) );
++    return res;
++}
++
++static VkBool32 android_get_physical_device_presentation_support( struct vulkan_physical_device *physical_device, uint32_t index )
++{
++    return VK_TRUE;  /* every queue family can present on Android */
++}
++
++static void android_map_instance_extensions( struct vulkan_instance_extensions *extensions )
++{
++    if (extensions->has_VK_KHR_win32_surface) extensions->has_VK_KHR_android_surface = 1;
++    if (extensions->has_VK_KHR_android_surface) extensions->has_VK_KHR_win32_surface = 1;
++}
++
++static void android_map_device_extensions( struct vulkan_device_extensions *extensions )
++{
++    /* these need callbacks from the surface, which lies in another process */
++    extensions->has_VK_KHR_present_wait = extensions->has_VK_KHR_present_wait2 = 0;
++    extensions->has_VK_KHR_present_id = extensions->has_VK_KHR_present_id2 = 0;
++    extensions->has_VK_EXT_present_timing = 0;
++
++    if (extensions->has_VK_KHR_external_memory_win32) extensions->has_VK_KHR_external_memory_fd = 1;
++    if (extensions->has_VK_KHR_external_memory_fd) extensions->has_VK_KHR_external_memory_win32 = 1;
++    if (extensions->has_VK_KHR_external_semaphore_win32) extensions->has_VK_KHR_external_semaphore_fd = 1;
++    if (extensions->has_VK_KHR_external_semaphore_fd) extensions->has_VK_KHR_external_semaphore_win32 = 1;
++    if (extensions->has_VK_KHR_external_fence_win32) extensions->has_VK_KHR_external_fence_fd = 1;
++    if (extensions->has_VK_KHR_external_fence_fd) extensions->has_VK_KHR_external_fence_win32 = 1;
++}
++
++static const struct vulkan_driver_funcs android_vulkan_driver_funcs =
++{
++    .p_vulkan_surface_create = android_vulkan_surface_create,
++    .p_get_physical_device_presentation_support = android_get_physical_device_presentation_support,
++    .p_map_instance_extensions = android_map_instance_extensions,
++    .p_map_device_extensions = android_map_device_extensions,
++};
++
++/**********************************************************************
++ *           ANDROID_VulkanInit
++ */
++UINT ANDROID_VulkanInit( UINT version, void *vulkan_handle, const struct vulkan_driver_funcs **driver_funcs )
++{
++    if (version != WINE_VULKAN_DRIVER_VERSION)
++    {
++        ERR( "version mismatch, win32u wants %u but driver has %u\n", version, WINE_VULKAN_DRIVER_VERSION );
++        return STATUS_INVALID_PARAMETER;
++    }
++    *driver_funcs = &android_vulkan_driver_funcs;
++    return STATUS_SUCCESS;
++}
+diff --git a/dlls/wineandroid.drv/window.c b/dlls/wineandroid.drv/window.c
+index d97afcb..fcaae2c 100644
+--- a/dlls/wineandroid.drv/window.c
++++ b/dlls/wineandroid.drv/window.c
+@@ -337,6 +337,26 @@ jboolean motion_event( JNIEnv *env, jobject obj, jint win, jint action, jint x,
+ }
+ 
+ 
++/***********************************************************************
++ *           touch_mouse_event
++ *
++ * JNI callback, runs in the context of the Java thread. Touch controls: MOUSEEVENTF_* as they are, for whatever window is there.
++ */
++void touch_mouse_event( JNIEnv *env, jobject obj, jint flags, jint x, jint y, jint wheel )
++{
++    union event_data data;
++
++    memset( &data, 0, sizeof(data) );
++    data.type = MOTION_EVENT;
++    data.motion.input.type           = INPUT_MOUSE;
++    data.motion.input.mi.dx          = x;
++    data.motion.input.mi.dy          = y;
++    data.motion.input.mi.mouseData   = wheel;
++    data.motion.input.mi.dwFlags     = flags;
++    send_event( &data );
++}
++
++
+ /***********************************************************************
+  *           init_event_queue
+  */
+@@ -472,6 +492,8 @@ static int process_events( DWORD mask )
+                            event->data.motion.input.mi.dx, event->data.motion.input.mi.dy,
+                            event->data.motion.hwnd, event->data.motion.input.mi.dwFlags );
+ 
++                /* touch controls name no window: the desktop then, or it would go to another desktop's windows */
++                if (!event->data.motion.hwnd) event->data.motion.hwnd = NtUserGetDesktopWindow();
+                 NtUserSendHardwareInput( event->data.motion.hwnd, 0, &event->data.motion.input, 0 );
+             }
+             break;
+@@ -486,7 +508,7 @@ static int process_events( DWORD mask )
+                       event->data.kbd.input.ki.wVk, event->data.kbd.input.ki.wVk,
+                       event->data.kbd.input.ki.wScan );
+             update_keyboard_lock_state( event->data.kbd.input.ki.wVk, event->data.kbd.lock_state );
+-            NtUserSendHardwareInput( 0, 0, &event->data.kbd.input, 0 );
++            NtUserSendHardwareInput( NtUserGetForegroundWindow(), 0, &event->data.kbd.input, 0 );
+             break;
+ 
+         default:
+diff --git a/dlls/winevulkan/make_vulkan b/dlls/winevulkan/make_vulkan
+index 7029827..b649e36 100755
+--- a/dlls/winevulkan/make_vulkan
++++ b/dlls/winevulkan/make_vulkan
+@@ -136,12 +136,14 @@ UNEXPOSED_EXTENSIONS = {
+     "VK_KHR_external_memory_fd",
+     "VK_EXT_external_memory_metal",
+     "VK_KHR_external_semaphore_fd",
++    "VK_KHR_android_surface",
+     "VK_KHR_wayland_surface",
+     "VK_KHR_xlib_surface",
+     "VK_MVK_macos_surface",
+ }
+ 
+ UNEXPOSED_PLATFORMS = {
++    "android",
+     "macos",
+     "metal",
+     "wayland",
+diff --git a/include/wine/vulkan.h b/include/wine/vulkan.h
+index 7d724b4..a09d887 100644
+--- a/include/wine/vulkan.h
++++ b/include/wine/vulkan.h
+@@ -925,6 +925,8 @@ typedef void* VkRemoteAddressNV;
+ #define VK_KHR_VIDEO_QUEUE_SPEC_VERSION 8
+ #define VK_KHR_VULKAN_MEMORY_MODEL_EXTENSION_NAME "VK_KHR_vulkan_memory_model"
+ #define VK_KHR_VULKAN_MEMORY_MODEL_SPEC_VERSION 3
++#define VK_KHR_ANDROID_SURFACE_EXTENSION_NAME "VK_KHR_android_surface"
++#define VK_KHR_ANDROID_SURFACE_SPEC_VERSION 6
+ #define VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME "VK_KHR_wayland_surface"
+ #define VK_KHR_WAYLAND_SURFACE_SPEC_VERSION 6
+ #define VK_KHR_WIN32_KEYED_MUTEX_EXTENSION_NAME "VK_KHR_win32_keyed_mutex"
+@@ -1426,6 +1428,7 @@ typedef VkFlags VkVideoEncodeUsageFlagsKHR;
+ typedef VkFlags VkVideoEndCodingFlagsKHR;
+ typedef VkFlags VkVideoSessionCreateFlagsKHR;
+ typedef VkFlags VkVideoSessionParametersCreateFlagsKHR;
++typedef VkFlags VkAndroidSurfaceCreateFlagsKHR;
+ typedef VkFlags VkWaylandSurfaceCreateFlagsKHR;
+ typedef VkFlags VkWin32SurfaceCreateFlagsKHR;
+ typedef VkFlags VkXlibSurfaceCreateFlagsKHR;
+@@ -6009,6 +6012,7 @@ typedef enum VkStructureType
+     VK_STRUCTURE_TYPE_PRESENT_INFO_KHR = 1000001001,
+     VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR = 1000004000,
+     VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR = 1000006000,
++    VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR = 1000008000,
+     VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR = 1000009000,
+     VK_STRUCTURE_TYPE_DEBUG_REPORT_CALLBACK_CREATE_INFO_EXT = 1000011000,
+     VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_RASTERIZATION_ORDER_AMD = 1000018000,
+@@ -21324,6 +21328,15 @@ typedef struct VkVideoSessionParametersUpdateInfoKHR
+     uint32_t updateSequenceCount;
+ } VkVideoSessionParametersUpdateInfoKHR;
+ 
++struct ANativeWindow;
++typedef struct VkAndroidSurfaceCreateInfoKHR
++{
++    VkStructureType sType;
++    const void *pNext;
++    VkAndroidSurfaceCreateFlagsKHR flags;
++    struct ANativeWindow *window;
++} VkAndroidSurfaceCreateInfoKHR;
++
+ typedef struct VkWaylandSurfaceCreateInfoKHR
+ {
+     VkStructureType sType;
+@@ -21839,6 +21852,7 @@ typedef VkResult (VKAPI_PTR *PFN_vkCreateTensorViewARM)(VkDevice device, const V
+ typedef VkResult (VKAPI_PTR *PFN_vkCreateValidationCacheEXT)(VkDevice device, const VkValidationCacheCreateInfoEXT *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkValidationCacheEXT *pValidationCache);
+ typedef VkResult (VKAPI_PTR *PFN_vkCreateVideoSessionKHR)(VkDevice device, const VkVideoSessionCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkVideoSessionKHR *pVideoSession);
+ typedef VkResult (VKAPI_PTR *PFN_vkCreateVideoSessionParametersKHR)(VkDevice device, const VkVideoSessionParametersCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkVideoSessionParametersKHR *pVideoSessionParameters);
++typedef VkResult (VKAPI_PTR *PFN_vkCreateAndroidSurfaceKHR)(VkInstance instance, const VkAndroidSurfaceCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface);
+ typedef VkResult (VKAPI_PTR *PFN_vkCreateWaylandSurfaceKHR)(VkInstance instance, const VkWaylandSurfaceCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface);
+ typedef VkResult (VKAPI_PTR *PFN_vkCreateWin32SurfaceKHR)(VkInstance instance, const VkWin32SurfaceCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface);
+ typedef VkResult (VKAPI_PTR *PFN_vkCreateXlibSurfaceKHR)(VkInstance instance, const VkXlibSurfaceCreateInfoKHR *pCreateInfo, const VkAllocationCallbacks *pAllocator, VkSurfaceKHR *pSurface);
+@@ -24060,6 +24074,7 @@ VkResult VKAPI_CALL vkWriteSamplerDescriptorsEXT(VkDevice device, uint32_t sampl
+     USE_VK_FUNC(vkCreateHeadlessSurfaceEXT) \
+     USE_VK_FUNC(vkCreateMacOSSurfaceMVK) \
+     USE_VK_FUNC(vkCreateMetalSurfaceEXT) \
++    USE_VK_FUNC(vkCreateAndroidSurfaceKHR) \
+     USE_VK_FUNC(vkCreateWaylandSurfaceKHR) \
+     USE_VK_FUNC(vkCreateWin32SurfaceKHR) \
+     USE_VK_FUNC(vkCreateXlibSurfaceKHR) \
+@@ -24161,6 +24176,7 @@ VkResult VKAPI_CALL vkWriteSamplerDescriptorsEXT(VkDevice device, uint32_t sampl
+ #define ALL_VK_INSTANCE_EXTS ALL_VK_CLIENT_INSTANCE_EXTS \
+     USE_VK_EXT(VK_EXT_headless_surface) \
+     USE_VK_EXT(VK_EXT_metal_surface) \
++    USE_VK_EXT(VK_KHR_android_surface) \
+     USE_VK_EXT(VK_KHR_wayland_surface) \
+     USE_VK_EXT(VK_KHR_xlib_surface) \
+     USE_VK_EXT(VK_MVK_macos_surface)
+diff --git a/loader/main.c b/loader/main.c
+index ca55eb1..32b230a 100644
+--- a/loader/main.c
++++ b/loader/main.c
+@@ -199,7 +199,13 @@ int main( int argc, char *argv[] )
+ 
+     init_reserved_areas();
+ 
++#ifdef __ANDROID__
++    /* An app may only start programs from its own package, so the loader lies there and ntdll.so in the app's data. */
++    if ((handle = try_dlopen( getenv( "WINEANDROIDNTDLL" ))) ||
++        (handle = try_dlopen( get_self_exe() )) ||
++#else
+     if ((handle = try_dlopen( get_self_exe() )) ||
++#endif
+         (handle = try_dlopen( argv[0] )))
+     {
+         void (*init_func)(int, char **) = dlsym( handle, "__wine_main" );
+diff --git a/server/unicode.c b/server/unicode.c
+index fb28837..c8173c0 100644
+--- a/server/unicode.c
++++ b/server/unicode.c
+@@ -279,6 +279,9 @@ static char *get_nls_dir(void)
+ {
+     char *p, *dir, *ret;
+ 
++#ifdef __ANDROID__  /* the server lies in the app's package, its data does not */
++    if ((dir = getenv( "WINEANDROIDDATA" ))) return asprintf( &ret, "%s/nls", dir ) == -1 ? NULL : ret;
++#endif
+ #if defined(__linux__) || defined(__FreeBSD_kernel__) || defined(__NetBSD__)
+     dir = realpath( "/proc/self/exe", NULL );
+ #elif defined (__FreeBSD__) || defined(__DragonFly__)

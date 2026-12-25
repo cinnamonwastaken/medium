@@ -370,7 +370,7 @@ struct SteamShopSheet: View {
     init(_ v: WebVisit) { address = v.url; shopName = v.title }
 
     /// With a controller in hand.
-    private var byPad: Bool { Couch.shared.on && !ControllerMonitor.shared.pads.isEmpty }
+    private var byPad: Bool { Couch.shared.on && ControllerMonitor.hasPad }
     @State private var page: ShopPage?
 
     @State private var parentHere = false

@@ -156,6 +156,7 @@ final class RosettaRuntime {
             try fm.moveItem(at: wineDir, to: target)
             try Self.version.write(to: Self.versionFile, atomically: true, encoding: .utf8)
             guard Self.installDriver() || Self.patchedDriver == nil else { throw RosettaError.driver }
+            Self.installModeSwitch()
             Self.bundleLoader()
             Self.installControllerLayer()
             try? fm.removeItem(at: downloads)
@@ -293,6 +294,7 @@ final class RosettaRuntime {
     nonisolated static func prepareBottle(_ bottle: Bottle) async throws {
         // Also after Medium updates its driver. Without one no Windows program can open a window.
         if !installDriver(), patchedDriver != nil, installedVersion == version { throw RosettaError.driver }
+        installModeSwitch()
         bundleLoader()
         installControllerLayer()
         let stamp = bottle.prefixURL.appending(path: ".medium-rosetta")
@@ -386,8 +388,29 @@ final class RosettaRuntime {
     /// false when no patched driver is available (D3D10/11 games then crash, see above).
     @discardableResult
     nonisolated static func installDriver() -> Bool {
-        guard let ours = patchedDriver, let data = try? Data(contentsOf: ours), wineInstalled, installedVersion == version else { return false }
-        let fm = FileManager.default, target = installedDriver
+        guard let ours = patchedDriver, wineInstalled, installedVersion == version else { return false }
+        return swapIn(ours, for: installedDriver)
+    }
+
+    /// Wine's wow64cpu.dll, which checks each switch between 32-bit and 64-bit code (rosetta/winemac, patch 0006).
+    /// Rosetta misses one now and then; with Wine's own file 32-bit games then crash, mostly while Direct3D 9 starts.
+    nonisolated static var modeSwitch: URL? {
+        [Bundle.main.url(forResource: "wow64cpu", withExtension: "dll", subdirectory: "rosetta"),
+         VMLayout.devRoot?.appending(path: "build/rosetta/wow64cpu.dll")]
+            .compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }
+
+    /// Wine's own stays as wow64cpu.dll.orig. Without ours everything runs as before.
+    @discardableResult
+    nonisolated static func installModeSwitch() -> Bool {
+        guard let ours = modeSwitch, wineInstalled, installedVersion == version else { return false }
+        return swapIn(ours, for: root.appending(path: "wine/lib/wine/x86_64-windows/wow64cpu.dll"))
+    }
+
+    /// Puts a file of ours in the place of one of Wine's and keeps the original beside it as .orig.
+    nonisolated static func swapIn(_ ours: URL, for target: URL) -> Bool {
+        guard let data = try? Data(contentsOf: ours) else { return false }
+        let fm = FileManager.default
         let orig = target.appendingPathExtension("orig")
         if (try? Data(contentsOf: target)) == data { return true }
         if !fm.fileExists(atPath: orig.path) { try? fm.copyItem(at: target, to: orig) }

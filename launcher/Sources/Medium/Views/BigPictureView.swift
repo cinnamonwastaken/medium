@@ -355,7 +355,7 @@ private struct BigHints: View {
     var ending = false
 
     var body: some View {
-        let e = entries.first { $0.id == selection.id }, hasPad = !ControllerMonitor.shared.pads.isEmpty
+        let e = entries.first { $0.id == selection.id }, hasPad = ControllerMonitor.hasPad
         let running = e?.gameID.map(store.isRunning) == true
         HStack(spacing: 30) {
             if running {
@@ -377,7 +377,7 @@ struct PageHints: View {
     @Environment(Navigation.self) private var nav
 
     var body: some View {
-        let hasPad = !ControllerMonitor.shared.pads.isEmpty
+        let hasPad = ControllerMonitor.hasPad
         HStack(spacing: 30) {
             PadHint(key: .confirm, text: L("Auswählen"))
             Button { nav.back() } label: { PadHint(key: .back, text: L("Zurück")) }.buttonStyle(.plain)

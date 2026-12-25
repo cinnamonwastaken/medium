@@ -98,7 +98,10 @@ public class Dialog : Panel
             if (first) { FirstTap = t; t.Height = 38; } else t.Height = 38;
             row.Children.Add(t);
         }
-        var body = Kit.Col(18, title is null ? null : Kit.Title(title, 24).With(t => t.TextWrapping = TextWrapping.Wrap), content, buttons.Length > 0 ? row.Margin(0, 6, 0, 0) : null);
+        // What does not fit a small window scrolls; the buttons always stay in sight. The rim is for what grows below the mouse.
+        var inner = new Border { Padding = new(14), Child = content };
+        var long_ = new Scroller(inner) { Margin = new(-14) };
+        var body = Kit.Col(18, title is null ? null : Kit.Title(title, 24).With(t => t.TextWrapping = TextWrapping.Wrap), long_, buttons.Length > 0 ? row.Margin(0, 6, 0, 0) : null);
         var box = new Border
         {
             Width = width, CornerRadius = new(22), Padding = new(28, 26), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = body, RenderTransformOrigin = RelativePoint.Center,
@@ -115,6 +118,13 @@ public class Dialog : Panel
             Close();
         };
         Children.Add(box); card = box;
+        SizeChanged += (_, _) => Fit(); box.SizeChanged += (_, _) => Fit();
+        void Fit()
+        {
+            if (Bounds.Height < 50 || box.Bounds.Height < 10) return;
+            var most = Math.Max(120, Bounds.Height - 32 - (box.Bounds.Height - long_.Bounds.Height));
+            if (Math.Abs(long_.MaxHeight - most) > 1) long_.MaxHeight = most;
+        }
         Clock.Glide(0.22, t => { if (!closing) Fade(t); });
         FirstTap ??= content.GetSelfAndVisualDescendants().OfType<Tap>().FirstOrDefault();
     }
@@ -190,7 +200,8 @@ public sealed class SteamSignIn : Dialog
     public Action? Closed { get; init; }
     public override void Close() { if (!open) return; open = false; base.Close(); Closed?.Invoke(); }
 
-    private void Draw(string text)
+    private void Draw(string text) => Draw(code, text);
+    public static void Draw(Border code, string text)
     {
         using var made = QRCodeGenerator.GenerateQrCode(text, QRCodeGenerator.ECCLevel.M);
         var m = made.ModuleMatrix;
@@ -219,9 +230,9 @@ public sealed class SteamSignIn : Dialog
             {
                 await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(s.Interval, 2, 10)));
                 if (!open) return;
-                var (now, fresh) = await SteamAccount.Poll(s);
+                var (now, fresh, client) = await SteamAccount.Poll(s);
                 if (!open) { if (now == SteamAccount.State.Approved) SteamAccount.SignOut(); return; }   // cancelled while the phone said yes
-                if (now == SteamAccount.State.NewCode) Draw(fresh!);
+                if (now == SteamAccount.State.NewCode) { Draw(fresh!); if (client is { Length: > 0 }) s = s with { Client = client }; }
                 if (now == SteamAccount.State.Scanned) state.Text = L("Gescannt. Bestätige die Anmeldung auf dem Handy.", "Scanned. Confirm the sign-in on your phone.");
                 if (now == SteamAccount.State.Approved)
                 {

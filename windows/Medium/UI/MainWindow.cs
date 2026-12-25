@@ -91,9 +91,9 @@ public sealed class MainWindow : Window
         Now = this;
         Title = "Medium";
         using (var icon = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("medium.ico")) if (icon is not null && OperatingSystem.IsWindows()) Icon = new WindowIcon(icon);
-        MinWidth = 900; MinHeight = 600;
         // The last size may come from a larger screen.
         var most = Screens.Primary is { } main ? main.WorkingArea.Size.ToSize(main.Scaling) : new Size(4000, 3000);
+        MinWidth = Math.Min(900, most.Width); MinHeight = Math.Min(600, most.Height);   // small tablets at 150 % have less
         Width = Math.Max(Math.Min(Settings.Now.Width, most.Width), MinWidth); Height = Math.Max(Math.Min(Settings.Now.Height, most.Height), MinHeight);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (Settings.Now.Maximized) WindowState = WindowState.Maximized;
@@ -195,7 +195,7 @@ public sealed class MainWindow : Window
     protected override async void OnOpened(EventArgs e)
     {
         base.OnOpened(e);
-        Pad.Start();
+        Pad.Start(); PhoneLink.Now.Start();
         var opening = new Opening();
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
@@ -223,6 +223,7 @@ public sealed class MainWindow : Window
         if (!BigPicture && WindowState == WindowState.Normal) { Settings.Now.Width = ClientSize.Width; Settings.Now.Height = ClientSize.Height; }
         Settings.Save(false);
         global::Medium.Launcher.Now.Settle();
+        PhoneLink.Now.Stop();
         Boost.End();
     }
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs c)
@@ -431,11 +432,16 @@ public sealed class MainWindow : Window
 
     // MARK: Playing
 
-    public void Play(Game g)
+    private bool starts;
+    public async void Play(Game g)
     {
+        if (starts) return;
         if (!g.Installed && g.Link is not null) { global::Medium.Launcher.Install(g); return; }
         var runs = global::Medium.Launcher.Now is { Running: { } now, Starting: false } && now.Id == g.Id;
-        if (global::Medium.Launcher.Now.Play(g) is { } wrong) { if (wrong != "") Say(L("Das hat nicht geklappt", "That did not work"), wrong); return; }
+        string? wrong;
+        starts = true;
+        try { wrong = await global::Medium.Launcher.Now.Play(g); } finally { starts = false; }
+        if (wrong is not null) { if (wrong != "") Say(L("Das hat nicht geklappt", "That did not work"), wrong); return; }
         if (runs) return;
         KeyCursor.Choose(null);
         over.Children.Add(new LaunchView(g, v => { over.Children.Remove(v); PaintHints(); })); PaintHints();

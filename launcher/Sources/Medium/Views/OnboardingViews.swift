@@ -72,7 +72,7 @@ struct SteamSignInView: View {
                 try await Task.sleep(for: .seconds(session.interval))
                 switch try await SteamAuth.poll(session) {
                 case .waiting(let s): scanned = s
-                case .newCode(let u): session.challengeURL = u; url = u; scanned = false
+                case .newCode(let u, let client): session.challengeURL = u; if let client, !client.isEmpty { session.clientID = client }; url = u; scanned = false
                 case .approved: onDone(); return
                 }
             }

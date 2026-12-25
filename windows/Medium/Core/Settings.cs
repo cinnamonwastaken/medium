@@ -26,6 +26,8 @@ public sealed class Settings
     public SteamHead SteamHead { get; set; } = SteamHead.Page;
     public string SteamId { get; set; } = "";
     public string SteamAccount { get; set; } = "";
+    /// <summary>What paired phones know this PC by.</summary>
+    public string PhoneId { get; set; } = "";
     public double Width { get; set; } = 1240;
     public double Height { get; set; } = 800;
     public bool Maximized { get; set; }

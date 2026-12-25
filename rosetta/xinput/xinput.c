@@ -152,19 +152,152 @@ static FARPROC fn(const char *name) { HMODULE h = load_real(); return h ? GetPro
 FORWARD(DWORD, real_state, "XInputGetState", (DWORD i, STATE *s), (i, s), NOPAD)
 FORWARD(DWORD, real_state_ex, (const char *)100, (DWORD i, STATE *s), (i, s), NOPAD)
 
-DWORD WINAPI m_GetState(DWORD i, STATE *s) { DWORD r = real_state(i, s); if (!r) remap(&s->pad); return r; }
-DWORD WINAPI m_GetStateEx(DWORD i, STATE *s) { DWORD r = real_state_ex(i, s); if (!r) remap(&s->pad); return r; }
-FORWARD(DWORD, m_SetState, "XInputSetState", (DWORD i, void *v), (i, v), NOPAD)
-FORWARD(DWORD, m_GetCapabilities, "XInputGetCapabilities", (DWORD i, DWORD f_, void *c), (i, f_, c), NOPAD)
-FORWARD(DWORD, m_GetBatteryInformation, "XInputGetBatteryInformation", (DWORD i, BYTE t, void *b), (i, t, b), NOPAD)
+/* A phone with Medium's companion app. Medium keeps its state in a small file, which both sides map: what Medium writes
+ * is there at once. It takes the first place no real controller has. `beat` rises while Medium is alive. */
+#define PHONE_PATH L"C:\\medium\\controllers\\phone.state"
+typedef struct {
+    DWORD magic, on, beat, seq;   /* seq is odd while Medium writes */
+    PAD pad;
+    DWORD packet;
+    WORD rumble_l, rumble_r;      /* written here, read by Medium */
+    DWORD battery;
+} PHONE;
+static volatile PHONE *phone;
+static DWORD phone_tried, beat_seen, beat_at, slot_at;
+static BOOL beat_known, beating;   /* the first beat may be one that stopped long ago: only a second one says that Medium lives */
+static int slot = -1;
+
+static void open_phone(void) {
+    HANDLE f, m;
+    if (phone) return;
+    f = CreateFileW(PHONE_PATH, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+    if (f == INVALID_HANDLE_VALUE) return;
+    if (GetFileSize(f, NULL) >= sizeof(PHONE) && (m = CreateFileMappingW(f, NULL, PAGE_READWRITE, 0, sizeof(PHONE), NULL))) {
+        phone = MapViewOfFile(m, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(PHONE));
+        CloseHandle(m);
+    }
+    CloseHandle(f);
+}
+
+/* Whether the phone is player i. */
+static BOOL is_phone(DWORD i) {
+    DWORD now = GetTickCount();
+    BOOL yes = FALSE;
+    EnterCriticalSection(&cs);
+    if (!phone && (!phone_tried || now - phone_tried > 2000)) { phone_tried = now ? now : 1; open_phone(); }
+    if (phone && phone->magic == 0x4441504d) {
+        if (!beat_known) { beat_known = TRUE; beat_seen = phone->beat; }
+        if (phone->beat != beat_seen) { beat_seen = phone->beat; beat_at = now; beating = TRUE; }
+        if (beating && now - beat_at > 2000) beating = FALSE;
+        if (!phone->on || !beating) slot = -1;
+        else {
+            if (slot < 0 || now - slot_at > 2000) {
+                STATE t;
+                slot_at = now; slot = -1;
+                for (int n = 0; n < 4 && slot < 0; n++) if (real_state(n, &t)) slot = n;
+            }
+            yes = slot == (int)i;
+        }
+    }
+    LeaveCriticalSection(&cs);
+    return yes;
+}
+
+static DWORD phone_state(STATE *s) {
+    for (int n = 0; n < 100; n++) {
+        DWORD a = phone->seq;
+        if (a & 1) { YieldProcessor(); continue; }
+        MemoryBarrier();
+        s->pad = *(PAD *)&phone->pad; s->packet = phone->packet;
+        MemoryBarrier();
+        if (phone->seq == a) break;
+    }
+    /* The phone's own sticks rest at zero: a real controller's calibration is not for them. */
+    BOOL c;
+    EnterCriticalSection(&cs);
+    refresh_map(); c = calibrated; calibrated = FALSE;
+    remap(&s->pad);
+    calibrated = c;
+    LeaveCriticalSection(&cs);
+    return 0;
+}
+
+DWORD WINAPI m_GetState(DWORD i, STATE *s) {
+    DWORD r;
+    if (s && is_phone(i)) { r = phone_state(s); s->pad.buttons &= ~0x0400; return r; }
+    r = real_state(i, s); if (!r) remap(&s->pad); return r;
+}
+DWORD WINAPI m_GetStateEx(DWORD i, STATE *s) {
+    DWORD r;
+    if (s && is_phone(i)) return phone_state(s);
+    r = real_state_ex(i, s); if (!r) remap(&s->pad); return r;
+}
+FORWARD(DWORD, real_set, "XInputSetState", (DWORD i, WORD *v), (i, v), NOPAD)
+DWORD WINAPI m_SetState(DWORD i, WORD *v) {
+    if (v && is_phone(i)) { phone->rumble_l = v[0]; phone->rumble_r = v[1]; return 0; }
+    return real_set(i, v);
+}
+FORWARD(DWORD, real_caps, "XInputGetCapabilities", (DWORD i, DWORD f_, BYTE *c), (i, f_, c), NOPAD)
+DWORD WINAPI m_GetCapabilities(DWORD i, DWORD f_, BYTE *c) {
+    if (c && is_phone(i)) {   /* type, subtype, flags, gamepad, vibration: an Xbox controller with everything */
+        PAD all = { 0xf3ff, 255, 255, -1, -1, -1, -1 };
+        WORD v[2] = { 0xffff, 0xffff };
+        c[0] = 1; c[1] = 1; c[2] = 1; c[3] = 0;
+        memcpy(c + 4, &all, 12); memcpy(c + 16, v, 4);
+        return 0;
+    }
+    return real_caps(i, f_, c);
+}
+FORWARD(DWORD, real_battery, "XInputGetBatteryInformation", (DWORD i, BYTE t, BYTE *b), (i, t, b), NOPAD)
+DWORD WINAPI m_GetBatteryInformation(DWORD i, BYTE t, BYTE *b) {
+    if (b && is_phone(i)) {
+        DWORD n = phone->battery;
+        b[0] = t ? 0 : n > 100 ? 255 : 3; b[1] = n > 100 ? 3 : n < 10 ? 0 : n < 30 ? 1 : n < 70 ? 2 : 3;
+        return 0;
+    }
+    return real_battery(i, t, b);
+}
 FORWARD(DWORD, real_keystroke, "XInputGetKeystroke", (DWORD i, DWORD r, WORD *k), (i, r, k), NOPAD)
 
 /* Menus often read buttons this way: VK_PAD_* codes, same button order as `names`. */
+static const WORD keys[N] = { 0x5800, 0x5801, 0x5802, 0x5803, 0x5805, 0x5804, 0x5815, 0x5814, 0x5816, 0x5817,
+                              0x5810, 0x5811, 0x5812, 0x5813, 0x5806, 0x5807 };
+
+/* The phone's buttons as key strokes, one per call: down (1) and up (2). No repeats while held. */
+static DWORD phone_keystroke(DWORD i, WORD *k) {
+    static DWORD held;
+    DWORD now = 0, change, r = ERROR_EMPTY;
+    STATE s;
+    if (!k) return ERROR_BAD_ARGUMENTS;
+    phone_state(&s);
+    for (int b = 0; b < LT; b++) if (s.pad.buttons & bits[b]) now |= 1u << b;
+    if (s.pad.lt > PRESSED) now |= 1u << LT;
+    if (s.pad.rt > PRESSED) now |= 1u << RT;
+    EnterCriticalSection(&cs);
+    change = now ^ held;
+    for (int b = 0; b < N; b++) if (change & (1u << b)) {
+        BOOL down = (now >> b) & 1;
+        held ^= 1u << b;
+        k[0] = keys[b]; k[1] = 0; k[2] = down ? 1 : 2; k[3] = (WORD)(i & 0xff);   /* VirtualKey, Unicode, Flags, UserIndex + HidCode */
+        r = 0;
+        break;
+    }
+    LeaveCriticalSection(&cs);
+    return r;
+}
+
 DWORD WINAPI m_GetKeystroke(DWORD i, DWORD flags, WORD *k) {
-    static const WORD keys[N] = { 0x5800, 0x5801, 0x5802, 0x5803, 0x5805, 0x5804, 0x5815, 0x5814, 0x5816, 0x5817,
-                                  0x5810, 0x5811, 0x5812, 0x5813, 0x5806, 0x5807 };
-    DWORD r = real_keystroke(i, flags, k);
+    DWORD r;
+    if (i < 4 && is_phone(i)) return phone_keystroke(i, k);
+    if (i == 0xff) for (DWORD n = 0; n < 4; n++) if (is_phone(n)) {   /* "whoever pressed": the phone counts too */
+        if (!phone_keystroke(n, k)) return 0;
+        r = real_keystroke(i, flags, k);
+        if (r) return ERROR_EMPTY;
+        goto translate;
+    }
+    r = real_keystroke(i, flags, k);
     if (r) return r;
+translate:
     EnterCriticalSection(&cs);
     refresh_map();
     for (int b = 0; mapped && b < N; b++) if (k[0] == keys[b]) { k[0] = keys[map[b]]; break; }
@@ -178,6 +311,7 @@ void WINAPI m_Enable(BOOL on) {
     static void (WINAPI *f)(BOOL);
     if (!f) f = (void *)fn("XInputEnable");
     if (f) f(on);
+    if (!on && phone) { phone->rumble_l = phone->rumble_r = 0; }
 }
 
 BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved) {
@@ -191,5 +325,6 @@ BOOL WINAPI DllMain(HINSTANCE inst, DWORD reason, void *reserved) {
         name = wcsrchr(exe, L'\\');
         _snwprintf(map_path, MAX_PATH - 1, L"C:\\medium\\controllers\\%ls.map", name ? name + 1 : exe);
     }
+    if (reason == DLL_PROCESS_DETACH && phone && slot >= 0) phone->rumble_l = phone->rumble_r = 0;
     return TRUE;
 }

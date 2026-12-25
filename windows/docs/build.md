@@ -10,7 +10,7 @@ ci/build-windows.sh
 
 ```mermaid
 flowchart LR
-    T["104 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
+    T["110 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
     C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Windows.zip"]
     C -- anything wrong --> X["stops, nothing<br/>is packed"]
 ```

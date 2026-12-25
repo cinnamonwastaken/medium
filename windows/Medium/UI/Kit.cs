@@ -96,10 +96,12 @@ public static class Kit
         return s;
     }
     /// <summary>Words left, a control right.</summary>
-    public static Control Line(string title, string? detail, Control right)
+    public static Control Line(string title, string? detail, Control right) => LineOf(title, detail is null ? null : T(detail, 12.5, FontWeight.Normal, 0.62, true), right);
+    /// <summary>`detail` may change its words later.</summary>
+    public static Control LineOf(string title, TextBlock? detail, Control right)
     {
         var g = new TwoSides { MinHeight = 46 };
-        var words = Col(3, T(title, 15), detail is null ? null : T(detail, 12.5, FontWeight.Normal, 0.62, true));
+        var words = Col(3, T(title, 15), detail);
         words.VerticalAlignment = VerticalAlignment.Center; words.Margin = new(0, 0, 24, 0);
         right.VerticalAlignment = VerticalAlignment.Center; right.HorizontalAlignment = HorizontalAlignment.Right;
         g.Children.Add(words); g.Children.Add(right);

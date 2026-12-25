@@ -28,7 +28,7 @@ public sealed partial class Pad
 
     public void Start()
     {
-        if (!OperatingSystem.IsWindows()) return;
+        none = !OperatingSystem.IsWindows();   // a phone works everywhere
         timer.Tick += (_, _) => Look();
         timer.Interval = TimeSpan.FromSeconds(1); timer.Start();
     }
@@ -44,15 +44,24 @@ public sealed partial class Pad
     }
     private bool none, searching;
 
-    private readonly bool[] on = new bool[4];
+    private readonly bool[] on = new bool[5];
     private DateTime probe;
+    private State phone;
+    /// <summary>What a phone holds down, after the four of Windows; null: it is no controller any more. Only without the driver, else Windows shows the phone as one of its own.</summary>
+    public void Phone(PadState? s)
+    {
+        if (s is { } p) phone = new() { Buttons = p.Buttons, LT = p.LT, RT = p.RT, LX = p.LX, LY = p.LY, RX = p.RX, RY = p.RY };
+        if (on[4] == s is not null && s is null) return;
+        on[4] = s is not null;
+        if (front) Look();   // at once: a short press must not fall between two looks
+    }
     /// <summary>Of several controllers the one in somebody's hands counts.</summary>
     public static int? Choose(bool[] on, bool[] busy, int now)
     {
-        if (now is >= 0 and < 4 && on[now] && busy[now]) return now;
-        for (var n = 0; n < 4; n++) if (on[n] && busy[n]) return n;
-        if (now is >= 0 and < 4 && on[now]) return now;
-        for (var n = 0; n < 4; n++) if (on[n]) return n;
+        if (now >= 0 && now < on.Length && on[now] && busy[now]) return now;
+        for (var n = 0; n < on.Length; n++) if (on[n] && busy[n]) return n;
+        if (now >= 0 && now < on.Length && on[now]) return now;
+        for (var n = 0; n < on.Length; n++) if (on[n]) return n;
         return null;
     }
     private static bool Busy(State s) => s.Buttons != 0 || Math.Abs((int)s.LX) > 12000 || Math.Abs((int)s.LY) > 12000 || Math.Abs((int)s.RY) > 12000;
@@ -61,7 +70,8 @@ public sealed partial class Pad
     {
         if (!front) return;
         Probe();
-        var states = new State[4]; var busy = new bool[4];
+        var states = new State[5]; var busy = new bool[5];
+        states[4] = phone; busy[4] = on[4] && Busy(phone);
         for (uint n = 0; n < 4; n++) if (on[n]) { on[n] = Read(n, out states[n]); busy[n] = on[n] && Busy(states[n]); }
         var hit = Choose(on, busy, (int)player); var found = hit is not null;
         var pace = found ? TimeSpan.FromMilliseconds(16) : TimeSpan.FromSeconds(1);

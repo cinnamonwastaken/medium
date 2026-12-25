@@ -12,3 +12,4 @@ xcuserdata/
 id_ed25519*
 windows/**/bin/
 windows/**/obj/
+android/app/src/main/jniLibs/

@@ -55,6 +55,10 @@ struct ExeAnalysis: Codable, Hashable {
     var dotNet = false
     var engine: GameEngine = .other
     var antiCheat: [String] = []
+    /// Which rules found this; older results are looked at again (`addInstalledGames`).
+    var rules: Int?
+    /// 2: a Source game is no longer taken for Unreal because of a folder named "engine".
+    static let currentRules = 2
 }
 
 // MARK: - PE reader
@@ -87,6 +91,7 @@ enum PEReader {
         }
 
         var a = ExeAnalysis(exe: url.path)
+        a.rules = ExeAnalysis.currentRules
         a.arch = switch machine {
         case 0x14C: .x86
         case 0x8664: .x64
@@ -132,9 +137,19 @@ enum PEReader {
         let names = Set((fm.enumerator(at: root, includingPropertiesForKeys: nil,
                                        options: [.skipsHiddenFiles, .skipsPackageDescendants])?
             .prefix(4000).compactMap { ($0 as? URL)?.lastPathComponent.lowercased() }) ?? [])
+        // Source keeps its parts in bin (64-bit ones a folder deeper). Asked for by name: the list above ends after 4000 files.
+        let bins = ["bin", "bin/win64", "bin/x64"].map { root.appending(path: $0) }
+        func inBin(_ n: String) -> Bool { bins.contains { fm.fileExists(atPath: $0.appending(path: n).path) } }
+        // Unreal has a folder "Engine" at the top or one below. Deeper ones say nothing: Portal 2 has platform/materials/engine.
+        func hasEngineFolder() -> Bool {
+            let top = (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
+            return ([root] + top).contains { fm.fileExists(atPath: $0.appending(path: "Engine/Binaries").path) || fm.fileExists(atPath: $0.appending(path: "Engine/Config").path) }
+        }
         if names.contains("unityplayer.dll") { a.engine = names.contains("gameassembly.dll") ? .unityIL2CPP : .unityMono }
-        else if exe.lastPathComponent.lowercased().contains("-shipping") || names.contains("engine") { a.engine = .unreal }
-        else if names.contains("hl2.exe") || names.contains("engine.dll") && names.contains("vphysics.dll") { a.engine = .source }
+        else if names.contains("hl2.exe") || inBin("engine.dll") && inBin("vphysics.dll") { a.engine = .source }
+        else if exe.lastPathComponent.lowercased().contains("-shipping") || hasEngineFolder() { a.engine = .unreal }
+        // Its program only starts bin/launcher.dll; the renderer is loaded later.
+        if a.engine == .source, a.graphics.isEmpty, inBin("shaderapidx9.dll") { a.graphics.insert(.d3d9) }
         if a.engine == .unreal || a.engine == .unityIL2CPP || a.engine == .unityMono {
             // These engines pick their renderer at runtime and load it dynamically.
             if names.contains("d3d12") || names.contains("d3d12core.dll") { a.graphics.insert(.d3d12) }

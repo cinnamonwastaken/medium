@@ -119,6 +119,8 @@ public static class Shots
                     await Swap("to it again", () => w.Open(w.Home.Flow.Current!)); await Swap("back home", () => w.GoBack());
                     break;
                 case "signin": w.Show(new SteamSignIn()); break;
+                // The pairing code as text, so that a phone without a camera can take it; and what a phone changes.
+                case "pair": PhoneLink.Now.Start(); w.Show(new PhonePairing()); System.IO.File.WriteAllText(rest, PhoneLink.Now.Offer); break;
                 case "launch": ((Panel)w.Page!.GetVisualParent()!.GetVisualParent()!).Children.Add(new LaunchView(w.Page!.Subject!, _ => { })); break;
                 case "big": w.KeepWindow = true; w.SetBigPicture(true); w.WindowState = WindowState.Normal; break;
                 case "scroll": w.Page!.GetVisualDescendants().OfType<Scroller>().First(s => !s.Sideways).Jump(double.Parse(rest)); break;

@@ -81,7 +81,13 @@ final class FullScreen: NSObject {
         w.styleMask = before.style
         w.isMovable = true
         w.titlebarAppearsTransparent = true; w.titleVisibility = .hidden
-        w.setFrame(before.frame, display: true, animate: !Accessible.lessMotion)
+        // The display the window came from may be gone.
+        var f = before.frame
+        if !NSScreen.screens.contains(where: { let i = $0.visibleFrame.intersection(f); return i.width > 200 && i.height > 200 }), let v = (w.screen ?? .main)?.visibleFrame {
+            f.size = CGSize(width: min(f.width, v.width), height: min(f.height, v.height))
+            f.origin = CGPoint(x: v.midX - f.width / 2, y: v.midY - f.height / 2)
+        }
+        w.setFrame(f, display: true, animate: !Accessible.lessMotion)
         w.makeKeyAndOrderFront(nil)
         self.before = nil
         adapt()

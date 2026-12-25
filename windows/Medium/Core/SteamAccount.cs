@@ -34,22 +34,22 @@ public static class SteamAccount
             ? (new(c, q, u, r.At("interval").Num() ?? 5), State.Waiting) : (null, failed == State.Waiting ? State.Refused : failed);
     }
 
-    public static async Task<(State State, string? Code)> Poll(Session s)
+    public static async Task<(State State, string? Code, string? Client)> Poll(Session s)
     {
         var (r, failed) = await Call("PollAuthSessionStatus", new() { ["client_id"] = s.Client, ["request_id"] = s.Request }).ConfigureAwait(false);
-        if (r is null) return (failed == State.Waiting ? State.Waiting : failed, null);
+        if (r is null) return (failed == State.Waiting ? State.Waiting : failed, null, null);
         if (r.At("refresh_token").Str() is { Length: > 0 } refresh && r.At("access_token").Str() is { Length: > 0 } access)
         {
             Secrets.Write("steam-refresh", refresh);
             Secrets.Write("steam-access", access);
-            if (Secrets.Read("steam-refresh") != refresh) return (State.Refused, null);   // Windows could not keep it
+            if (Secrets.Read("steam-refresh") != refresh) return (State.Refused, null, null);   // Windows could not keep it
             Settings.Now.SteamId = Subject(access) ?? "";
             Settings.Now.SteamAccount = r.At("account_name").Str() ?? "";
             Settings.Save(false);   // not on the window's thread here: the dialog tells the pages
-            return (State.Approved, null);
+            return (State.Approved, null, null);
         }
-        if (r.At("new_challenge_url").Str() is { Length: > 0 } fresh) return (State.NewCode, fresh);
-        return (r.At("had_remote_interaction").Yes() ? State.Scanned : State.Waiting, null);
+        if (r.At("new_challenge_url").Str() is { Length: > 0 } fresh) return (State.NewCode, fresh, r.At("new_client_id").Str());
+        return (r.At("had_remote_interaction").Yes() ? State.Scanned : State.Waiting, null, null);
     }
 
     public static void SignOut()
@@ -57,7 +57,7 @@ public static class SteamAccount
         Secrets.Write("steam-refresh", null);
         Secrets.Write("steam-access", null);
         Settings.Now.SteamId = Settings.Now.SteamAccount = "";
-        DropOwned();
+        DropOwned(); WishPage.Forget();
         Settings.Save();
     }
 
@@ -130,6 +130,32 @@ public static class SteamAccount
             Minutes = (int)(g.At("playtime_forever").Int() ?? 0), Link = $"steam://rungameid/{g.At("appid").Int()}",
             LastPlayed = g.At("rtime_last_played").Int() is > 86400 and < 253402300799 and var s ? DateTimeOffset.FromUnixTimeSeconds(s).LocalDateTime : null
         })];
+
+    /// <summary>State: 0 playing, 1 online, 2 away, 3 offline.</summary>
+    public sealed record Friend(string Id, string Name, int State, string? Avatar, string? Game, long? App, long Seen);
+    /// <summary>For a paired phone. Who plays first, then who is online, then by when they were last seen.</summary>
+    public static async Task<List<Friend>?> Friends()
+    {
+        if (await Token().ConfigureAwait(false) is not { } t) return null;
+        var root = await Web.Json(Web.Query("https://api.steampowered.com/IFriendsListService/GetFriendsList/v1/", ("access_token", t))).ConfigureAwait(false);
+        if (root is null) return null;
+        var all = new List<Friend>();
+        // Relationship 3 is a friend; the others are requests, ignored and blocked people.
+        foreach (var part in root.At("response", "friendslist", "friends").List().Where(f => f.At("efriendrelationship").Int() == 3).Select(f => f.At("ulfriendid").Str()).OfType<string>().Chunk(50))
+            all.AddRange(ParseFriends(await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetPlayerLinkDetails/v1/", [("access_token", t), .. part.Select((id, n) => ($"steamids[{n}]", id))])).ConfigureAwait(false)));
+        return [.. all.OrderBy(f => f.State).ThenByDescending(f => f.State == 3 ? f.Seen : 0).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+    public static List<Friend> ParseFriends(JsonNode? root) => [.. root.At("response", "accounts").List().Where(a => a.At("public_data", "steamid").Str() is not null && a.At("public_data", "persona_name").Str() is not null).Select(a =>
+    {
+        var state = a.At("private_data", "persona_state").Int() ?? 0;
+        // The lower 24 bits are the game; the rest marks mods and games added by hand.
+        long? app = ulong.TryParse(a.At("private_data", "game_id").Str(), out var g) && g is > 0 and < 1 << 24 ? (long)g : null;
+        var name = a.At("private_data", "game_extra_info").Str() is { Length: > 0 } n ? n : null;
+        string? avatar = null;
+        if (a.At("public_data", "sha_digest_avatar").Str() is { } b) { var d = new byte[20]; if (Convert.TryFromBase64String(b, d, out var got) && got == 20 && d.Any(x => x != 0)) avatar = $"https://avatars.fastly.steamstatic.com/{Convert.ToHexStringLower(d)}_full.jpg"; }
+        return new Friend(a.At("public_data", "steamid").Str()!, a.At("public_data", "persona_name").Str()!, name is not null || app is not null ? 0 : state == 0 ? 3 : state is 3 or 4 ? 2 : 1, avatar, name, app,
+            a.At("private_data", "last_seen_online").Int() ?? a.At("private_data", "last_logoff_time").Int() ?? 0);
+    })];
 
     /// <summary>The wish list in the user's own order.</summary>
     public static async Task<int[]?> Wishes()

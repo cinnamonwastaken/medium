@@ -382,6 +382,13 @@ extension LibraryStore {
         return nil
     }
 
+    /// Also why it may not be played right now: the day's time is used up, or it is bedtime.
+    func playLock(_ e: CatalogEntry) -> Family.Lock? {
+        if let l = lock(e) { return l }
+        guard family.isOn, let left = family.rules.left(played: playLog.minutes(on: .now), now: .now), left.minutes == 0 else { return nil }
+        return left.by
+    }
+
     /// Things only a parent may do while Medium Mini is on: `then` runs after the PIN.
     func asParent(_ e: CatalogEntry, then: @escaping () -> Void) {
         guard family.isOn else { then(); return }
@@ -391,9 +398,7 @@ extension LibraryStore {
     /// Asks the parents when Medium Mini says no; `then` runs after their yes.
     func isAllowed(_ e: CatalogEntry, toPlay: Bool = false, then: @escaping () -> Void) -> Bool {
         guard family.isOn else { return true }
-        var lock = lock(e)
-        if lock == nil, toPlay, let left = family.rules.left(played: playLog.minutes(on: .now), now: .now), left.minutes == 0 { lock = left.by }
-        guard let lock else { return true }
+        guard let lock = toPlay ? playLock(e) : lock(e) else { return true }
         family.question = .init(entry: e, lock: lock, then: then)
         return false
     }

@@ -14,6 +14,9 @@ public sealed class Recently<T>(long limit) where T : class
     private readonly Dictionary<string, LinkedListNode<(string Key, T Value, long Cost)>> map = [];
     private readonly LinkedList<(string Key, T Value, long Cost)> order = new();
     private long total;
+    /// <summary>The pixels lie outside of what the collector counts. Told their weight, it comes in time for those nobody needs any more.</summary>
+    private sealed class Weight { private readonly long bytes; public Weight(long bytes) { this.bytes = Math.Max(1, bytes); GC.AddMemoryPressure(this.bytes); } ~Weight() => GC.RemoveMemoryPressure(bytes); }
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<T, Weight> weights = new();
     public T? this[string key]
     {
         get
@@ -30,6 +33,7 @@ public sealed class Recently<T>(long limit) where T : class
     {
         lock (map)
         {
+            if (!weights.TryGetValue(value, out _)) weights.Add(value, new(cost));
             if (map.Remove(key, out var old)) { order.Remove(old); total -= old.Value.Cost; }
             map[key] = order.AddFirst((key, value, cost)); total += cost;
             // Not disposed: the window's own thread may still be drawing it. The collector takes it.
@@ -153,10 +157,10 @@ public static class Pictures
     {
         try { return Directory.Exists(Paths.Art) ? new DirectoryInfo(Paths.Art).EnumerateFiles().Sum(f => f.Length) : 0; } catch (IOException) { return 0; }
     }
-    public static void Empty()
+    public static async Task Empty()
     {
         shown.Clear(); gone.Clear(); Cases.Clear();
-        Tidy(-1);
+        await Task.Run(() => Tidy(-1));
     }
     /// <summary>Drops what can be loaded again, e.g. while a game runs.</summary>
     public static void MakeRoom() { shown.Clear(); Cases.Clear(); GC.Collect(2, GCCollectionMode.Optimized, false); }

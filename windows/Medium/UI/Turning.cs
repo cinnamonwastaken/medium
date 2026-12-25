@@ -159,7 +159,10 @@ public sealed class Seal : Control
     private const int Steps = 120;
     private double[] from = Radii(6), to = Radii(6), shown = Radii(6);
     private (double R, double G, double B) fromInk = Ink(6), toInk = Ink(6);
-    private int? age, before;
+    private int? age;
+    /// <summary>The number that stands on the seal, and how far it faces the front: it turns away, and only then the next one turns in.</summary>
+    private int? number;
+    private double facing = 1; private bool coming = true;
     private double t = 1, there, way = 1;
     private bool running;
 
@@ -189,19 +192,33 @@ public sealed class Seal : Control
     {
         if (next == age) return;
         // What is halfway stays where it is and goes on from there.
-        from = [.. shown]; fromInk = Mixed(); before = age; age = next; way = side == 0 ? 1 : side;
-        if (next is { } a) { to = Radii(Group(a)); toInk = Ink(Group(a)); if (there < 0.02) { from = to; fromInk = toInk; before = null; } }
+        from = [.. shown]; fromInk = Mixed(); age = next; way = side == 0 ? 1 : side;
+        if (next is { } a) { to = Radii(Group(a)); toInk = Ink(Group(a)); if (there < 0.02) { from = to; fromInk = toInk; number = a; facing = 1; } }
         t = 0;
-        if (!Clock.Moves || side == 0) { t = 1; there = next is null ? 0 : 1; }
+        if (!Clock.Moves || side == 0) { t = 1; there = next is null ? 0 : 1; number = next ?? number; facing = 1; }
         shown = Mix(); InvalidateVisual();
         if (t < 1 && !running) { running = true; Clock.Run(Tick); }
     }
     private bool Tick(double dt)
     {
         t = Math.Min(1, t + dt / 0.46); there = Math.Clamp(there + (age is null ? -dt : dt) / 0.24, 0, 1);
+        Turn(dt);
         shown = Mix(); InvalidateVisual();
-        return running = t < 1 || there is > 0 and < 1;
+        return running = t < 1 || there is > 0 and < 1 || facing < 1;
     }
+    private void Turn(double dt)
+    {
+        // Without an age the number leaves together with its seal.
+        if (age is { } a && a != number)
+        {
+            coming = false; facing -= dt / 0.11;
+            if (facing > 0) return;
+            number = a; facing = 0; coming = true;
+        }
+        else facing = Math.Min(1, facing + dt / 0.26);
+    }
+    internal (int? Number, double Facing) Face => (number, facing);
+    internal void Step(double dt) => Tick(dt);
     private double Eased => 1 - Math.Pow(1 - t, 3);
     private double[] Mix() { var e = Eased; return [.. from.Zip(to, (a, b) => a + (b - a) * e)]; }
     private (double R, double G, double B) Mixed() { var e = Eased; return (fromInk.R + (toInk.R - fromInk.R) * e, fromInk.G + (toInk.G - fromInk.G) * e, fromInk.B + (toInk.B - fromInk.B) * e); }
@@ -229,14 +246,17 @@ public sealed class Seal : Control
         {
             c.DrawGeometry(fill, null, shape);
             var ink = new SolidColorBrush(Paint(r * 0.17, gr * 0.15, b * 0.2, 1));   // the same colour, nearly black
-            if (before is { } old && e < 1 && age is not null) Number(old, 1 - Math.Min(1, e * 2), -way * e);
-            if ((age ?? before) is { } a) Number(a, before is null || age is null ? 1 : Math.Clamp(e * 2 - 0.6, 0, 1), before is null || age is null ? 0 : way * (1 - e));
-            void Number(int n, double seen, double aside)
-            {
-                if (seen < 0.01) return;
-                var words = new TextLayout(n.ToString(CultureInfo.InvariantCulture), new Typeface(Kit.Display, FontStyle.Normal, FontWeight.Bold), Width * 0.46, ink);
-                using (c.PushOpacity(seen)) words.Draw(c, new(-words.Width / 2 + aside * Width * 0.22, -words.Height / 2));
-            }
+            if (number is not { } n) return;
+            // Around its upright axis, as the letters of the name do, and centred by what one sees of it.
+            var turned = coming ? 1 - Math.Pow(1 - facing, 3) : 1 - Math.Pow(1 - facing, 2);
+            var angle = (1 - turned) * 1.5 * (coming ? way : -way);
+            var figure = new FormattedText(n.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(Kit.Display, FontStyle.Normal, FontWeight.Bold), Width * 0.46, ink).BuildGeometry(default);
+            if (figure is null || turned < 0.02) return;
+            var box = figure.Bounds;
+            using (c.PushTransform(new Matrix(Math.Cos(angle), Math.Sin(angle) * 0.1, 0, 1, Math.Sin(angle) * Width * 0.12, 0)))
+            using (c.PushOpacity(Math.Min(1, turned * 1.25)))
+            using (c.PushTransform(Matrix.CreateTranslation(-box.Center.X, -box.Center.Y)))
+                c.DrawGeometry(ink, null, figure);
         }
     }
 }

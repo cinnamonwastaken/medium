@@ -261,8 +261,8 @@ struct GameCaption: View {
 
     var body: some View {
         VStack(spacing: 6) {
-            PassingTitle(entry: entry, way: way, size: large ? 44 : 28)
-            Text(facts).font(large ? .ui(15) : .ui(.callout)).foregroundStyle(QuietStyle()).lineLimit(1).contentTransition(.identity).animation(nil, value: entry.id).opacity(passing ? 0 : 1)
+            PassingTitle(id: entry.id, text: entry.name, way: way, size: large ? 44 : 28)
+            PassingTitle(id: entry.id, text: facts, way: way, size: large ? 15 : 12, weight: .regular).foregroundStyle(QuietStyle()).opacity(passing ? 0 : 1)
             HStack(spacing: 10) {
                 if let d = store.download(for: entry.appID), !d.isUpdate {
                     Button(d.title, icon: "tray.and.arrow.down") { nav.go(.downloads) }.buttonStyle(PrimaryCapsuleButtonStyle())
@@ -280,7 +280,7 @@ struct GameCaption: View {
                     ArtCircleButton(title: L("Such mir was aus"), systemImage: "dice") { Haptics.tick(); pick() }.frame(width: 34).offset(x: 48)
                 }
             }
-            .overlay(alignment: .leading) { if large { AgeSealButton(entry: entry).frame(width: 40).offset(x: -54) } }
+            .overlay(alignment: .leading) { if large { AgeSealButton(entry: entry, way: way).frame(width: 40).offset(x: -54) } }
             .controlSize(large ? .large : .regular)
             .frame(height: large ? 48 : 40)   // the same for every game: the covers above must not move
             .padding(.top, large ? 12 : 8)
@@ -308,37 +308,90 @@ struct GameCaption: View {
     }
 }
 
-/// The name goes along with the covers: the old one drifts off and dissolves, the next one comes in from the other side.
+/// The name turns over letter by letter when the covers move on, in the direction they go. The same as in the Windows edition (Turning.cs).
 /// Everything stays within its own line, away from the covers above and the words below.
 private struct PassingTitle: View {
     @Environment(\.lessMotion) private var reduceMotion
-    var entry: CatalogEntry
+    var id: String
+    var text: String
     var way: FlowWay
     var size: CGFloat
+    var weight = Font.Weight.bold
 
     var body: some View {
         ZStack {
-            Text(entry.name).font(.ui(size, .bold)).lineLimit(1).minimumScaleFactor(0.6)
-                .id(entry.id)
-                .transition(.asymmetric(insertion: drift(1, .smooth(duration: 0.38)), removal: drift(-1, .easeOut(duration: 0.16))))
+            Text(text).font(.ui(size, weight)).lineLimit(1).minimumScaleFactor(0.62)
+                .id(id)
+                .transition(reduceMotion ? .identity : AnyTransition(LetterTurn.Change(way: way, size: size, joined: LetterTurn.joins(text))))
         }
         .frame(maxWidth: .infinity)
-        .animation(.smooth(duration: 0.38), value: entry.id)
+        .animation(.linear(duration: LetterTurn.lasts), value: id)
         .clipped()
     }
+}
 
-    private func drift(_ side: CGFloat, _ time: Animation) -> AnyTransition {
-        .modifier(active: Drift(way: reduceMotion ? nil : way, side: side, away: 1), identity: Drift(way: nil, side: side, away: 0)).animation(time)
+/// Each letter turns around its upright axis, as the covers do; the one that leads goes first.
+struct LetterTurn: TextRenderer {
+    static let come = 0.34, go = 0.17, spread = 0.15, pause = 0.06
+    /// Seconds since the text began to come, and to leave (0: it does not).
+    var coming: Double
+    var leaving: Double
+    var way: Double
+    var size: CGFloat
+    /// Scripts whose letters join stay in one piece.
+    var joined: Bool
+    var animatableData: AnimatablePair<Double, Double> {
+        get { .init(coming, leaving) }
+        set { coming = newValue.first; leaving = newValue.second }
     }
 
-    private struct Drift: ViewModifier {
-        var way: FlowWay?
-        var side: CGFloat
-        var away: CGFloat
-        func body(content: Content) -> some View {
-            let on = way == nil ? 0 : away
-            content.scaleEffect(1 - 0.08 * on).blur(radius: 9 * on).offset(x: (way?.forward == false ? -90 : 90) * side * on).opacity(1 - away)
+    static func joins(_ s: String) -> Bool { s.unicodeScalars.contains { (0x590..<0x1100).contains($0.value) } }
+
+    /// How far letter `i` of `n` is, `t` seconds after the start.
+    static func part(_ t: Double, _ i: Int, _ n: Int, _ way: Double, spread: Double, takes: Double) -> Double {
+        let place = n < 2 ? 0 : Double(way > 0 ? i : n - 1 - i) / Double(n - 1)
+        return min(max((t - spread * place) / takes, 0), 1)
+    }
+
+    /// In real seconds: the animation around it has to be linear and `lasts` long.
+    static let lasts = come + spread + pause
+
+    struct Change: Transition {
+        var way: FlowWay
+        var size: CGFloat
+        var joined: Bool
+        // One for both directions: of two renderers on one text only the inner one draws.
+        func body(content: Content, phase: TransitionPhase) -> some View {
+            content.textRenderer(LetterTurn(coming: phase == .willAppear ? -LetterTurn.pause : LetterTurn.come + LetterTurn.spread,
+                                            leaving: phase == .didDisappear ? LetterTurn.lasts : 0, way: way.forward ? 1 : -1, size: size, joined: joined))
         }
+    }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout {
+            if leaving <= 0, coming >= Self.come + Self.spread { context.draw(line); continue }
+            if joined {
+                turn(line.typographicBounds.rect, 0, 1, context) { $0.draw(line) }
+                continue
+            }
+            let letters = line.flatMap { Array($0) }.filter { $0.typographicBounds.width > 0 }
+            for (i, one) in letters.enumerated() { turn(one.typographicBounds.rect, i, letters.count, context) { $0.draw(one) } }
+        }
+    }
+
+    private func turn(_ r: CGRect, _ i: Int, _ n: Int, _ context: GraphicsContext, _ draw: (inout GraphicsContext) -> Void) {
+        func smooth(_ x: Double) -> Double { let x = min(max(x, 0), 1); return x * x * (3 - 2 * x) }
+        let came = 1 - pow(1 - Self.part(coming, i, n, way, spread: Self.spread, takes: Self.come), 3)
+        let gone = leaving <= 0 ? 0 : Self.part(leaving, i, n, way, spread: Self.spread * 0.6, takes: Self.go)
+        let seen = smooth(came * 1.25) * (1 - smooth(gone))
+        guard seen > 0.01 else { return }
+        let angle = ((1 - came) * 1.45 - gone * gone * 1.45) * way
+        var c = context
+        c.opacity = seen
+        c.concatenate(CGAffineTransform(a: cos(angle), b: sin(angle) * 0.1, c: 0, d: 1,
+                                        tx: r.midX + way * size * 0.62 * ((1 - came) - gone * gone), ty: r.midY))
+        c.translateBy(x: -r.midX, y: -r.midY)
+        draw(&c)
     }
 }
 
@@ -346,6 +399,7 @@ private struct PassingTitle: View {
 private struct AgeSealButton: View {
     @Environment(LibraryStore.self) private var store
     var entry: CatalogEntry
+    var way: FlowWay
     @State private var opened = false
 
     var body: some View {
@@ -353,7 +407,7 @@ private struct AgeSealButton: View {
         ZStack {
             if age != nil {
                 Button { Haptics.tick(); opened = true } label: {
-                    AgeBadge(age: age, size: 40).contentShape(Rectangle()).keyStop(corner: 14, look: .soft)
+                    AgeBadge(age: age, size: 40, way: way).contentShape(Rectangle()).keyStop(corner: 14, look: .soft)
                 }
                 .buttonStyle(.plain).help("Warum dieses Alter?").transition(.opacity)
             }
@@ -374,7 +428,7 @@ private struct InstallButton: View {
         Button(busy ? "Steam wird installiert …" : "Installieren", icon: "tray.and.arrow.down") {
             Haptics.thump()
             Task {
-                guard let id = entry.appID, store.canRunWindows, let bottle = store.bottles.first?.id,
+                guard let id = entry.appID, store.canRunWindows, let bottle = store.steamHome?.id,
                       await store.details(for: id)?.nativeMac != true else { return nav.open(entry) }
                 nav.open(entry)   // there the download shows, and what Steam asks for
                 await store.installSteamGame(id, in: bottle)

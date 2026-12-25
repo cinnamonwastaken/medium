@@ -161,7 +161,7 @@ extension SteamWebAPI {
         let own = Dictionary(((mine?["playerstats"] as? [String: Any])?["achievements"] as? [[String: Any]] ?? []).compactMap { a in
             (a["apiname"] as? String).map { ($0, a) }
         }, uniquingKeysWith: { a, _ in a })
-        let base = "https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/\(appID)/"
+        let base = "https://shared.fastly.steamstatic.com/community_assets/images/apps/\(appID)/"
         func icon(_ v: Any?) -> URL? { (v as? String).flatMap { $0.isEmpty ? nil : URL(string: base + $0) } }
         return ((all["response"] as? [String: Any])?["achievements"] as? [[String: Any]] ?? []).compactMap { a in
             guard let id = a["internal_name"] as? String, a["archived"] as? Bool != true else { return nil }

@@ -131,7 +131,7 @@ private struct FilePick: ViewModifier {
     var folders: Bool
     var title: String
     var pick: (URL) -> Void
-    private var byPad: Bool { Couch.shared.on && !ControllerMonitor.shared.pads.isEmpty }
+    private var byPad: Bool { Couch.shared.on && ControllerMonitor.hasPad }
 
     func body(content: Content) -> some View {
         content

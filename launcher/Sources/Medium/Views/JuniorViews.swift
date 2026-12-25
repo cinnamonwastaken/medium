@@ -76,6 +76,8 @@ enum AgeGroup: Int, CaseIterable {
 struct AgeBadge: View {
     var age: Int?
     var size: CGFloat = 96
+    /// On Home: the number turns over like the letters of the name, the old one first.
+    var way: FlowWay?
     @Environment(\.lessMotion) private var reduceMotion
     @State private var here = false
 
@@ -87,17 +89,36 @@ struct AgeBadge: View {
             Seal(group ?? .early)
                 .fill(Color(red: c.0, green: c.1, blue: c.2).gradient)
                 .rotationEffect(.degrees(here ? 0 : -60))
-            Text(age.map { "\($0)" } ?? "?")
+            let number = Text(age.map { "\($0)" } ?? "?")
                 .font(.ui(size * 0.44, .heavy, fixed: true)).monospacedDigit()
                 .foregroundStyle(Color(red: c.0 * 0.17, green: c.1 * 0.15, blue: c.2 * 0.2))   // the same colour, nearly black
-                .contentTransition(.numericText(value: Double(age ?? 0)))
                 .lineLimit(1).minimumScaleFactor(0.6).frame(width: size * 0.76)
+            if let way, !reduceMotion {
+                number.id(age).transition(NumberTurn.transition(way))
+            } else {
+                number.contentTransition(.numericText(value: Double(age ?? 0)))
+            }
         }
         .frame(width: size, height: size)
         .animation(reduceMotion ? nil : .spring(duration: 0.5, bounce: 0.25), value: age)
         .onAppear { if reduceMotion || size < 60 { here = true } else { withAnimation(.smooth(duration: 0.9)) { here = true } } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(age.map { L("Ab \($0) Jahren") } ?? L("Ohne Altersangabe"))
+    }
+}
+
+/// Turns away around its upright axis; the next one turns in when it is gone, so two numbers never lie on each other.
+private struct NumberTurn: ViewModifier {
+    var away: Double
+    var side: Double
+    var way: FlowWay
+
+    static func transition(_ way: FlowWay) -> AnyTransition {
+        .asymmetric(insertion: .modifier(active: Self(away: 1, side: 1, way: way), identity: Self(away: 0, side: 1, way: way)).animation(.easeOut(duration: 0.26).delay(0.11)),
+                    removal: .modifier(active: Self(away: 1, side: -1, way: way), identity: Self(away: 0, side: -1, way: way)).animation(.easeIn(duration: 0.11)))
+    }
+    func body(content: Content) -> some View {
+        content.scaleEffect(x: 1 - 0.93 * away).offset(x: (way.forward ? 5 : -5) * side * away).opacity(1 - away)
     }
 }
 

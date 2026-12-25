@@ -11,7 +11,7 @@ trap 'rm -rf "$STAGE"' EXIT
 mkdir -p "$OUT"
 MEDIUM_APP_OUT="$STAGE/Medium.app" MEDIUM_SIGN_IDENTITY="${MEDIUM_DMG_IDENTITY:--}" "$ROOT/ci/build-app.sh"
 # build-app.sh only warns about these; without them Steam or games fail on another Mac.
-for f in steamwebhelper.exe winemac.so xinput/x86_64-windows/xinput1_4.dll xinput/i386-windows/xinput1_3.dll; do
+for f in steamwebhelper.exe winemac.so wow64cpu.dll xinput/x86_64-windows/xinput1_4.dll xinput/i386-windows/xinput1_3.dll; do
   [ -f "$STAGE/Medium.app/Contents/Resources/rosetta/$f" ] || { echo "missing from the app: $f" >&2; exit 1; }
 done
 codesign --verify --strict "$STAGE/Medium.app"

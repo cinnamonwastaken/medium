@@ -5,7 +5,11 @@ extension LibraryStore {
     /// Closes Steam in every bottle and what Wine still keeps awake. A running game or installer is left alone.
     /// `patience`: seconds Steam gets to close by itself; a client that hangs is ended after that.
     func closeSteam(patience: Int = 12) async {
-        guard usesRosetta, !closingSteam, launching.isEmpty else { return }
+        if closingSteam {   // somebody else is at it: whoever quits Medium waits for the end of that
+            while closingSteam { try? await Task.sleep(for: .milliseconds(200)) }
+            return
+        }
+        guard usesRosetta, launching.isEmpty else { return }
         closingSteam = true
         defer { closingSteam = false }
         await lookAtSteam()   // a game may have begun in Steam's own window a moment ago

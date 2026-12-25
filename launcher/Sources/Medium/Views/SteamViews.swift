@@ -17,7 +17,7 @@ struct SteamDetailView: View {
     private var installed: InstalledSteamApp? { store.steamInstalled[app.appID] }
     private var inLibrary: Game? { store.games.first { $0.steamAppID == app.appID } }
     /// The bottle a new install goes to.
-    private var target: Bottle? { bottleID.flatMap(store.bottle) ?? store.bottles.first }
+    private var target: Bottle? { bottleID.flatMap(store.bottle) ?? store.steamHome }
     private var isNative: Bool { installed == nil && rec?.verdict == .native }
     private var needsSetUp: Bool { !store.canRunWindows && !isNative }
 

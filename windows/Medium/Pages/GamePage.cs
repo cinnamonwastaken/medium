@@ -40,10 +40,12 @@ public sealed class GamePage : Page
         _ = Load();
     }
     public override Page Fresh() => new GamePage(game, null);
-    private bool here;
+    private bool here, been;
     public override void Came()
     {
         Library.Now.Changed += Refresh; Launcher.Now.Changed += Paint; here = true;
+        if (been) Refresh();   // it may have been installed or played while another page was in front
+        been = true;
         if (Settings.Now.SteamHead != SteamHead.Never && game is { Store: Store.Steam, Installed: true }) _ = Warm();
         // Somebody who stays for a moment will probably play.
         async Task Warm() { await Task.Delay(900); if (here) Boost.WarmSteam(); }

@@ -94,17 +94,17 @@ extension LibraryStore {
     // MARK: Diagnosis
 
     /// Reads the last log. Without `asked`, only finds with a cause are shown.
-    func diagnose(_ id: Game.ID, asked: Bool = false) async {
+    func diagnose(_ id: Game.ID, asked: Bool = false, exitCode: Int32? = nil) async {
         guard let game = games.first(where: { $0.id == id }), let bottle = bottle(game.bottleID) else { return }
         var roots = [URL(filePath: game.exePath).deletingLastPathComponent().appending(path: "_CommonRedist")]
         roots.append(SteamLocal.steamRoot(in: bottle).appending(path: "steamapps/common/Steamworks Shared/_CommonRedist"))
         if let dir = game.steamAppID.flatMap({ steamInstalled[$0]?.installDir }) { roots.append(dir.appending(path: "_CommonRedist")) }
-        let ready = canRunWindows, url = logURL(game), from = logStart[id] ?? 0
+        let ready = canRunWindows, url = logURL(game), from = logStart[id] ?? 0, code = exitCode ?? lastExit[id]
         let found = await Task.detached { () -> Diagnosis? in
             let free = try? Paths.support.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
             return LogDoctor.diagnose(log: LogDoctor.tail(of: url, from: from),
                                       .init(game: game, exeExists: FileManager.default.fileExists(atPath: game.exePath), runtimeReady: ready,
-                                            redistributables: LogDoctor.redistributables(in: roots), freeBytes: free ?? .max))
+                                            redistributables: LogDoctor.redistributables(in: roots), freeBytes: free ?? .max, exitCode: code))
         }.value
         diagnoses[id] = found ?? (asked ? Diagnosis(text: L("Im Protokoll des letzten Starts steht kein bekanntes Problem."), fix: nil) : nil)
     }
@@ -158,6 +158,10 @@ extension LibraryStore {
         g.exePath = exe.path; g.lastResult = nil; g.analysis = nil
         diagnoses[id] = nil
         update(g)
+        Task {   // what the program needs decides the settings and the advice
+            if let a = await Task.detached(priority: .utility, operation: { PEReader.analyzeFolder(exe: exe, root: exe.deletingLastPathComponent()) }).value,
+               games.first(where: { $0.id == id })?.exePath == exe.path { modify(id) { $0.analysis = a } }
+        }
     }
 
     // MARK: Collections

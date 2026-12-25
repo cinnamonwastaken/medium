@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Windows for the phone: Wine for Android with FEX and DXVK, packed for Medium's Android app.   ci/build-android-engine.sh [--only pack]
+# → build/android-engine/{engine.pack,engine.version,Licenses-engine.txt} and Wine's two programs in android/app/src/main/jniLibs.
+# Needs ci/build-runtime.sh's output (llvm-mingw, Wine's own tools, FEX' DLLs), the NDK in build/android-runtime/ndk and the FreeType source in
+# build/android-runtime/src/freetype-2.14.1. Nothing is downloaded except the two git checkouts.
+# The parts were built one by one with these settings; the whole script has only been run with --only pack so far.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"; . "$ROOT/ci/runtime.lock"
+R="$ROOT/build/android-runtime"; RT="$ROOT/build/runtime"; E="$R/engine"; L="$E/arm64-v8a/lib"; OUT="$ROOT/build/android-engine"; API=31
+NB="$R/ndk/toolchains/llvm/prebuilt/darwin-x86_64/bin"; MW="$RT/tools/llvm-mingw/bin"
+if [ "${1:-}" != "--only" ]; then
+  export PATH="/opt/homebrew/opt/bison/bin:$MW:$PATH"
+  mkdir -p "$R/src" "$R/obj" "$R/deps"
+  J="$(sysctl -n hw.ncpu)"
+  # FreeType, for Wine's fonts.
+  cmake -S "$R/src/freetype-2.14.1" -B "$R/obj/freetype" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$R/ndk/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$API \
+    -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DCMAKE_INSTALL_PREFIX="$R/deps"
+  ninja -C "$R/obj/freetype" install
+  # Wine with Medium's changes for Android.
+  if [ ! -d "$R/src/wine" ]; then git clone -q --depth 1 -b "$WINE_TAG" "$WINE_REPO" "$R/src/wine"; git -C "$R/src/wine" apply "$ROOT/patches/wine/0002-android-run-inside-an-app-vulkan-aaudio-touch.patch"; fi
+  mkdir -p "$R/obj/wine"
+  ( cd "$R/obj/wine"
+    export CC="$NB/aarch64-linux-android$API-clang" CXX="$NB/aarch64-linux-android$API-clang++" AR="$NB/llvm-ar" RANLIB="$NB/llvm-ranlib" STRIP="$NB/llvm-strip" READELF="$NB/llvm-readelf" OBJDUMP="$NB/llvm-objdump"
+    export FREETYPE_CFLAGS="-I$R/deps/include/freetype2" FREETYPE_LIBS="-L$R/deps/lib -lfreetype" GRADLE=/usr/bin/true
+    ../../src/wine/configure -C --host=aarch64-linux-android --prefix=/ --with-wine-tools="$RT/obj/wine" --enable-archs=arm64ec,aarch64,i386 --disable-tests --without-x --without-alsa --without-pulse \
+      --without-oss --without-gnutls --without-gstreamer --without-sdl --without-cups --without-dbus --without-usb --without-ffmpeg
+    make -j"$J"; make install-lib DESTDIR="$R/obj/wine-out" )
+  # DXVK: ARM64EC for 64-bit games, i686 for 32-bit ones.
+  [ -d "$R/src/dxvk" ] || git clone -q --depth 1 --recurse-submodules -b v3.2.1 https://github.com/doitsujin/dxvk.git "$R/src/dxvk"
+  for a in "arm64ec dxvkarm x64" "i686 dxvk32 x86"; do set -- $a
+    [ -d "$R/obj/$2" ] || meson setup "$R/obj/$2" "$R/src/dxvk" --cross-file "$ROOT/patches/dxvk/build-$1.txt" --buildtype release --strip --prefix "$R/obj/$2/install"
+    ninja -C "$R/obj/$2" install; mkdir -p "$L/wine/dxvk/$3"; cp "$R/obj/$2"/install/bin/*.dll "$L/wine/dxvk/$3/"
+  done
+  W="$R/obj/wine-out"
+  mkdir -p "$L/wine" "$E/share/wine"; cp -R "$W/lib/wine/"{aarch64-unix,aarch64-windows,i386-windows} "$L/wine/"; cp -R "$W/share/wine/"{nls,fonts,winmd,wine.inf} "$E/share/wine/"
+  cp "$R/deps/lib/libfreetype.so" "$L/"; find "$L" -name '*.a' -delete
+  # FEX under the names Windows on ARM uses for its x86 emulators.
+  cp "$(find "$RT" -name libarm64ecfex.dll | head -1)" "$L/wine/aarch64-windows/xtajit64.dll"; cp "$(find "$RT" -name libwow64fex.dll | head -1)" "$L/wine/aarch64-windows/xtajit.dll"
+  for f in "$L"/wine/aarch64-unix/*.so "$L/libfreetype.so"; do "$NB/llvm-strip" "$f"; done
+  for f in "$L"/wine/{aarch64,i386}-windows/*; do "$MW/llvm-strip" "$f" 2>/dev/null || true; done
+  J="$ROOT/android/app/src/main/jniLibs/arm64-v8a"; mkdir -p "$J"
+  "$NB/llvm-strip" -o "$J/libwine.so" "$R/obj/wine/loader/wine"; "$NB/llvm-strip" -o "$J/libwineserver.so" "$R/obj/wine/server/wineserver"
+fi
+
+[ -s "$L/wine/aarch64-windows/xtajit64.dll" ] || { echo "no engine in $E: run without --only pack first" >&2; exit 1; }
+mkdir -p "$OUT"
+{
+  for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
+           "DXVK 3.2.1|$R/src/dxvk/LICENSE" "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
+    [ -s "${p#*|}" ] || { echo "licence missing: ${p#*|}" >&2; exit 1; }; printf '%s\n\n' "${p%%|*}"; cat "${p#*|}"; printf '\n\n\n'
+  done
+  find "$RT/src/fex/External" -maxdepth 3 -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' \) | sort | while read -r f; do printf 'Used in FEX: %s\n\n' "$(basename "$(dirname "$f")")"; cat "$f"; printf '\n\n\n'; done
+} > "$R/Licenses-engine.txt"
+python3 -I - "$E" "$OUT" "$HOME" <<'PY'
+import gzip, hashlib, io, os, sys, tarfile
+root, out, home = sys.argv[1:]
+# Compilers write the path of the sources into programs. Nothing about this computer goes along: a neutral path of the same length takes its place.
+neutral = ("/build/" + "x" * len(home))[:len(home)]
+swaps = [(home.encode(c), neutral.encode(c)) for c in ("utf-8", "utf-16-le")] + [(home.replace("/", "\\").encode(c), neutral.replace("/", "\\").encode(c)) for c in ("utf-8", "utf-16-le")]
+name_ = os.path.basename(home).encode()
+def content(f):
+    d = open(os.path.join(root, f), "rb").read()
+    for a, b in swaps: d = d.replace(a, b)
+    assert b"Users/" + name_ not in d and b"Users\\" + name_ not in d, f"{f} still names this computer's user"
+    return d
+files = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, fs in os.walk(root) for f in fs if f != ".DS_Store")
+h = hashlib.sha256()
+for f in files:
+    h.update(f.encode() + b"\0"); h.update(content(f))
+name = h.hexdigest()[:16] + "\n"; version = os.path.join(out, "engine.version"); pack = os.path.join(out, "engine.pack")
+if os.path.exists(pack) and os.path.exists(version) and open(version).read() == name: print("engine unchanged"); sys.exit()
+with open(pack + ".new", "wb") as raw, gzip.GzipFile("", "wb", 9, raw, 0) as z, tarfile.open(fileobj=z, mode="w|", format=tarfile.USTAR_FORMAT) as t:
+    for f in files:
+        d = content(f); i = tarfile.TarInfo(f); i.size = len(d); t.addfile(i, io.BytesIO(d))
+os.replace(pack + ".new", pack); open(version, "w").write(name)
+print(f"packed {len(files)} files, {os.path.getsize(pack) >> 20} MB")
+PY

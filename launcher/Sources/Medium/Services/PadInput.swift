@@ -298,3 +298,37 @@ final class PadInput {
         KeyInput.pass(e, to: w)
     }
 }
+
+// MARK: - A phone as a controller
+
+extension PadInput {
+    private static let phoneID = ObjectIdentifier(PhoneLink.self)
+
+    /// The phone's buttons do in Medium what a real controller's do.
+    func phone(_ old: PhonePad, _ new: PhonePad) {
+        if let ask = capture {
+            let b = new.pressed
+            if b == nil || old.pressed != nil { return }
+            if let b { ask(b) }
+            return
+        }
+        for (bit, press, repeats) in [(0x4, .left, true), (0x8, .right, true), (0x1, .up, true), (0x2, .down, true), (PhonePad.guide, .home, false),
+                                      (0x100, .previous, false), (0x200, .next, false), (0x10, .menu, false), (0x20, .view, false)] as [(UInt16, Press, Bool)]
+        where (old.buttons ^ new.buttons) & bit != 0 { set(press, new.buttons & bit != 0, repeats: repeats) }
+        for (bit, face, press) in [(0x1000, .a, .confirm), (0x2000, .b, .back), (0x4000, .x, .mark), (0x8000, .y, .extra)] as [(UInt16, Face, Press)]
+        where (old.buttons ^ new.buttons) & bit != 0 {
+            let down = new.buttons & bit != 0
+            if let probe { if down { probe(face) } } else { set(press, down, repeats: false) }
+        }
+        if old.left != new.left {
+            if let p = pointer { tilt(Self.phoneID, .zero); p.push = abs(new.left.x) + abs(new.left.y) < 0.15 ? .zero : new.left } else { tilt(Self.phoneID, new.left) }
+        }
+        if old.right != new.right {
+            let y = abs(new.right.y) < 0.15 ? 0 : new.right.y
+            if y == 0 { for w in NSApp.windows { PageKeys.existing(w)?.push(0) } }
+            if let p = pointer { p.scroll = y; return }
+            guard handler == nil, probe == nil, NSApp.isActive, let w = Self.front else { return }
+            PageKeys.existing(w)?.push(-CGFloat(y))
+        }
+    }
+}

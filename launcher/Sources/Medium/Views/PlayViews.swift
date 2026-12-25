@@ -234,7 +234,7 @@ struct PadMapSheet: View {
         SheetFrame(L("Tastenbelegung"),
                    subtitle: L("Links die Taste am Controller, rechts was sie im Spiel tut. Gilt für Spiele mit Unterstützung für Xbox-Controller, auch während das Spiel läuft."),
                    width: 520, height: 560) {
-            if !ControllerMonitor.shared.pads.isEmpty { ask }
+            if ControllerMonitor.hasPad { ask }
             SettingsCard {
                 ForEach(PadButton.allCases) { b in
                     HStack {

@@ -40,6 +40,8 @@ enum LogDoctor {
         /// Installers in the bottle for what may be missing (`redistributables(in:)`).
         var redistributables: [URL] = []
         var freeBytes: Int64 = .max
+        /// How the game ended, where Steam wrote it down. Wine's log can be silent about a crash.
+        var exitCode: Int32?
     }
 
     /// nil = nothing in the log explains a failure.
@@ -64,11 +66,12 @@ enum LogDoctor {
         if let ac = c.game.analysis?.antiCheat, !ac.isEmpty {
             return Diagnosis(text: L("Das Spiel nutzt \(ac.joined(separator: ", ")). Dieser Schutz läuft unter Wine auf dem Mac nicht, daran kann Medium nichts ändern."), fix: nil)
         }
+        let crash = crashed(log) || c.exitCode.map(isCrash) == true
         let graphics = c.game.analysis?.graphics ?? []
-        if graphics.contains(.d3d12), graphics.contains(.d3d11), !c.game.arguments.lowercased().contains("-dx11"), crashed(log) {
+        if graphics.contains(.d3d12), graphics.contains(.d3d11), !c.game.arguments.lowercased().contains("-dx11"), crash {
             return Diagnosis(text: L("Das Spiel ist abgestürzt. Es kann Direct3D 12 und 11; mit Direct3D 11 läuft es hier direkt über Metal."), fix: .useDirect3D11)
         }
-        if crashed(log) {
+        if crash {
             let p = c.game.profile
             if p.metalFXUpscaling || p.metalHUD || p.retina || !c.game.arguments.isEmpty {
                 return Diagnosis(text: L("Das Spiel ist abgestürzt. Vielleicht verträgt es eine deiner Einstellungen nicht."), fix: .resetSettings)
@@ -98,6 +101,25 @@ enum LogDoctor {
             .compactMap({ $0?.lowerBound }).max() else { return false }
         guard let graphics = log.range(of: "Using feature level", options: .backwards)?.lowerBound else { return true }
         return crash > graphics
+    }
+
+    /// Windows' error codes (0xC…, for example 0xC0000005) as an exit code.
+    static func isCrash(_ code: Int32) -> Bool { UInt32(bitPattern: code) >> 28 == 0xC }
+
+    /// How a Steam game ended, from Steam's logs/gameprocess_log.txt. With several programs a crash counts most, then the last.
+    /// `[2026-12-24 19:19:22] AppID 620 no longer tracking PID 1412, exit code -1073741819`
+    static func steamExit(_ log: String, app: Int, since: Date) -> Int32? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let earliest = f.string(from: since.addingTimeInterval(-2))   // same format sorts by time
+        var codes: [Int32] = []
+        for line in log.split(whereSeparator: \.isNewline) where line.contains("] AppID \(app) no longer tracking ") {
+            guard line.dropFirst().prefix(19) >= earliest, let r = line.range(of: "exit code ", options: .backwards),
+                  let code = Int64(line[r.upperBound...].prefix { $0 == "-" || $0.isNumber }) else { continue }
+            codes.append(Int32(truncatingIfNeeded: code))
+        }
+        return codes.last(where: isCrash) ?? codes.last
     }
 
     private static func missing(_ lib: String, _ c: Context) -> Diagnosis {

@@ -65,6 +65,8 @@ final class LibraryStore {
     var finishedDownloads: Set<Int> = []
     /// Apps Steam reports as running.
     var steamRunning: Set<Int> = []
+    /// How the last run of a game ended, for "Find Startup Problem".
+    @ObservationIgnored var lastExit: [Game.ID: Int32] = [:]
     @ObservationIgnored var steamWatch: Task<Void, Never>?
     @ObservationIgnored var steamExpected = Date.distantPast
     /// Steam for Windows is open, and Medium is closing it right now.
@@ -93,7 +95,7 @@ final class LibraryStore {
     /// Bottles whose Steam was started again once because its windows never came.
     @ObservationIgnored var steamFetching: [Bottle.ID: Task<Void, Error>] = [:]
     @ObservationIgnored var steamUnstuck: Set<Bottle.ID> = []
-    @ObservationIgnored private(set) var startedAt: [Game.ID: Date] = [:]
+    @ObservationIgnored var startedAt: [Game.ID: Date] = [:]
     var steamDetails: [Int: SteamStoreDetails] = [:]
     /// Unlocked / total Steam achievements per app, loaded when a game page shows (nil = none).
     var steamAchievements: [Int: AchievementProgress?] = [:]
@@ -284,6 +286,8 @@ final class LibraryStore {
         return item == .recent ? list : list.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
+    /// Where Steam is, or would go.
+    var steamHome: Bottle? { bottles.first { SteamLocal.hasSteam($0) } ?? bottles.first }
     func bottle(_ id: Bottle.ID) -> Bottle? { bottles.first { $0.id == id } }
 
     // MARK: Edits
@@ -405,7 +409,7 @@ final class LibraryStore {
             lastError = L("„\(game.name)“ wird noch geladen.")
             return
         }
-        diagnoses[id] = nil
+        diagnoses[id] = nil; lastExit[id] = nil
         ranHot.remove(id)
         cooled[id] = nil
         if !mended.contains(id) { repairs[id] = nil }
@@ -496,13 +500,24 @@ final class LibraryStore {
                 watchThermals()
                 modify(g.id) { $0.lastPlayed = .now; $0.lastResult = .ok }
                 if let t = cancelled.removeValue(forKey: g.id), t.timeIntervalSinceNow > -300 { stop(g.id) }
-                if lock(entry(g)) != nil { stop(g.id) }   // started in Steam's own window past Medium Mini
+                if lock(entry(g)) != nil {   // started in Steam's own window past Medium Mini, or locked while Steam was still starting
+                    diagnoses[g.id] = Diagnosis(text: L("Medium Mini hat „\(g.name)“ gleich wieder beendet, weil das Spiel gesperrt ist."), fix: nil)
+                    stop(g.id)
+                }
             }
             if ended.contains(app) {
-                let ran = startedAt.removeValue(forKey: g.id).map { Date.now.timeIntervalSince($0) } ?? .infinity
+                let since = startedAt.removeValue(forKey: g.id), ran = since.map { Date.now.timeIntervalSince($0) } ?? .infinity
                 let stopped = stopping.remove(g.id) != nil
                 modify(g.id) { $0.lastPlayed = .now }
-                Task { await gameEnded(g.id, ran: ran, failed: !stopped && ran < 20 ? L("Das Spiel hat sich gleich wieder beendet.") : nil) }
+                Task {
+                    var code: Int32?
+                    if !stopped, ran < 60, let since, let b = bottle(g.bottleID) {
+                        let file = SteamLocal.steamRoot(in: b).appending(path: "logs/gameprocess_log.txt")
+                        code = await Task.detached { LogDoctor.steamExit(LogDoctor.tail(of: file, bytes: 200_000), app: app, since: since) }.value
+                    }
+                    let failed = !stopped && (ran < 20 || ran < 60 && code.map(LogDoctor.isCrash) == true)
+                    await gameEnded(g.id, ran: ran, failed: failed ? L("Das Spiel hat sich gleich wieder beendet.") : nil, exitCode: code)
+                }
             }
             // Steam may be waiting for an answer (cloud saves, an update): said after a while, and given up later.
             guard var t = steamStarts[g.id] else { continue }
@@ -516,14 +531,15 @@ final class LibraryStore {
         }
     }
 
-    private func gameEnded(_ id: Game.ID, ran: TimeInterval, failed: String?) async {
+    private func gameEnded(_ id: Game.ID, ran: TimeInterval, failed: String?, exitCode: Int32? = nil) async {
         keepAwake()
+        lastExit[id] = exitCode
         if failed == nil, ran > 60 { mended.remove(id) }
         if let failed, let g = games.first(where: { $0.id == id }) {
-            await diagnose(id)
+            await diagnose(id, exitCode: exitCode)
             if await repair(id) { return }
-            // A quick look and quit is not a failure; only call it one when the log agrees.
-            if g.steamAppID == nil || diagnoses[id] != nil { modify(id) { $0.lastResult = .failed(failed) } }
+            // A quick look and quit is not a failure; only call it one when a log agrees.
+            if g.steamAppID == nil || diagnoses[id] != nil || exitCode.map({ $0 != 0 }) == true { modify(id) { $0.lastResult = .failed(failed) } }
         }
         // The driver's log is complete a moment after the game is gone.
         try? await Task.sleep(for: .seconds(3))

@@ -15,7 +15,7 @@ enum SteamAuth {
 
     enum PollResult: Sendable {
         case waiting(scanned: Bool)
-        case newCode(String)
+        case newCode(String, client: String?)
         case approved(account: String, steamID: String)
     }
 
@@ -54,7 +54,7 @@ enum SteamAuth {
             UserDefaults.standard.set(r["account_name"] as? String ?? "", forKey: "steamAccount")
             return .approved(account: r["account_name"] as? String ?? "", steamID: steamID)
         }
-        if let url = r["new_challenge_url"] as? String, !url.isEmpty { return .newCode(url) }
+        if let url = r["new_challenge_url"] as? String, !url.isEmpty { return .newCode(url, client: r["new_client_id"] as? String) }
         return .waiting(scanned: r["had_remote_interaction"] as? Bool ?? false)
     }
 

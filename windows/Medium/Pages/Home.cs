@@ -35,6 +35,7 @@ public sealed class HomePage : Page
     public CoverFlow Flow { get; } = new();
     private readonly Tap covers;
     private readonly Panel hero = new();
+    private Control? words;
     private readonly List<Tap> arrows = [];
     private readonly Turning name = new(42, FontWeight.Bold), line = new(14.5, FontWeight.Medium, 0.62);
     /// <summary>The white button stands exactly below the middle of the name; the age left of it, the dice right.</summary>
@@ -70,7 +71,7 @@ public sealed class HomePage : Page
         ToolTip.SetShowDelay(age, 600);
         dice = Kit.IconButton("dice", L("Was passt heute?", "What fits today?"), () => Window.Show(new Tonight()), Look.Soft, 42).Margin(4, 0, 4, 0);   // as wide as the age on the other side
         hero.Children.Add(covers);
-        hero.Children.Add(Kit.Col(5, name, line, buttons.Margin(0, 14, 0, 0)).With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(40, 0, 40, 46); }));
+        hero.Children.Add(Kit.Col(5, name, line, buttons.Margin(0, 14, 0, 0)).With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(40, 0, 40, 46); words = c; }));
         foreach (var (icon, side, by) in new[] { ("chevron.left", HorizontalAlignment.Left, -1), ("chevron.right", HorizontalAlignment.Right, 1) })
             hero.Children.Add(Kit.IconButton(icon, by < 0 ? L("Vorheriges", "Previous") : L("Nächstes", "Next"), () => Flow.Step(by), Look.Soft, 40).With(t => { t.HorizontalAlignment = side; t.Margin = new(16, 0, 16, 60); t.KeyStop = false; t.ZIndex = 3; t.Opacity = 0; arrows.Add(t); }));
         hero.Background = Brushes.Transparent;
@@ -87,10 +88,15 @@ public sealed class HomePage : Page
 
     public override void WindowActive(bool yes) { Flow.WindowActive = yes; if (yes) Flow.Again(); }
 
+    public static double CoverRoom(Size size) => Math.Clamp(Math.Min((size.Height - 205 - 66) * 0.86, size.Width * 0.5), 150, 780);
     protected override Size MeasureOverride(Size size)
     {
         // Name, line and button need 205; the reflection may run in behind them.
-        Flow.Fit(Math.Clamp((size.Height - 205 - 66) * 0.86, 220, 640), 82);
+        // On big windows the covers stop growing: what is left over goes above them, between them and the name, and below the button.
+        double room = size.Height - 205 - 66, high = CoverRoom(size);
+        var spare = Math.Max(0, room - high / 0.86);
+        Flow.Fit(high, 82 + spare * 0.4);
+        words!.Margin = new(40, 0, 40, 46 + Math.Floor(spare * 0.4));
         return base.MeasureOverride(size);
     }
 

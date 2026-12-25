@@ -266,7 +266,7 @@ public static partial class SteamShop
             var has = own.TryGetValue(a.At("internal_key").Int() ?? 0, out var when);
             var icon = a.At(has || own.Count == 0 ? "icon" : "icon_gray").Str();
             return new Achievement(a.At("localized_name").Str() ?? "", a.At("hidden").Yes() && !has ? Text.L("Geheim", "Secret") : a.At("localized_desc").Str() ?? "",
-                string.IsNullOrEmpty(icon) ? null : $"https://cdn.cloudflare.steamstatic.com/steamcommunity/public/images/apps/{id}/{icon}", a.At("player_percent_unlocked").Num() ?? 0, has, when);
+                string.IsNullOrEmpty(icon) ? null : $"https://shared.fastly.steamstatic.com/community_assets/images/apps/{id}/{icon}", a.At("player_percent_unlocked").Num() ?? 0, has, when);
         }).OrderByDescending(a => a.Unlocked).ThenByDescending(a => a.When ?? DateTime.MinValue).ThenByDescending(a => a.Share)];
     }
 }

@@ -26,8 +26,8 @@ public sealed class SettingsPage : Page
         Fill();
     }
     public override Page Fresh() => new SettingsPage(Topic);
-    public override void Came() { Library.Now.Changed += News; Window.Pad.Changed += Controller; }
-    public override void Left() { Library.Now.Changed -= News; Window.Pad.Changed -= Controller; }
+    public override void Came() { Library.Now.Changed += News; Window.Pad.Changed += Controller; PhoneLink.Now.Changed += Controller; }
+    public override void Left() { Library.Now.Changed -= News; Window.Pad.Changed -= Controller; PhoneLink.Now.Changed -= Controller; }
     private void News() { if (Topic is "stores" or "stats" or "storage") Show(false); }
     private void Controller() { if (Topic == "play") Show(false); }
     /// <summary>Right goes from the list into its topic, left back to the list.</summary>
@@ -187,7 +187,15 @@ public sealed class SettingsPage : Page
             Kit.Line(L("Beim Spielen minimieren", "Minimize while playing"), L("Medium kommt zurück, wenn das Spiel endet.", "Medium comes back when the game ends."), Kit.Switch(S.Minimize, on => { S.Minimize = on; Settings.Save(false); })),
             Kit.Line(L("Big Picture mit Controller", "Big Picture with a controller"), L("Öffnet sich, sobald du einen Controller verbindest.", "Opens as soon as you connect a controller."), Kit.Switch(S.BigPictureOnPad, on => { S.BigPictureOnPad = on; Settings.Save(false); })),
             Kit.Line("Controller", Window.Pad.Connected ? L("Verbunden", "Connected") : L("Keiner verbunden. Xbox-Controller gehen sofort, andere über Steam.", "None connected. Xbox controllers work right away, others through Steam."), new Panel()),
-            Kit.T(L("Tasten", "Keys"), 15, FontWeight.Bold).Margin(0, 10, 0, 0));
+            Kit.Line(L("Handy", "Phone"), L("Mit der Medium-App für Android: Spiele starten, stöbern und das Handy als Controller benutzen.", "With the Medium app for Android: start games, browse, and use the phone as a controller."), Kit.Button(L("Verbinden", "Connect"), "qrcode", Look.Soft, () => Window.Show(new PhonePairing()), 13)));
+        foreach (var p in PhoneLink.Now.Phones.ToList())
+            Add(Kit.Line(p.Name, PhoneLink.Now.IsConnected(p) ? L("Verbunden", "Connected") : L("Gekoppelt", "Paired"), Kit.Button(L("Entfernen", "Remove"), null, Look.Soft, () => PhoneLink.Now.Forget(p), 13)));
+        // The driver is the user's own choice: Medium only shows where it is.
+        if (PhoneLink.Now.Phones.Count > 0)
+            Add(Kit.Line(L("Handy in Spielen", "Phone in games"), VirtualPad.Present ? L("Der Treiber ViGEmBus ist da: Spiele sehen das Handy als Xbox-Controller. Manche Anti-Cheat-Programme mögen das nicht.", "The ViGEmBus driver is installed: games see the phone as an Xbox controller. Some anti-cheat programs object to that.")
+                : L("Dafür braucht Windows den kostenlosen Treiber ViGEmBus. Er wird nicht mehr weiterentwickelt, und manche Anti-Cheat-Programme mögen ihn nicht. Ohne ihn steuert das Handy nur Medium.", "Windows needs the free ViGEmBus driver for this. It is no longer developed, and some anti-cheat programs object to it. Without it the phone controls Medium only."),
+                VirtualPad.Present ? new Panel() : Kit.Button(L("Ansehen", "Have a look"), null, Look.Soft, () => Opener.Open("https://github.com/nefarius/ViGEmBus/releases"), 13)));
+        Add(Kit.T(L("Tasten", "Keys"), 15, FontWeight.Bold).Margin(0, 10, 0, 0));
         foreach (var (k, what) in new[] { (L("Pfeile, WASD", "Arrows, WASD"), L("Bewegen", "Move")), (L("Eingabe", "Enter"), L("Auswählen oder spielen", "Select or play")), ("Esc", L("Zurück", "Back")), ("Tab", L("Seite wechseln", "Switch page")), ("Y", L("Zur Spielseite", "Go to game page")), ("X", L("Favorit", "Favorite")), (L("Strg F", "Ctrl F"), L("Suchen", "Search")), ("F11", "Big Picture") })
             Add(new Grid { ColumnDefinitions = new("170,*"), Children = { Kit.T(k, 14, FontWeight.SemiBold), Kit.T(what, 14, FontWeight.Normal, 0.7).With(t => Grid.SetColumn(t, 1)) } });
         body.Spacing = 14;
@@ -195,9 +203,13 @@ public sealed class SettingsPage : Page
 
     private void General()
     {
+        // Counting and deleting thousands of files takes a moment: not on the window's thread.
+        var used = Kit.T(L("Wird gezählt …", "Counting…"), 13, FontWeight.Normal, 0.6, true);
+        async void Count() { var n = await Task.Run(Pictures.Used); used.Text = L($"{Size(n)}. Medium lädt sie neu, wenn es sie braucht.", $"{Size(n)}. Medium downloads them again when needed."); }
+        Count();
         Add(Kit.Title(L("Allgemein", "General")),
             Kit.Line(L("Sprache", "Language"), null, Kit.Choice<string>([("", L("Wie Windows", "Same as Windows")), ("de", "Deutsch"), ("en", "English")], S.Language, l => Set(() => { S.Language = l; Text.Use(l); SteamShop.Forget(); Offers.Forget(); }))),
-            Kit.Line(L("Spielbilder", "Game pictures"), L($"{Size(Pictures.Used())}. Medium lädt sie neu, wenn es sie braucht.", $"{Size(Pictures.Used())}. Medium downloads them again when needed."), Kit.Button(L("Löschen", "Delete"), "trash", Look.Soft, () => { Pictures.Empty(); Backdrop.Forget(); Show(); }, 13)),
+            Kit.LineOf(L("Spielbilder", "Game pictures"), used, Kit.Button(L("Löschen", "Delete"), "trash", Look.Soft, async () => { used.Text = L("Wird gelöscht …", "Deleting…"); await Pictures.Empty(); Backdrop.Forget(); Count(); }, 13)),
             Kit.Line(L("Daten von Medium", "Medium’s data"), Paths.Home, Kit.Button(L("Öffnen", "Open"), "folder", Look.Soft, () => Opener.Folder(Paths.Home), 13)));
     }
 

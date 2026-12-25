@@ -1,0 +1,118 @@
+package app.medium.companion
+
+import android.content.Context
+import android.system.Os
+import java.io.EOFException
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.RandomAccessFile
+import java.util.zip.GZIPInputStream
+
+/**
+ * Windows on the phone: Wine, FEX and DXVK travel packed inside the app (ci/build-android-engine.sh) and are unpacked once.
+ * `files/engine` is the engine, `files/windows` drive C:, `files/games` the games (drive G:).
+ */
+object Windows {
+    fun games(c: Context) = File(c.filesDir, "games")
+    private fun engine(c: Context) = File(c.filesDir, "engine")
+    private fun home(c: Context) = File(c.filesDir, "windows")
+    fun packed(c: Context): String? = runCatching { c.assets.open("engine.version").use { String(it.readBytes()).trim() } }.getOrNull()
+
+    /** Everything a game needs before it can start. Quick when it is all there. */
+    fun prepare(c: Context, env: Map<String, String>, say: (String) -> Unit) {
+        val want = packed(c); val at = engine(c)
+        if (want != null && runCatching { File(at, "version").readText() }.getOrNull() != want) {
+            val fresh = File(c.filesDir, "engine.new"); fresh.deleteRecursively()
+            val size = c.assets.openFd("engine.pack").use { it.length }
+            if (c.filesDir.usableSpace < size * 5) throw Here.Trouble(t("Not enough space: Windows needs about 1 GB on the phone.", "Zu wenig Platz: Windows braucht etwa 1 GB auf dem Handy."))
+            var told = -1
+            c.assets.open("engine.pack").use { raw ->
+                val counted = object : InputStream() { var n = 0L; override fun read() = raw.read().also { if (it >= 0) n++ }; override fun read(b: ByteArray, o: Int, l: Int) = raw.read(b, o, l).also { if (it > 0) n += it } }
+                Tar.unpack(GZIPInputStream(counted, 1 shl 16), fresh) { val p = (counted.n * 100 / size).toInt(); if (p != told) { told = p; say(t("Unpacking Windows, only once: $p %", "Windows wird ausgepackt, nur einmal: $p %")) } }
+            }
+            File(fresh, "version").writeText(want)
+            at.deleteRecursively()
+            if (!fresh.renameTo(at)) throw IOException("engine")
+        }
+        games(c).mkdirs()
+        val ready = File(home(c), ".medium"); val version = "1 ${want ?: "dev"}"
+        if (runCatching { ready.readText() }.getOrNull() == version) return
+        say(t("Setting up Windows, only once", "Windows wird eingerichtet, nur einmal"))
+        val stamp = File(home(c), ".update-timestamp"); val booted = File(home(c), ".booted")
+        val dirs = listOf("system32", "syswow64").map { File(home(c), "drive_c/windows/$it") }
+        // Files a game's own installer put there: real ones, not links to the engine.
+        var foreign = emptySet<String>()
+        if (!booted.exists() && !ready.exists()) {
+            // A first setup that was cut short looks complete but is not. Nothing has been played there yet.
+            home(c).deleteRecursively(); home(c).mkdirs()
+            run(c, env, "wineboot.exe", "--init"); booted.writeText("1")
+        } else {
+            // A newer engine: its new files and registry entries come in, saves and what games installed stay.
+            foreign = dirs.flatMap { it.listFiles().orEmpty().toList() }.filter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }.map { it.path }.toSet()
+            for (f in dirs.flatMap { it.listFiles().orEmpty().toList() }) if (java.nio.file.Files.isSymbolicLink(f.toPath())) f.delete()
+            stamp.delete(); run(c, env, "wineboot.exe", "-u"); booted.writeText("1")
+        }
+        stamp.writeText("disable\n")   // the folder follows the engine through links, Wine need not copy again
+        link(c, foreign)
+        val drives = File(home(c), "dosdevices"); val g = File(drives, "g:"); if (runCatching { Os.readlink(g.path) }.isFailure) Os.symlink("../../games", g.path)
+        // A crashed game ends instead of waiting behind a dialog nobody sees.
+        val reg = File(home(c), "user.reg"); if (!reg.readText().contains("[Software\\\\Wine\\\\WineDbg]")) reg.appendText("\n[Software\\\\Wine\\\\WineDbg]\n\"ShowCrashDialog\"=dword:00000000\n")
+        ready.writeText(version)
+    }
+
+    /** Runs a Windows program without a window and waits until Windows has settled. */
+    private fun run(c: Context, env: Map<String, String>, vararg what: String) {
+        val log = File(c.filesDir, "wine.log")
+        fun go(vararg w: String) = ProcessBuilder(*w).directory(home(c)).redirectErrorStream(true).redirectOutput(log).apply { environment().putAll(env); environment().remove("DISPLAY") }.start()
+        val p = go(env.getValue("WINEANDROIDLOADER"), *what)
+        if (!p.waitFor(180, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); throw IOException("late") }
+        if (p.exitValue() != 0) throw IOException("wineboot ${p.exitValue()}")
+        go(env.getValue("WINESERVER"), "-w").waitFor(60, java.util.concurrent.TimeUnit.SECONDS)
+    }
+
+    /** Windows' own files are links to the engine: they would take up another gigabyte. DXVK goes in front of Wine's Direct3D. */
+    private fun link(c: Context, foreign: Set<String>) {
+        val lib = File(engine(c), "arm64-v8a/lib/wine"); val windows = File(home(c), "drive_c/windows")
+        fun put(from: File, to: File) { to.delete(); Os.symlink(from.path, to.path) }
+        for ((from, to, dx) in listOf(Triple("aarch64-windows", "system32", "x64"), Triple("i386-windows", "syswow64", "x86"))) {
+            val dir = File(windows, to); if (!dir.isDirectory) continue
+            for (f in File(lib, from).listFiles().orEmpty()) { val old = File(dir, f.name); if (old.isFile && old.path !in foreign) put(f, old) }
+            for (f in File(lib, "dxvk/$dx").listFiles().orEmpty()) if (f.name.endsWith(".dll")) put(f, File(dir, f.name))
+        }
+    }
+
+    fun space(f: File): Long = f.walkBottomUp().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }.filter { it.isFile }.sumOf { runCatching { Os.lstat(it.path).st_blocks * 512 }.getOrDefault(0L) }
+}
+
+/** Just enough of tar for our own package. Long runs of zeros become holes: Windows' files are half empty between their sections. */
+object Tar {
+    fun unpack(i: InputStream, to: File, tick: () -> Unit = {}) {
+        val head = ByteArray(512); val buf = ByteArray(1 shl 16); val root = to.canonicalFile
+        fun fill(b: ByteArray, n: Int): Boolean { var at = 0; while (at < n) { val r = i.read(b, at, n - at); if (r < 0) { if (at == 0) return false; throw EOFException() }; at += r }; return true }
+        fun text(o: Int, n: Int) = String(head, o, n).substringBefore('\u0000').trim()
+        while (fill(head, 512)) {
+            if (head.all { it == 0.toByte() }) break
+            val name = listOf(text(345, 155), text(0, 100)).filter { it.isNotEmpty() }.joinToString("/"); val size = text(124, 12).toLong(8); val kind = head[156].toInt().toChar()
+            val f = File(root, name).canonicalFile
+            if (f != root && !f.path.startsWith(root.path + "/")) throw IOException("bad path in package")
+            when (kind) {
+                '5' -> f.mkdirs()
+                '0', '\u0000' -> {
+                    f.parentFile!!.mkdirs()
+                    RandomAccessFile(f, "rw").use { o ->
+                        o.setLength(0); var left = size
+                        while (left > 0) { val n = minOf(left, buf.size.toLong()).toInt(); fill(buf, n)
+                            var a = 0; while (a < n) { val b = minOf(a + 4096, n); if (zero(buf, a, b)) o.seek(o.filePointer + (b - a)) else o.write(buf, a, b - a); a = b }
+                            left -= n }
+                        o.setLength(size)
+                    }
+                    val pad = ((512 - size % 512) % 512).toInt(); if (pad > 0) fill(head, pad)
+                }
+                else -> throw IOException("tar entry $kind")
+            }
+            tick()
+        }
+    }
+    private fun zero(b: ByteArray, from: Int, to: Int): Boolean { for (x in from until to) if (b[x] != 0.toByte()) return false; return true }
+}

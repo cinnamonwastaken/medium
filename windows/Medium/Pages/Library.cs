@@ -40,6 +40,8 @@ public sealed class TileGrid : Canvas
         var next = Math.Floor((Bounds.Width - Gap * (columns - 1)) / columns);
         if (Math.Abs(next - tile) > 0.5) { tile = next; foreach (var t in live.Values.Concat(spare.Values)) Children.Remove(t); live.Clear(); spare.Clear(); }
         step = tile * 1.5 + 9 + 20 * Settings.Now.TextSize + 22;
+        // The tiles may keep their width while there is room for one more column.
+        foreach (var (i, t) in live) { SetLeft(t, i % columns * (tile + Gap)); SetTop(t, i / columns * step); }
         Height = Math.Ceiling(games.Count / (double)columns) * step;
         Place();
     }
