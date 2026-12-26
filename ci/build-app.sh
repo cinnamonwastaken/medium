@@ -10,6 +10,7 @@ APP="${MEDIUM_APP_OUT:-$ROOT/build/Medium.app}"
 case "$APP" in *.app) ;; *) echo "MEDIUM_APP_OUT must end in .app" >&2; exit 1 ;; esac
 "$ROOT/ci/check-strings.py"
 "$ROOT/ci/changelog.py"   # no version without its news
+cmp "$ROOT/stickers.json" "$ROOT/docs/open/stickers.json"   # the page behind a shared link draws the same stickers
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Medium"
@@ -89,7 +90,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.2.0</string>
+  <key>CFBundleShortVersionString</key><string>1.3.0</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d%H%M)</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>

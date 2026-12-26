@@ -491,6 +491,22 @@ public class PictureTests
         Assert.Empty(Parcel.Read((p with { Stickers = [] }).Code, out _)!.Stickers!);
     }
 
+    /// <summary>The same code stands in ParcelTests.swift.</summary>
+    [Fact] public void Packages_keep_their_paper()
+    {
+        var p = Parcel.Read("MEDIUM1-FY69CsIwFEZfJdw5kfw0EtPJ4uDiLCIOscY2SBNJo0VK393b8XA-Ps4MrxAfYKFzgwcKz5wGpFNwCDEVj3BJH9K7ryclkZJ_pPRh3KCesnujPgt2aPR-17Deu1xGdk8T2hTRta5YoTU1SlOpOGVC1l1njebUSE4l51Twus1pitZsOVW4EShFhQ9r0gj2OkPAQiEqrXACcS21cHQPtMtt-QM", out _)!; var w = p.Wrapping!;
+        Assert.Equal("W1-DB5A9B-hearts-bow", w.Code); Assert.Equal(["cat", "gg", "crown"], w.Stickers.Select(s => s.Kind)); Assert.Same(w, p.Paper);
+        // The user's own pictures stay where they are.
+        var back = Parcel.Read((p with { Wrapping = w with { Stickers = [.. w.Stickers, new("own-0123456789abcdef", 1, 2)] } }).Code, out _)!.Wrapping!;
+        Assert.Equal(w.Code, back.Code); Assert.Equal(w.Stickers, back.Stickers);
+        foreach (var bad in new[] { null, "", "W1-DB5A9B-hearts", "W1-DB5A9B-lava-bow", "W1-XYZXYZ-dots-bow", "W2-DB5A9B-dots-bow", "W1-DB5A9B-dots-maybe" }) Assert.Null(Wrapping.Read(bad));
+        foreach (var c in Wrapping.Colors) foreach (var q in Enum.GetValues<PaperPattern>()) Assert.Equal(new Wrapping(c, q, true).Code, Wrapping.Read(new Wrapping(c, q, true).Code)!.Code);
+        // Older ones say nothing about their paper.
+        var old = new Parcel(ParcelKind.Game) { Games = [new(620, "Portal 2")] }; Assert.Null(Parcel.Read(old.Code, out _)!.Wrapping); Assert.Equal((PaperPattern.Plain, false), (old.Paper.Pattern, old.Paper.Bow));
+        Assert.Equal("W1-2F6BDE-play-bow", new Parcel(ParcelKind.Gift) { Design = new(CaseStyle.Metal, 0x2F6BDE) }.Paper.Code);
+        Assert.Equal(new MailPose(1, 0, 0, 0, 0), MailPose.Opening(0)); Assert.Equal(new MailPose(0, 1, 1, 1, 1), MailPose.Opening(MailPose.Opens));
+    }
+
     [Fact] public void Parcels_from_strangers_are_read_with_care()
     {
         foreach (var bad in new[] { null, "", "Hallo", "MEDIUM2-abc" }) { Assert.Null(Parcel.Read(bad, out var broken)); Assert.False(broken); }

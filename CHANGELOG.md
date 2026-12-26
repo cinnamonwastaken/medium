@@ -2,6 +2,12 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.3.0 (2026-12-26)
+
+- **A Share button**: Every game’s page now has one. Recommend the game, or design a case for a friend.
+- **Decorate your packages**: Pick the paper, a pattern and a ribbon, and put stickers on. Your friend gets the disc just like that, and Medium remembers your last package.
+- **A new package**: The disc sits exactly in the middle, without a seal or fold lines, and it unwraps a little quicker. The page behind a link shows the same package.
+
 ## 1.2.0 (2026-12-26)
 
 - **Stickers**: Put stickers on your covers: 27 come with Medium, and any picture of yours becomes one. Drag, turn and resize them where you like.

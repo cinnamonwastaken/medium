@@ -26,6 +26,12 @@ public sealed record Parcel(ParcelKind Kind)
     public ShelfLook? Shelf { get; init; }
     /// <summary>On a case made for a friend; never the user's own pictures, they are too large for a link.</summary>
     public IReadOnlyList<Sticker>? Stickers { get; init; }
+    /// <summary>The paper it comes in; null: from a Medium that did not ask.</summary>
+    public Wrapping? Wrapping { get; init; }
+    /// <summary>How it arrives. Discs from before 1.3 say nothing about it: their paper follows from the case or the name, a gift has its bow.</summary>
+    public Wrapping Paper => Wrapping ?? new(Wrap, Kind == ParcelKind.Gift ? PaperPattern.Play : PaperPattern.Plain, Kind == ParcelKind.Gift);
+    /// <summary>The first proposal for a new one.</summary>
+    public Wrapping Proposal => Medium.Wrapping.Kept ?? Paper with { Stickers = Medium.Wrapping.Corners(Kind == ParcelKind.Gift ? "heart" : "pad", "star") };
 
     public const string Prefix = "MEDIUM1-";
     public const int MostGames = 200, LongNote = 240, LongName = 40, LongGame = 100;
@@ -43,6 +49,9 @@ public sealed record Parcel(ParcelKind Kind)
         [JsonPropertyName("design")] public string? Design { get; set; }
         [JsonPropertyName("shelf")] public string? Shelf { get; set; }
         [JsonPropertyName("stickers")] public string? Stickers { get; set; }
+        /// <summary>The paper, and what sticks on it.</summary>
+        [JsonPropertyName("wrap")] public string? Wrap { get; set; }
+        [JsonPropertyName("on")] public string? On { get; set; }
         [JsonPropertyName("games")] public List<WireItem?>? Games { get; set; }
     }
     private sealed class WireItem { [JsonPropertyName("id")] public long? Id { get; set; } [JsonPropertyName("name")] public string? Name { get; set; } }
@@ -53,7 +62,8 @@ public sealed record Parcel(ParcelKind Kind)
         get
         {
             static string? Some(string s, int most) => Clean(s, most) is { Length: > 0 } t ? t : null;
-            var w = new Wire { Kind = Kind.ToString().ToLowerInvariant(), Title = Some(Title, LongName), From = Some(From, LongName), Note = Some(Note, LongNote), Design = Design?.Code, Shelf = Shelf?.Code, Stickers = Stickers is null ? null : Sticker.Text(Stickers.Where(s => !s.IsOwn)),
+            var on = Wrapping?.Stickers.Where(s => !s.IsOwn).ToList();
+            var w = new Wire { Wrap = Wrapping?.Code, On = on is { Count: > 0 } ? Sticker.Text(on) : null, Kind = Kind.ToString().ToLowerInvariant(), Title = Some(Title, LongName), From = Some(From, LongName), Note = Some(Note, LongNote), Design = Design?.Code, Shelf = Shelf?.Code, Stickers = Stickers is null ? null : Sticker.Text(Stickers.Where(s => !s.IsOwn)),
                 Games = Games.Count == 0 ? null : [.. Games.Take(MostGames).Select(g => new WireItem { Id = g.Id, Name = Clean(g.Name, LongGame) })] };
             using var small = new MemoryStream();
             using (var z = new DeflateStream(small, CompressionLevel.SmallestSize, true)) JsonSerializer.Serialize(z, w, brief);
@@ -80,7 +90,7 @@ public sealed record Parcel(ParcelKind Kind)
             if (kind is null) return null;
             var p = new Parcel(kind.Value)
             {
-                Title = Clean(w.Title, LongName), From = Clean(w.From, LongName), Note = Clean(w.Note, LongNote), Design = CaseDesign.Read(w.Design), Shelf = w.Shelf is null ? null : ShelfLook.Read(w.Shelf), Stickers = kind == ParcelKind.Gift && w.Stickers is not null ? Sticker.Read(w.Stickers, false) : null,
+                Title = Clean(w.Title, LongName), From = Clean(w.From, LongName), Note = Clean(w.Note, LongNote), Design = CaseDesign.Read(w.Design), Shelf = w.Shelf is null ? null : ShelfLook.Read(w.Shelf), Stickers = kind == ParcelKind.Gift && w.Stickers is not null ? Sticker.Read(w.Stickers, false) : null, Wrapping = Medium.Wrapping.Read(w.Wrap, w.On),
                 Games = [.. (w.Games ?? []).Take(MostGames).OfType<WireItem>().Select(g => new ParcelItem(g.Id is > 0 and <= int.MaxValue ? (int)g.Id : null, Clean(g.Name, LongGame))).Where(g => g.Name != "").Distinct()]
             };
             var whole = p.Kind switch { ParcelKind.Game => p.Games.Count == 1, ParcelKind.List => p.Games.Count > 0 && p.Title != "", ParcelKind.Look => p.Design is not null, _ => p.Games.Count == 1 && p.Design is not null };

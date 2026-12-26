@@ -28,7 +28,7 @@ struct GameMenu: View {
             Button("Nicht mehr vorschlagen") { store.dislike(id) }
         }
         if !store.family.isOn {
-            Menu("Für einen Freund") {
+            Menu("Teilen") {
                 Button("Spiel empfehlen …") { nav.sending = Parcel(kind: .game, games: [entry.parcelItem]) }
                 Button("Hülle verschenken …") { nav.gifting = entry }
             }

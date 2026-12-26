@@ -7,11 +7,7 @@ struct StickerSheet: View {
     var design: CaseDesign
     var done: ([Sticker]?) -> Void
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.lessMotion) private var lessMotion
-    @State private var on: [Placed]
-    @State private var chosen: UUID?
-    /// Follows the arrow keys until Return is pressed again.
-    @State private var carried = false
+    @State private var board: StickerBoard
     @State private var own: [String] = []
     @State private var bare: CGImage?
     @State private var picking = false
@@ -23,13 +19,11 @@ struct StickerSheet: View {
     private let high: CGFloat = 396
     private var wide: CGFloat { high * 2 / 3 }
 
-    struct Placed: Identifiable { let id = UUID(); var sticker: Sticker; var fresh = false }
-
     init(entry: CatalogEntry, design: CaseDesign, stickers: [Sticker]?, done: @escaping ([Sticker]?) -> Void) {
         self.entry = entry; self.design = design; self.done = done
         begin = stickers ?? Sticker(design.sticker).map { [$0] } ?? []
         hadOwn = stickers != nil
-        _on = State(initialValue: begin.map { Placed(sticker: $0) })
+        _board = State(initialValue: StickerBoard(begin))
     }
     private let hadOwn: Bool
 
@@ -44,16 +38,20 @@ struct StickerSheet: View {
                     .padding(.leading, -5)
                     pictures
                     Spacer(minLength: 0)
-                    tools
+                    HStack(spacing: 4) {
+                        StickerTools(board: board)
+                        Text(board.hint).font(.ui(14)).foregroundStyle(QuietStyle()).padding(.leading, 10)
+                    }
+                    .padding(.leading, -8)
                 }
                 .frame(maxWidth: .infinity, minHeight: high, alignment: .leading)
             }
         } footer: {
-            if !on.isEmpty { Button("Alle abziehen") { Haptics.snap(); withAnimation(.smooth(duration: 0.25)) { on = []; chosen = nil } }.buttonStyle(SoftButtonStyle()) }
+            if !board.on.isEmpty { Button("Alle abziehen") { board.clear() }.buttonStyle(SoftButtonStyle()) }
             if let note { Text(note).font(.ui(13)).foregroundStyle(QuietStyle()).lineLimit(2).transition(.opacity) }
             Spacer(minLength: 0)
             Button("Fertig") {
-                let all = on.map(\.sticker)
+                let all = board.stickers
                 done(all == begin && !hadOwn ? nil : all); dismiss()
             }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
         }
@@ -73,53 +71,23 @@ struct StickerSheet: View {
             let source = art?.image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(DecodedImage.init)
             bare = await Task.detached(priority: .userInitiated) { CoverPictures.draw(source, wide: wideArt, name: name, height: 420, design: d) }.value?.cg
         }
-        .onDisappear { KeyInput.shared.carried = nil }
     }
 
     // MARK: The case
 
     private var stage: some View {
         ZStack(alignment: .topLeading) {
-            CaseFace(image: bare, height: high, reflects: false).contentShape(Rectangle()).onTapGesture { let_go() }
-            ZStack(alignment: .topLeading) {
-                ForEach($on) { $p in
-                    StickerOnCase(sticker: $p.sticker, wide: wide, high: high, chosen: chosen == p.id, carried: carried && chosen == p.id, fresh: p.fresh) { byKeys in
-                        if byKeys, chosen == p.id, carried { let_go(keep: true) } else { choose(p.id, carry: byKeys) }
-                    }
-                }
-            }
-            .frame(width: wide, height: high, alignment: .topLeading)
-            if let i = chosenIndex { StickerHandle(sticker: $on[i].sticker, wide: wide, high: high) }
+            CaseFace(image: bare, height: high, reflects: false).contentShape(Rectangle()).onTapGesture { board.letGo() }
+            StickerLayer(board: board, wide: wide, high: high)
         }
-        .coordinateSpace(.named("case"))
         .frame(width: wide, height: high, alignment: .topLeading)
         .scaleEffect(dropping ? 1.03 : 1).animation(.smooth(duration: 0.2), value: dropping)
         .padding(.leading, 6)
     }
 
-    private var chosenIndex: Int? { on.firstIndex { $0.id == chosen } }
-
-    private func choose(_ id: UUID?, carry: Bool = false) {
-        withAnimation(.smooth(duration: 0.2)) { chosen = id; carried = carry && id != nil }
-        Haptics.tick()
-        KeyInput.shared.carried = carried ? { step in
-            guard let i = chosenIndex else { return false }
-            let s = on[i].sticker, by = 25
-            withAnimation(.smooth(duration: 0.12)) {
-                on[i].sticker = Sticker(s.kind, x: s.x + (step == .left ? -by : step == .right ? by : 0), y: s.y + (step == .up ? -by * 2 / 3 : step == .down ? by * 2 / 3 : 0), size: s.size, turn: s.turn)
-            }
-            return true
-        } : nil
-    }
-    private func let_go(keep: Bool = false) { if keep { choose(chosen) } else if chosen != nil { choose(nil) } }
-
     private func stick(_ kind: String) {
-        guard on.count < Sticker.most else { say(L("Mehr als \(Sticker.most) Sticker passen nicht auf eine Hülle.")); return }
-        // Where there is room yet, a little askew, as by hand.
-        let places = [(500, 620), (270, 780), (740, 780), (270, 420), (740, 420), (500, 240), (270, 160), (760, 160), (500, 880)]
-        let free = places.first { p in !on.contains { hypot(Double($0.sticker.x - p.0), Double($0.sticker.y - p.1) * 1.5) < 210 } } ?? (Int.random(in: 220...780), Int.random(in: 200...800))
-        let p = Placed(sticker: Sticker(kind, x: free.0, y: free.1, size: StickerBook.isOwn(kind) ? 420 : 300, turn: Int.random(in: -11...11)), fresh: !lessMotion)
-        on.append(p); choose(p.id); Haptics.thump(); note = nil
+        guard board.on.count < Sticker.most else { say(L("Mehr als \(Sticker.most) Sticker passen nicht auf eine Hülle.")); return }
+        board.stick(kind); note = nil
     }
 
     // MARK: What there is
@@ -162,42 +130,111 @@ struct StickerSheet: View {
         }
     }
     private func throwAway(_ kind: String) {
-        withAnimation(.smooth(duration: 0.25)) { on.removeAll { $0.sticker.kind == kind }; own.removeAll { $0 == kind }; if chosenIndex == nil { chosen = nil } }
+        withAnimation(.smooth(duration: 0.25)) { board.remove(kind); own.removeAll { $0 == kind } }
         StickerBook.remove(kind); Designs.shared.peel(kind)
     }
     private func say(_ text: String) { withAnimation(.smooth(duration: 0.2)) { note = text } }
+}
 
-    // MARK: The chosen one
+/// What sticks on a case or a package while it is being decorated.
+@MainActor @Observable
+final class StickerBoard {
+    struct Placed: Identifiable { let id = UUID(); var sticker: Sticker; var fresh = false }
+    var on: [Placed]
+    var chosen: UUID?
+    /// Follows the arrow keys until Return is pressed again.
+    private(set) var carried = false
+    /// Where the next ones go, as long as there is room; how much higher than wide it is.
+    private let places: [(Int, Int)], ratio: Double, size: Int
 
-    /// Always in its place, so nothing jumps.
-    private var tools: some View {
+    init(_ all: [Sticker], places: [(Int, Int)] = [(500, 620), (270, 780), (740, 780), (270, 420), (740, 420), (500, 240), (270, 160), (760, 160), (500, 880)], ratio: Double = 1.5, size: Int = 300) {
+        on = all.map { Placed(sticker: $0) }; (self.places, self.ratio, self.size) = (places, ratio, size)
+    }
+    var stickers: [Sticker] { on.map(\.sticker) }
+    var index: Int? { on.firstIndex { $0.id == chosen } }
+    var hint: String {
+        chosen == nil ? on.isEmpty ? L("Klick auf einen Sticker, und er klebt.") : L("Klick auf einen Sticker, um ihn zu ändern.") : carried ? L("Die Pfeiltasten schieben ihn. Enter lässt ihn los.") : L("Zieh ihn, wohin du willst.")
+    }
+
+    func choose(_ id: UUID?, carry: Bool = false) {
+        withAnimation(.smooth(duration: 0.2)) { chosen = id; carried = carry && id != nil }
+        Haptics.tick()
+        KeyInput.shared.carried = carried ? { [self] step in
+            guard let i = index else { return false }
+            let s = on[i].sticker, by = 25, down = Int((25 / ratio).rounded())
+            withAnimation(.smooth(duration: 0.12)) {
+                on[i].sticker = Sticker(s.kind, x: s.x + (step == .left ? -by : step == .right ? by : 0), y: s.y + (step == .up ? -down : step == .down ? down : 0), size: s.size, turn: s.turn)
+            }
+            return true
+        } : nil
+    }
+    func tapped(_ id: UUID, byKeys: Bool) { if byKeys, chosen == id, carried { choose(id) } else { choose(id, carry: byKeys) } }
+    func letGo() { if chosen != nil { choose(nil) } }
+
+    /// Where there is room yet, a little askew, as by hand.
+    func stick(_ kind: String) {
+        guard on.count < Sticker.most else { return }
+        let free = places.first { p in !on.contains { hypot(Double($0.sticker.x - p.0), Double($0.sticker.y - p.1) * ratio) < 210 } } ?? (Int.random(in: 220...780), Int.random(in: 200...800))
+        let p = Placed(sticker: Sticker(kind, x: free.0, y: free.1, size: StickerBook.isOwn(kind) ? size * 7 / 5 : size, turn: Int.random(in: -11...11)), fresh: true)
+        on.append(p); choose(p.id); Haptics.thump()
+    }
+    func change(_ how: (inout Sticker) -> Void) {
+        guard let i = index else { return }
+        var s = on[i].sticker; how(&s)
+        withAnimation(.smooth(duration: 0.16)) { on[i].sticker = Sticker(s.kind, x: s.x, y: s.y, size: s.size, turn: s.turn) }
+    }
+    func toFront() { if let i = index { let p = on.remove(at: i); on.append(p) } }
+    func peel() { if let i = index { Haptics.snap(); withAnimation(.smooth(duration: 0.2)) { _ = on.remove(at: i); choose(nil) } } }
+    func remove(_ kind: String) { on.removeAll { $0.sticker.kind == kind }; if index == nil { chosen = nil } }
+    func clear() { Haptics.snap(); withAnimation(.smooth(duration: 0.25)) { on = []; choose(nil) } }
+    func set(_ all: [Sticker]) { choose(nil); on = all.map { Placed(sticker: $0, fresh: true) } }
+}
+
+/// The stickers themselves, to be moved, and the handle of the chosen one.
+struct StickerLayer: View {
+    @Bindable var board: StickerBoard
+    var wide: CGFloat, high: CGFloat
+    @Environment(\.lessMotion) private var lessMotion
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ForEach($board.on) { $p in
+                    StickerOnCase(sticker: $p.sticker, wide: wide, high: high, chosen: board.chosen == p.id, carried: board.carried && board.chosen == p.id, fresh: p.fresh && !lessMotion) { board.tapped(p.id, byKeys: $0) }
+                }
+            }
+            .frame(width: wide, height: high, alignment: .topLeading)
+            if let i = board.index { StickerHandle(sticker: $board.on[i].sticker, wide: wide, high: high) }
+        }
+        .coordinateSpace(.named("case")).frame(width: wide, height: high, alignment: .topLeading)
+        .onDisappear { KeyInput.shared.carried = nil }
+    }
+}
+
+/// For the chosen one. Always in its place, so nothing jumps.
+struct StickerTools: View {
+    var board: StickerBoard
+
+    var body: some View {
         HStack(spacing: 4) {
             tool(L("Kleiner"), "minus") { $0.size -= 30 }
             tool(L("Größer"), "plus") { $0.size += 30 }
             tool(L("Nach links drehen"), "arrow.counterclockwise") { $0.turn -= 10 }
             tool(L("Nach rechts drehen"), "arrow.clockwise") { $0.turn += 10 }
-            IconButton(title: L("Nach vorn holen"), symbol: "square.stack.3d.up") { if let i = chosenIndex { let p = on.remove(at: i); on.append(p) } }.disabled(on.count < 2 || chosen == nil)
-            IconButton(title: L("Abziehen"), symbol: "trash") { if let i = chosenIndex { Haptics.snap(); withAnimation(.smooth(duration: 0.2)) { _ = on.remove(at: i); chosen = nil } } }.disabled(chosen == nil)
-            Text(chosen == nil ? on.isEmpty ? L("Klick auf einen Sticker, und er klebt auf der Hülle.") : L("Klick auf einen Sticker auf der Hülle, um ihn zu ändern.") : carried ? L("Die Pfeiltasten schieben ihn. Enter lässt ihn los.") : L("Zieh ihn, wohin du willst."))
-                .font(.ui(14)).foregroundStyle(QuietStyle()).padding(.leading, 10)
+            IconButton(title: L("Nach vorn holen"), symbol: "square.stack.3d.up") { board.toFront() }.disabled(board.on.count < 2 || board.chosen == nil)
+            IconButton(title: L("Abziehen"), symbol: "trash") { board.peel() }.disabled(board.chosen == nil)
         }
-        .disabled(false)
-        .padding(.leading, -8)
     }
     private func tool(_ title: String, _ icon: String, _ change: @escaping (inout Sticker) -> Void) -> some View {
-        IconButton(title: title, symbol: icon) {
-            guard let i = chosenIndex else { return }
-            var s = on[i].sticker; change(&s)
-            withAnimation(.smooth(duration: 0.16)) { on[i].sticker = Sticker(s.kind, x: s.x, y: s.y, size: s.size, turn: s.turn) }
-        }
-        .disabled(chosen == nil)
+        IconButton(title: title, symbol: icon) { board.change(change) }.disabled(board.chosen == nil)
     }
 }
 
 /// One to pick from.
-private struct StickerTile: View {
+struct StickerTile: View {
     var kind: String
     var title: String
+    var side: CGFloat = 50
     var remove: (() -> Void)?
     var act: () -> Void
     @State private var hovering = false
@@ -205,7 +242,7 @@ private struct StickerTile: View {
     var body: some View {
         Button(action: act) {
             Group { if let p = StickerBook.picture(kind) { Image(decorative: p, scale: 1).resizable().interpolation(.high) } else { Color.clear } }
-                .frame(width: 46, height: 46).scaleEffect(hovering ? 1.12 : 1).rotationEffect(.degrees(hovering ? -5 : 0)).frame(width: 50, height: 50).contentShape(Rectangle()).keyStop(corner: 12, look: .soft)
+                .frame(width: side - 4, height: side - 4).scaleEffect(hovering ? 1.12 : 1).rotationEffect(.degrees(hovering ? -5 : 0)).frame(width: side, height: side).contentShape(Rectangle()).keyStop(corner: 12, look: .soft)
         }
         .buttonStyle(.plain).help(title).accessibilityLabel(title)
         .overlay(alignment: .topTrailing) {

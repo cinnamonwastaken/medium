@@ -23,27 +23,19 @@ main { flex: 1; display: flex; flex-direction: column; align-items: center; just
 .mail { position: absolute; inset: 0; transform: rotateX(var(--up, 0deg)) rotateY(var(--turn, 0deg)); transition: transform .5s cubic-bezier(.2, .8, .2, 1); animation: come .8s cubic-bezier(.16, 1, .3, 1) both }
 .mail > * { position: absolute; inset: 0; width: 100%; height: 100% }
 .floor { transform: scaleY(-1) translateY(-101.5%); opacity: .34; -webkit-mask: linear-gradient(#0000 78%, #000); mask: linear-gradient(#0000 78%, #000); pointer-events: none; animation-name: glow }
-.back { border-radius: 3.6%; background: color-mix(in srgb, var(--paper) 45%, #000); box-shadow: 0 18px 40px #00000080 }
-.floor .back { box-shadow: none }
-.mail > .flap, .mail > .lid { height: 26%; transform-origin: top }
-.flap { filter: drop-shadow(0 3px 4px #0000004d); transition: transform .2s ease-in .16s }
-.lid { transform: scaleY(0); transition: transform .24s ease-out .36s }
-.lid path { fill: color-mix(in srgb, var(--paper) 66%, #000) }
-.mail > .disc { inset: 9% 5% 1%; width: auto; height: auto; transition: transform .7s cubic-bezier(.2, .8, .2, 1) .42s }
+.mail > .back { inset: .4%; width: auto; height: auto; border-radius: 3%; background: color-mix(in srgb, var(--paper) 45%, #000); box-shadow: 0 18px 40px #00000080 }
+.mail.floor .back { box-shadow: none }
+.mail > .disc { inset: 4%; width: auto; height: auto; transition: transform .7s cubic-bezier(.2, .8, .2, 1) .2s }
 .disc b { position: absolute; inset: 0; border-radius: 50%; background: url(shine.jpg) center / 100%; animation: turn 26s linear infinite;
   -webkit-mask: radial-gradient(closest-side, #0000 13%, #000 13.6%); mask: radial-gradient(closest-side, #0000 13%, #000 13.6%) }
-.seal, .bow { transition: opacity .2s, transform .26s ease-out; transform-origin: 140px 67px }
-.seal { filter: drop-shadow(0 2px 3px #00000059) } .bow { display: none }
-.signs { display: none } .gift .signs { display: inline } .gift .seal { display: none } .gift .bow { display: inline }
-/* Unwrapped: the seal goes, the flap opens, the disc comes up. */
-.opened .seal, .opened .bow { opacity: 0; transform: scale(1.35) }
-.opened .flap { transform: scaleY(0) } .opened .lid { transform: scaleY(-1) } .opened .disc { transform: translateY(-34%) }
+.bow { display: none; transition: opacity .2s, transform .26s ease-out; transform-origin: 50% 11% } .bowed .bow { display: block }
+.signs { opacity: var(--ink, 0) }
+.on g { filter: drop-shadow(0 1.4px 1.6px #00000073) }
+/* Unwrapped: the bow goes, the disc comes up. */
+.opened .bow { opacity: 0; transform: scale(1.3) } .opened .disc { transform: translateY(-30%) }
 .opened .disc b { animation-duration: 5s }
 
-.light { stop-color: color-mix(in srgb, var(--paper) 90%, #fff) } .dark { stop-color: color-mix(in srgb, var(--paper) 68%, #000) }
-.flap1 { stop-color: color-mix(in srgb, var(--paper) 94%, #fff) } .flap2 { stop-color: color-mix(in srgb, var(--paper) 80%, #fff) }
-.wax1 { stop-color: color-mix(in srgb, var(--gold) 78%, #fff) } .wax2 { stop-color: color-mix(in srgb, var(--gold) 76%, #000) }
-.well { fill: color-mix(in srgb, var(--gold) 92%, #000) } .deep { fill: color-mix(in srgb, var(--gold) 58%, #000) }
+.light { stop-color: color-mix(in srgb, var(--paper) 90%, #fff) } .dark { stop-color: color-mix(in srgb, var(--paper) 72%, #000) }
 .band1 { stop-color: color-mix(in srgb, var(--gold) 82%, #000) } .band2 { stop-color: var(--gold) }
 .loop { fill: var(--gold) } .tail { fill: color-mix(in srgb, var(--gold) 78%, #000) } .knot { fill: color-mix(in srgb, var(--gold) 86%, #fff) }
 

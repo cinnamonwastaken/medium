@@ -18,6 +18,9 @@ public sealed class Settings
     public Dictionary<string, string> Designs { get; set; } = [];
     /// <summary>What sticks on single cases, by game (Sticker.Text).</summary>
     public Dictionary<string, string> Stickers { get; set; } = [];
+    /// <summary>How the last disc for a friend was packed (Wrapping.Code).</summary>
+    public string Wrapping { get; set; } = "";
+    public string WrappingStickers { get; set; } = "";
     public List<string> Themes { get; set; } = [];
     public ShelfFloor ShelfFloor { get; set; } = ShelfFloor.Soft;
     public ShelfSpacing ShelfSpacing { get; set; } = ShelfSpacing.Normal;

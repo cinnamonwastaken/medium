@@ -1,6 +1,45 @@
 {
  "versions": [
   {
+   "version": "1.3.0",
+   "date": "2026-12-26",
+   "items": [
+    {
+     "icon": "square.and.arrow.up",
+     "en": [
+      "A Share button",
+      "Every game’s page now has one. Recommend the game, or design a case for a friend."
+     ],
+     "de": [
+      "Ein Knopf zum Teilen",
+      "Jede Spielseite hat jetzt einen. Empfiehl das Spiel, oder gestalte eine Hülle für einen Freund."
+     ]
+    },
+    {
+     "icon": "sticker",
+     "en": [
+      "Decorate your packages",
+      "Pick the paper, a pattern and a ribbon, and put stickers on. Your friend gets the disc just like that, and Medium remembers your last package."
+     ],
+     "de": [
+      "Pakete selbst gestalten",
+      "Such Papier, Muster und Schleife aus und kleb Sticker drauf. Genau so kommt die Disc bei deinem Freund an, und Medium merkt sich dein letztes Paket."
+     ]
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "A new package",
+      "The disc sits exactly in the middle, without a seal or fold lines, and it unwraps a little quicker. The page behind a link shows the same package."
+     ],
+     "de": [
+      "Ein neues Paket",
+      "Die Disc sitzt genau in der Mitte, ohne Siegel und Falzlinien, und ist etwas schneller ausgepackt. Die Seite hinter einem Link zeigt dasselbe Paket."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.2.0",
    "date": "2026-12-26",
    "items": [

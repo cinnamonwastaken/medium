@@ -22,6 +22,8 @@ struct Parcel: Equatable, Sendable, Identifiable {
     var shelf: Shelf?
     /// On a case made for a friend; never the user's own pictures, they are too large for a link.
     var stickers: [Sticker]?
+    /// The paper it comes in; nil: from a Medium that did not ask.
+    var wrapping: Wrapping?
 
     static let prefix = "MEDIUM1-"
     static let mostGames = 200, longNote = 240, longName = 40, longGame = 100
@@ -33,12 +35,15 @@ struct Parcel: Equatable, Sendable, Identifiable {
     private struct Wire: Codable {
         var kind: String
         var title: String?, from: String?, note: String?, design: String?, shelf: String?, stickers: String?
+        /// The paper, and what sticks on it.
+        var wrap: String?, on: String?
         var games: [Item]?
     }
 
     var code: String {
         func some(_ s: String, _ most: Int) -> String? { let t = Self.clean(s, most); return t.isEmpty ? nil : t }
         let w = Wire(kind: kind.rawValue, title: some(title, Self.longName), from: some(from, Self.longName), note: some(note, Self.longNote), design: design?.code, shelf: shelf?.code, stickers: stickers.map { Sticker.text($0.filter { !$0.isOwn }) },
+                     wrap: wrapping?.code, on: wrapping.flatMap { w in let on = w.stickers.filter { !$0.isOwn }; return on.isEmpty ? nil : Sticker.text(on) },
                      games: games.isEmpty ? nil : games.prefix(Self.mostGames).map { Item(id: $0.id, name: Self.clean($0.name, Self.longGame)) })
         let e = JSONEncoder(); e.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         guard let plain = try? e.encode(w), let small = try? (plain as NSData).compressed(using: .zlib) as Data else { return "" }
@@ -67,6 +72,7 @@ struct Parcel: Equatable, Sendable, Identifiable {
         }
         p.design = w.design.flatMap(CaseDesign.init(code:)); p.shelf = w.shelf.flatMap(Shelf.init(code:))
         if kind == .gift { p.stickers = w.stickers.map { Sticker.read($0, own: false) } }
+        p.wrapping = w.wrap.flatMap { Wrapping(code: $0, stickers: w.on ?? "") }
         let whole = switch kind {
         case .game: p.games.count == 1
         case .list: !p.games.isEmpty && !p.title.isEmpty

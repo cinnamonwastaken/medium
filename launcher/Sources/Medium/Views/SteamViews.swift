@@ -34,11 +34,13 @@ struct SteamDetailView: View {
                 }
                 .buttonStyle(SoftButtonStyle())
             }
-            FavoriteButton(entry: store.entry(app))
-            CustomizeButton(entry: store.entry(app))
-            if !store.family.isOn { SteamLinksMenu(appID: app.appID) }
-            if installed != nil {
-                MoreActionsMenu(appID: app.appID, folder: installed?.installDir) { confirmUninstall = true }
+            HStack(spacing: 10) {   // one group: they never part when the window is small
+                FavoriteButton(entry: store.entry(app))
+                CustomizeButton(entry: store.entry(app))
+                if !store.family.isOn { ShareButton(entry: store.entry(app)); SteamLinksMenu(appID: app.appID) }
+                if installed != nil {
+                    MoreActionsMenu(appID: app.appID, folder: installed?.installDir) { confirmUninstall = true }
+                }
             }
         } content: {
             if let download { DownloadCard(download: download, named: false).frame(maxWidth: 640) }

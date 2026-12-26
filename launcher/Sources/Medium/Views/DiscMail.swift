@@ -1,13 +1,11 @@
 import SwiftUI
 
-/// What a friend sends is a packaged disc: a sealed paper sleeve with a window. Opened, the seal lets go, the flap turns up, the disc
-/// comes out, turns over to its printed side, and what it brought takes its place. The Windows edition moves the same way
+/// What a friend sends is a packaged disc: a paper sleeve with a round window. Opened, the ribbon lets go, the disc comes out,
+/// turns over to its printed side, and what it brought takes its place. The Windows edition moves the same way
 /// (windows/Medium/UI/DiscMail.cs): all of it follows from one time, so change both together.
 struct MailPose: Equatable {
-    /// 1: closed by the seal.
-    var seal = 1.0
-    /// 1: the flap is down, -1: it stands up.
-    var flap = 1.0
+    /// 1: tied up.
+    var tied = 1.0
     /// How far the disc looks out, 0…1.
     var rise = 0.0
     /// The sleeve has dropped away.
@@ -17,16 +15,12 @@ struct MailPose: Equatable {
     /// The disc is on its way to its place beside the case.
     var land = 0.0
 
-    static let opens = 2.1, closes = 1.0, shows = 1.6
+    static let opens = 1.9, shows = 1.4
     private static func ease(_ x: Double) -> Double { let x = min(max(x, 0), 1); return x * x * (3 - 2 * x) }
 
     /// Seconds since "Unwrap".
     static func opening(_ t: Double) -> MailPose {
-        MailPose(seal: 1 - ease(t / 0.32), flap: 1 - 2 * ease((t - 0.2) / 0.42), rise: ease((t - 0.5) / 0.6), gone: ease((t - 0.95) / 0.55), turn: ease((t - 0.95) / 0.65), land: ease((t - 1.32) / 0.46))
-    }
-    /// The sender's: the disc slips in, the flap comes down, the seal goes on.
-    static func closing(_ t: Double) -> MailPose {
-        MailPose(seal: ease((t - 0.72) / 0.28), flap: 2 * ease((t - 0.36) / 0.38) - 1, rise: 0.9 * (1 - ease(t / 0.45)), turn: 1)
+        MailPose(tied: 1 - ease(t / 0.32), rise: ease((t - 0.22) / 0.64), gone: ease((t - 0.75) / 0.55), turn: ease((t - 0.75) / 0.65), land: ease((t - 1.12) / 0.46))
     }
 }
 
@@ -41,28 +35,28 @@ extension Parcel {
 }
 
 struct DiscMail<Content: View>: View {
-    enum State { case peeks, sealed, open }
     @Environment(LibraryStore.self) private var store
     @Environment(\.lessMotion) private var lessMotion
     var parcel: Parcel
-    var state: State
+    var open: Bool
     var side: CGFloat = 232
     /// The disc's size and place beside the case it goes to, from the middle.
     var goal = (size: CGFloat(0), x: CGFloat(0))
     @ViewBuilder var content: Content
-    @SwiftUI.State private var print: CGImage?
-    @SwiftUI.State private var time = 0.0
-    @SwiftUI.State private var came = Date.now
-    @SwiftUI.State private var rested = false
+    @State private var print: CGImage?
+    @State private var front: CGImage?
+    @State private var on: CGImage?
+    @State private var time = 0.0
+    @State private var came = Date.now
+    @State private var rested = false
 
     var body: some View {
-        let open = state == .open
         ZStack {
             if !(open && lessMotion) {
                 // It rocks a little until it is opened, then for nine seconds at most.
-                TimelineView(.animation(minimumInterval: nil, paused: sends || lessMotion || open || rested)) { now in
+                TimelineView(.animation(minimumInterval: nil, paused: lessMotion || open || rested)) { now in
                     let t = now.date.timeIntervalSince(came)
-                    MailPicture(time: time, lean: sends || lessMotion ? 0 : sin(t * 3.4) * 1.3 * min(1, max(0, (9 - t) / 1.5)), opens: state != .peeks && !sends, side: side, goal: goal, paper: parcel.wrap, bow: parcel.kind == .gift, print: print)
+                    MailPicture(time: time, lean: lessMotion ? 0 : sin(t * 3.4) * 1.3 * min(1, max(0, (9 - t) / 1.5)), side: side, goal: goal, front: front, on: on, back: parcel.paper.color, ribbon: parcel.paper.bow ? parcel.paper.ribbon : nil, print: print)
                 }
                 .allowsHitTesting(false)
             }
@@ -70,19 +64,15 @@ struct DiscMail<Content: View>: View {
             content
                 .scaleEffect(open || lessMotion ? 1 : 0.92).offset(x: open || lessMotion ? 0 : -26)
                 .opacity(open ? 1 : 0.001)
-                .animation(lessMotion ? .smooth(duration: 0.4) : .spring(duration: 0.6, bounce: 0.2).delay(1.62), value: open)
+                .animation(lessMotion ? .smooth(duration: 0.4) : .spring(duration: 0.6, bounce: 0.2).delay(1.42), value: open)
                 .allowsHitTesting(open)
         }
-        .onAppear {
-            sends = state == .peeks
-            came = .now
-        }
-        .onChange(of: state) { old, new in
-            let long = sends ? MailPose.closes : MailPose.opens
-            if sends { withAnimation(lessMotion ? nil : .linear(duration: long)) { time = new == .peeks ? 0 : long } }
-            else if new == .open { withAnimation(lessMotion ? nil : .linear(duration: long)) { time = long } }
-        }
+        .onAppear { came = .now }
+        .onChange(of: open) { if open { withAnimation(lessMotion ? nil : .linear(duration: MailPose.opens)) { time = MailPose.opens } } }
         .task {
+            let paper = parcel.paper
+            front = await Task.detached(priority: .userInitiated) { Sleeve.front(paper) }.value?.cg
+            on = await Task.detached(priority: .userInitiated) { Sleeve.stickers(paper) }.value?.cg
             let first = parcel.games.first.map { store.entry($0) } ?? store.homeGames.first
             guard let first else { return }
             print = await DiscPrints.shared.print(first, parcel.design)
@@ -91,127 +81,147 @@ struct DiscMail<Content: View>: View {
         .accessibilityElement(children: open ? .contain : .ignore)
         .accessibilityLabel(L("Eine verpackte Disc"))
     }
-    /// The sender's sleeve closes, the receiver's opens.
-    @SwiftUI.State private var sends = false
 }
 
 /// The sleeve and the disc at one moment.
 private struct MailPicture: View, Animatable {
     var time: Double
     var lean: Double
-    var opens: Bool
     var side: CGFloat
     var goal: (size: CGFloat, x: CGFloat)
-    var paper: UInt32
-    var bow: Bool
+    var front: CGImage?
+    var on: CGImage?
+    var back: UInt32
+    var ribbon: UInt32?
     var print: CGImage?
     nonisolated var animatableData: Double { get { time } set { time = newValue } }
 
-    private var color: Color { Color(cgColor: CoverPictures.color(paper)) }
-    /// Gold, but not on golden or white paper.
-    private var gold: Color { Color(cgColor: CoverPictures.color([0xE9BD3C, 0xF2F2F0, 0xE8772E].contains(paper) ? 0xC9343A : 0xE9BD3C)) }
-
     var body: some View {
-        let p = opens ? MailPose.opening(time) : MailPose.closing(time), s = side
-        let fall = p.gone * s * 0.5, top = s * (opens ? 0.1 : 0.03)
+        let p = MailPose.opening(time), s = side, fall = p.gone * s * 0.5, paper = 1 - max(0, p.gone - 0.35) / 0.65
         ZStack {
-            Group {
-                RoundedRectangle(cornerRadius: s * 0.035, style: .continuous).fill(color.mix(with: .black, by: 0.55)).frame(width: s, height: s)
-                    .shadow(color: .black.opacity(0.4), radius: 18, y: 9)
-                if p.flap < 0 { flap(p.flap) }
+            SleeveBack(color: back, side: s).offset(y: fall).opacity(paper)
+            disc(p).offset(x: goal.x * p.land, y: -s * 0.24 * p.rise * (1 - p.land))
+            ZStack {
+                if let front { Image(decorative: front, scale: 1).resizable().interpolation(.high) }
+                if let ribbon { Ribbon(color: ribbon, side: s, tied: p.tied) }
+                if let on { Image(decorative: on, scale: 1).resizable().interpolation(.high) }
             }
-            .offset(y: top + fall).opacity(1 - max(0, p.gone - 0.35) / 0.65)
-            disc(p).offset(x: goal.x * p.land, y: (top + s * 0.04 - s * (opens ? 0.27 : 0.4) * p.rise) * (1 - p.land))
-            Group {
-                front
-                if p.flap >= 0 { flap(p.flap) }
-                if bow {
-                    LinearGradient(colors: [gold.mix(with: .black, by: 0.18), gold, gold.mix(with: .black, by: 0.18)], startPoint: .top, endPoint: .bottom)
-                        .frame(width: s, height: s * 0.075).scaleEffect(x: p.seal).offset(y: -s * 0.26)
-                    Bow(color: gold).frame(width: s * 0.44, height: s * 0.28).offset(y: -s * 0.285 - (1 - p.seal) * 46)
-                        .scaleEffect(1 + (1 - p.seal) * 0.3).opacity(p.seal)
-                } else {
-                    WaxSeal(color: gold).frame(width: s * 0.17, height: s * 0.17).offset(y: -s * 0.26)
-                        .scaleEffect(1 + (1 - p.seal) * 0.45, anchor: UnitPoint(x: 0.5, y: 0.24)).opacity(p.seal)
-                }
-            }
-            .offset(y: top + fall).opacity(1 - max(0, p.gone - 0.35) / 0.65)
+            .frame(width: s, height: s).offset(y: fall).opacity(paper)
         }
-        .frame(width: s, height: s).rotationEffect(.degrees(lean * p.seal))
+        .frame(width: s, height: s).rotationEffect(.degrees(lean * p.tied))
     }
 
     private func disc(_ p: MailPose) -> some View {
-        let full = side * 0.9, d = full + (goal.size > 0 ? goal.size - full : 0) * p.land, angle = 180 * (1 - p.turn)
-        let still = DiscLayer.still(.printed), shows = p.turn > 0.5 ? print : nil
-        return ZStack {
-            if let b = still.base { Image(decorative: b, scale: 1).resizable().frame(width: d * 1.16, height: d * 1.16) }
-            if let i = shows ?? DiscLayer.under { Image(decorative: i, scale: 1).resizable().interpolation(.high).frame(width: d, height: d).rotationEffect(.degrees(24 + 60 * (1 - p.rise) + 90 * (1 - p.turn))) }
-            if shows != nil, let l = still.sheen { Image(decorative: l, scale: 1).resizable().frame(width: d, height: d) }
-        }
-        .rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.35)
-        .opacity(goal.size > 0 || p.land == 0 ? (time >= MailPose.opens ? 0 : 1) : 1 - p.land)
-    }
-
-    /// Paper with a round window; behind its foil lies the disc.
-    private var front: some View {
-        let s = side, hole = CGRect(x: s * 0.27, y: s * 0.325, width: s * 0.46, height: s * 0.46)
-        let sheet = Path { p in p.addRoundedRect(in: CGRect(x: 0, y: 0, width: s, height: s), cornerSize: CGSize(width: s * 0.035, height: s * 0.035)); p.addEllipse(in: hole) }
-        return ZStack {
-            sheet.fill(LinearGradient(colors: [color.mix(with: .white, by: 0.1), color.mix(with: .black, by: 0.32)], startPoint: .topLeading, endPoint: .bottomTrailing), style: FillStyle(eoFill: true))
-            Canvas { c, _ in
-                c.clip(to: sheet, style: FillStyle(eoFill: true))
-                if bow {   // a gift: play signs, every other row moved by half
-                    let sign = Path { p in p.addLines([CGPoint(x: -0.0125, y: -0.016), CGPoint(x: 0.0155, y: 0), CGPoint(x: -0.0125, y: 0.016)]); p.closeSubpath() }
-                    for r in 0..<11 { for k in 0..<9 {
-                        let one = sign.applying(CGAffineTransform(translationX: (CGFloat(k) * 0.13 + (r.isMultiple(of: 2) ? 0 : 0.065)) * s, y: (CGFloat(r) * 0.1 + 0.03) * s).scaledBy(x: s, y: s).rotated(by: -0.31))
-                        c.fill(one, with: .color(.white.opacity(0.19)))
-                        c.stroke(one, with: .color(.white.opacity(0.19)), style: StrokeStyle(lineWidth: s * 0.004, lineJoin: .round))
-                    } }
-                }
-                // Folded in at the sides.
-                for x in [s * 0.045, s * 0.955] { c.fill(Path(CGRect(x: x - 0.5, y: 0, width: 1, height: s)), with: .color(.black.opacity(0.16))) }
-            }
-            Ellipse().strokeBorder(.black.opacity(0.28), lineWidth: 2).frame(width: hole.width + 3, height: hole.height + 3).position(x: hole.midX, y: hole.midY)
-            Ellipse().fill(LinearGradient(stops: [.init(color: .white.opacity(0.26), location: 0.1), .init(color: .white.opacity(0.03), location: 0.42), .init(color: .clear, location: 0.6), .init(color: .white.opacity(0.12), location: 0.95)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .frame(width: hole.width, height: hole.height).position(x: hole.midX, y: hole.midY)
-        }
-        .frame(width: s, height: s)
-    }
-
-    private func flap(_ v: Double) -> some View {
-        let s = side, h = s * 0.26, up = v < 0
-        return Path { p in
-            p.move(to: .zero); p.addLine(to: CGPoint(x: s, y: 0)); p.addLine(to: CGPoint(x: s * 0.93, y: h * 0.86))
-            p.addQuadCurve(to: CGPoint(x: s * 0.89, y: h), control: CGPoint(x: s * 0.92, y: h)); p.addLine(to: CGPoint(x: s * 0.11, y: h))
-            p.addQuadCurve(to: CGPoint(x: s * 0.07, y: h * 0.86), control: CGPoint(x: s * 0.08, y: h)); p.closeSubpath()
-        }
-        .fill(LinearGradient(colors: up ? [color.mix(with: .black, by: 0.4), color.mix(with: .black, by: 0.25)] : [color.mix(with: .white, by: 0.06), color.mix(with: .white, by: 0.2)], startPoint: .top, endPoint: .bottom))
-        .frame(width: s, height: h).shadow(color: .black.opacity(up ? 0 : 0.3), radius: 5, y: 3)
-        .scaleEffect(y: v == 0 ? 0.001 : v, anchor: .top).offset(y: -(s - h) / 2)
+        let full = side * Sleeve.disc, d = full + (goal.size > 0 ? goal.size - full : 0) * p.land, angle = 180 * (1 - p.turn), shows = p.turn > 0.5 ? print : nil
+        return PackedDisc(print: shows, width: d, roll: 24 + 60 * (1 - p.rise) + 90 * (1 - p.turn))
+            .rotation3DEffect(.degrees(angle), axis: (0, 1, 0), perspective: 0.35)
+            .opacity(goal.size > 0 || p.land == 0 ? (time >= MailPose.opens ? 0 : 1) : 1 - p.land)
     }
 }
 
-/// Wax with Medium's triangle pressed into it.
-private struct WaxSeal: View {
-    var color: Color
+/// The disc in the sleeve; without a print its shiny side.
+private struct PackedDisc: View {
+    var print: CGImage?
+    var width: CGFloat
+    var roll: Double
     var body: some View {
-        GeometryReader { g in
-            let w = g.size.width
-            ZStack {
-                Path { p in
-                    for i in 0..<72 {
-                        let a = Double(i) / 72 * 2 * .pi, r = w * (0.48 + 0.018 * sin(a * 9)), q = CGPoint(x: w / 2 + r * cos(a), y: w / 2 + r * sin(a))
-                        if i == 0 { p.move(to: q) } else { p.addLine(to: q) }
-                    }
-                    p.closeSubpath()
-                }
-                .fill(LinearGradient(colors: [color.mix(with: .white, by: 0.22), color.mix(with: .black, by: 0.24)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
-                Circle().fill(LinearGradient(colors: [color.mix(with: .black, by: 0.16), color.mix(with: .white, by: 0.1)], startPoint: .topLeading, endPoint: .bottomTrailing)).padding(w * 0.13)
-                Path { p in p.move(to: CGPoint(x: w * 0.41, y: w * 0.34)); p.addLine(to: CGPoint(x: w * 0.68, y: w * 0.5)); p.addLine(to: CGPoint(x: w * 0.41, y: w * 0.66)); p.closeSubpath() }
-                    .fill(color.mix(with: .black, by: 0.42))
-            }
+        let still = DiscLayer.still(.printed), d = width
+        ZStack {
+            if let b = still.base { Image(decorative: b, scale: 1).resizable().frame(width: d * 1.16, height: d * 1.16) }
+            if let i = print ?? DiscLayer.under { Image(decorative: i, scale: 1).resizable().interpolation(.high).frame(width: d, height: d).rotationEffect(.degrees(roll)) }
+            if print != nil, let l = still.sheen { Image(decorative: l, scale: 1).resizable().frame(width: d, height: d) }
         }
+    }
+}
+
+private struct SleeveBack: View {
+    var color: UInt32
+    var side: CGFloat
+    var body: some View {
+        RoundedRectangle(cornerRadius: side * Sleeve.corner, style: .continuous).fill(Color(cgColor: CoverPictures.color(color)).mix(with: .black, by: 0.55)).padding(1)
+            .frame(width: side, height: side).shadow(color: .black.opacity(0.4), radius: 18, y: 9)
+    }
+}
+
+/// Across the top, above the window. `tied` 0: it has come off.
+private struct Ribbon: View {
+    var color: UInt32
+    var side: CGFloat
+    var tied = 1.0
+    var body: some View {
+        let s = side, c = Color(cgColor: CoverPictures.color(color))
+        ZStack {
+            LinearGradient(colors: [c.mix(with: .black, by: 0.18), c, c.mix(with: .black, by: 0.18)], startPoint: .top, endPoint: .bottom)
+                .frame(width: s, height: s * 0.062).scaleEffect(x: tied).position(x: s / 2, y: s * 0.105)
+            Bow(color: c).frame(width: s * 0.32, height: s * 0.203).scaleEffect(1 + (1 - tied) * 0.3).position(x: s / 2, y: s * 0.113 - (1 - tied) * 46).opacity(tied)
+        }
+        .frame(width: s, height: s)
+    }
+}
+
+/// A package at rest, for the sender: the stickers lie on it as views and can be moved.
+struct Package: View {
+    var paper: Wrapping
+    var side: CGFloat
+    @State private var front: CGImage?
+    var body: some View {
+        let bare = { var w = paper; w.stickers = []; return w }()
+        ZStack {
+            SleeveBack(color: paper.color, side: side)
+            PackedDisc(print: nil, width: side * Sleeve.disc, roll: 84)
+            if let front { Image(decorative: front, scale: 1).resizable().interpolation(.high).frame(width: side, height: side) }
+            if paper.bow { Ribbon(color: paper.ribbon, side: side).transition(.scale(scale: 1.15).combined(with: .opacity)) }
+        }
+        .frame(width: side, height: side)
+        .task(id: bare.code) { front = await Task.detached(priority: .userInitiated) { Sleeve.front(bare) }.value?.cg }
+    }
+}
+
+/// The front of the sleeve: paper with a round window, exactly in the middle, as the disc is.
+enum Sleeve {
+    /// Of the sleeve's width.
+    static let disc: CGFloat = 0.92, window: CGFloat = 0.54, corner: CGFloat = 0.03
+
+    /// `plain`: only the paper, to pick a pattern from.
+    nonisolated static func front(_ w: Wrapping, side s: CGFloat = 720, plain: Bool = false) -> DecodedImage? {
+        guard let c = CoverPictures.canvas(s, s) else { return nil }
+        let all = CGRect(x: 0, y: 0, width: s, height: s), hole = all.insetBy(dx: s * (1 - window) / 2, dy: s * (1 - window) / 2)
+        func mix(_ white: CGFloat, _ black: CGFloat) -> CGColor {
+            func m(_ v: UInt32) -> CGFloat { (CGFloat(v & 255) / 255 * (1 - white) + white) * (1 - black) }
+            return CGColor(srgbRed: m(w.color >> 16), green: m(w.color >> 8), blue: m(w.color), alpha: 1)
+        }
+        let space = CGColorSpace(name: CGColorSpace.sRGB)!
+        c.saveGState()
+        c.addPath(CGPath(roundedRect: all, cornerWidth: s * (plain ? 0.16 : corner), cornerHeight: s * (plain ? 0.16 : corner), transform: nil)); if !plain { c.addEllipse(in: hole) }; c.clip(using: .evenOdd)
+        if let g = CGGradient(colorsSpace: space, colors: [mix(0.1, 0), mix(0, 0.28)] as CFArray, locations: nil) { c.drawLinearGradient(g, start: CGPoint(x: 0, y: s), end: CGPoint(x: s, y: 0), options: []) }
+        if w.pattern != .plain {
+            let t = w.pattern.tile, ink = w.isLight ? "000" : "fff"
+            var marks = ""
+            for y in stride(from: 0, to: 1000, by: t.high) { for x in stride(from: 0, to: 1000, by: t.wide) { marks += "<path transform=\"translate(\(x) \(y))\" d=\"\(t.path)\"/>" } }
+            let doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\(Int(s))\" height=\"\(Int(s))\" viewBox=\"0 0 \(plain ? "400 400" : "1000 1000")\"><g fill=\"#\(ink)\">\(marks)</g></svg>"
+            if let i = NSImage(data: Data(doc.utf8))?.cgImage(forProposedRect: nil, context: nil, hints: nil) { c.setAlpha(w.pattern.strength * (w.isLight ? 0.6 : 1)); c.interpolationQuality = .high; c.draw(i, in: all) }
+        }
+        c.restoreGState()
+        if plain { return c.makeImage().map(DecodedImage.init) }
+        // Behind the window's foil the disc lies a little deeper.
+        let m = CGPoint(x: s / 2, y: s / 2), r = hole.width / 2
+        c.saveGState(); c.addEllipse(in: hole); c.clip()
+        if let g = CGGradient(colorsSpace: space, colors: [CGColor(gray: 0, alpha: 0), CGColor(gray: 0, alpha: 0.34)] as CFArray, locations: nil) { c.drawRadialGradient(g, startCenter: m, startRadius: r * 0.93, endCenter: m, endRadius: r, options: []) }
+        if let g = CGGradient(colorsSpace: space, colors: [0.24, 0.03, 0, 0.12].map { CGColor(gray: 1, alpha: $0) } as CFArray, locations: [0.1, 0.42, 0.6, 0.95]) { c.drawLinearGradient(g, start: CGPoint(x: hole.minX, y: hole.maxY), end: CGPoint(x: hole.maxX, y: hole.minY), options: []) }
+        c.restoreGState()
+        return c.makeImage().map(DecodedImage.init)
+    }
+
+    /// What sticks on it, above the ribbon too.
+    nonisolated static func stickers(_ w: Wrapping, side s: CGFloat = 720) -> DecodedImage? {
+        guard !w.stickers.isEmpty, let c = CoverPictures.canvas(s, s) else { return nil }
+        for one in w.stickers {
+            guard let i = StickerBook.picture(one.kind) else { continue }
+            let d = s * CGFloat(one.size) / 1000
+            c.saveGState(); c.translateBy(x: s * CGFloat(one.x) / 1000, y: s * (1 - CGFloat(one.y) / 1000)); c.setShadow(offset: CGSize(width: 0, height: -s * 0.005), blur: s * 0.014, color: CGColor(gray: 0, alpha: 0.45))
+            c.rotate(by: -CGFloat(one.turn) * .pi / 180); c.interpolationQuality = .high; c.draw(i, in: CGRect(x: -d / 2, y: -d / 2, width: d, height: d)); c.restoreGState()
+        }
+        return c.makeImage().map(DecodedImage.init)
     }
 }
 

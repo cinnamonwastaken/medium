@@ -91,3 +91,28 @@ import Testing
     #expect(try Parcel.read(p.code).stickers?.map(\.kind) == ["trophy"])   // own pictures stay where they are
     p.stickers = []; #expect(try Parcel.read(p.code).stickers == [])
 }
+
+/// The same code stands in windows/Tests/Tests.cs.
+@Test func packagesKeepTheirPaper() throws {
+    let p = try Parcel.read("MEDIUM1-FY69CsIwFEZfJdw5kfw0EtPJ4uDiLCIOscY2SBNJo0VK393b8XA-Ps4MrxAfYKFzgwcKz5wGpFNwCDEVj3BJH9K7ryclkZJ_pPRh3KCesnujPgt2aPR-17Deu1xGdk8T2hTRta5YoTU1SlOpOGVC1l1njebUSE4l51Twus1pitZsOVW4EShFhQ9r0gj2OkPAQiEqrXACcS21cHQPtMtt-QM"), w = try #require(p.wrapping)
+    #expect(w.code == "W1-DB5A9B-hearts-bow" && w.stickers.map(\.kind) == ["cat", "gg", "crown"] && p.paper == w)
+    #expect(try Parcel.read(p.code) == p)
+    // The user's own pictures stay where they are.
+    var own = p; own.wrapping?.stickers.append(Sticker("own-0123456789abcdef", x: 1, y: 2)); #expect(try Parcel.read(own.code) == p)
+    for bad in ["", "W1-DB5A9B-hearts", "W1-DB5A9B-lava-bow", "W1-XYZXYZ-dots-bow", "W2-DB5A9B-dots-bow", "W1-DB5A9B-dots-maybe"] { #expect(Wrapping(code: bad) == nil) }
+    for c in Wrapping.colors { for q in Wrapping.Pattern.allCases { #expect(Wrapping(code: Wrapping(color: c, pattern: q, bow: true).code) == Wrapping(color: c, pattern: q, bow: true)) } }
+    // Older ones say nothing about their paper.
+    let old = Parcel(kind: .game, games: [.init(id: 620, name: "Portal 2")]); #expect(try Parcel.read(old.code).wrapping == nil && old.paper.pattern == .plain && !old.paper.bow)
+    let gift = Parcel(kind: .gift, games: [.init(id: 620, name: "Portal 2")], design: CaseDesign(style: .metal, color: 0x2F6BDE)); #expect(gift.paper == Wrapping(color: 0x2F6BDE, pattern: .play, bow: true))
+}
+
+@Test func aPackageIsOpenInTheMiddle() throws {
+    for q in Wrapping.Pattern.allCases {
+        let i = try #require(Sleeve.front(Wrapping(color: 0x2F6BDE, pattern: q), side: 200)).cg, c = try #require(CoverPictures.canvas(200, 200)); c.draw(i, in: CGRect(x: 0, y: 0, width: 200, height: 200))
+        let d = try #require(c.data).assumingMemoryBound(to: UInt8.self), row = c.bytesPerRow; func alpha(_ x: Int, _ y: Int) -> UInt8 { d[y * row + x * 4 + 3] }
+        // As far from the left as from the right, and from the top as from the bottom.
+        let across = (0..<200).filter { alpha($0, 100) < 200 }, down = (0..<200).filter { alpha(100, $0) < 200 }
+        #expect(try abs(#require(across.first) + #require(across.last) - 199) <= 1 && abs(#require(down.first) + #require(down.last) - 199) <= 1 && across.count > 100)
+    }
+    #expect(MailPose.opening(0) == MailPose() && MailPose.opening(MailPose.opens) == MailPose(tied: 0, rise: 1, gone: 1, turn: 1, land: 1))
+}

@@ -8,7 +8,7 @@ using static Medium.Text;
 
 namespace Medium;
 
-/// <summary>A few words for a friend; then the disc goes into its sleeve and off as a link or a file (on the Mac: ParcelViews.swift).</summary>
+/// <summary>A few words for a friend, the package the way you like it; then the disc goes off as a link or a file (on the Mac: ParcelViews.swift).</summary>
 public sealed class SendDialog : Dialog
 {
     /// <summary>done: the page that made the gift goes with this one.</summary>
@@ -16,36 +16,89 @@ public sealed class SendDialog : Dialog
     private SendDialog(Parcel p, Action? done, StackPanel all) : base(p.Kind switch
     {
         ParcelKind.Game => L("Spiel empfehlen", "Recommend a Game"), ParcelKind.List => L("Sammlung teilen", "Share Collection"), ParcelKind.Look => L("Look teilen", "Share Look"), _ => L("Hülle verschenken", "Gift a Case")
-    }, all, 660)
+    }, all, 864)
     {
-        var gift = p.Kind == ParcelKind.Gift; var copied = false;
+        const double side = 316;
+        bool gift = p.Kind == ParcelKind.Gift, copied = false, decorates = false; var paper = p.Wrapping ?? p.Proposal;
         static (TextBox, Border) Box(string hint, int most, double high = 0)
         {
             var f = Kit.Field(hint, 15); f.MaxLength = most; f.TextWrapping = high > 0 ? TextWrapping.Wrap : TextWrapping.NoWrap; if (high > 0) { f.MinHeight = high; f.VerticalContentAlignment = VerticalAlignment.Top; }
             return (f, new Border { Background = Kit.White(0.1), CornerRadius = new(12), Padding = new(12, 6), Child = f });
         }
         var (note, noteBox) = Box(gift ? L("Alles Gute zum Geburtstag!", "Happy birthday!") : L("Das musst du spielen!", "You have to play this!"), Parcel.LongNote, 76);
-        var (from, fromBox) = Box(L("Dein Name", "Your name"), Parcel.LongName); from.Text = Settings.Now.Taste.Name;
+        var (from, fromBox) = Box(L("Dein Name", "Your name"), Parcel.LongName); note.Text = p.Note; from.Text = p.From != "" ? p.From : Settings.Now.Taste.Name;
+        var how = Kit.T("", 14, FontWeight.Normal, 0.62, true);
+        var decorate = Kit.Button(L("Paket gestalten", "Decorate Package"), "wand.and.stars", Look.Soft, () => { }, 13.5).With(t => t.Height = 38);
         var words = Kit.Col(18, Kit.Col(8, Kit.T(gift ? L("Deine Widmung", "Your dedication") : L("Deine Nachricht", "Your message"), 15, FontWeight.SemiBold), noteBox), Kit.Col(8, Kit.T(L("Von", "From"), 15, FontWeight.SemiBold), fromBox),
+            decorate, how,
             p.Kind == ParcelKind.List && p.Games.Count > Parcel.MostGames ? Kit.T(L($"Es gehen die ersten {Parcel.MostGames} Spiele mit.", $"The first {Parcel.MostGames} games go along."), 13, FontWeight.Normal, 0.62, true) : null);
         words.VerticalAlignment = VerticalAlignment.Center;
-        var mail = new DiscMail(p, 196) { Width = 236, Height = 288, Margin = new(0, 40, 0, -40), HorizontalAlignment = HorizontalAlignment.Left };
-        var two = new Grid { ColumnDefinitions = new("270,*") }; Grid.SetColumn(words, 1); two.Children.Add(mail); two.Children.Add(words);
+
+        // The package, with its stickers on it. The corners first: the disc stays in sight.
+        var mail = new DiscMail(paper, side) { Width = side, Height = side, Background = Brushes.Transparent };
+        var board = new StickerBoard(side, side, [(155, 835), (850, 820), (860, 330), (130, 560), (500, 895), (140, 330), (870, 580), (330, 880), (680, 890)], 200);
+        var pack = new Panel { Width = side, Height = side, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Children = { mail, board }, RenderTransformOrigin = RelativePoint.Center };
+        mail.PointerPressed += (_, e) => { board.Choose(null); e.Handled = true; };
+        board.Set(paper.Stickers, false); board.Wheel(this);
+        var decoration = Kit.Col(14); decoration.IsVisible = false; decoration.VerticalAlignment = VerticalAlignment.Center;
+        var tray = new WrapPanel { Width = 9 * 46, Margin = new(-4, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }; foreach (var k in StickerBook.All) tray.Children.Add(StickerDialog.Tile(k.Id, 42, () => board.Stick(k.Id)));
+        var colors = Kit.Row(2).Margin(-5, 0); var patterns = Kit.Row(2).Margin(-5, 0); var ribbon = new Panel();
+        decoration.Children.Add(Kit.Col(6, Kit.T(L("Sticker", "Stickers"), 15, FontWeight.SemiBold), tray, Kit.Row(2, [.. board.Tools]).Margin(-10, 0)));
+        decoration.Children.Add(Kit.Col(4, Kit.T(L("Papier", "Paper"), 15, FontWeight.SemiBold), colors, patterns));
+        decoration.Children.Add(Kit.Row(12, Kit.T(L("Schleife", "Ribbon"), 15, FontWeight.SemiBold), ribbon));
+
+        var right = new Panel { MinHeight = 372, Children = { words, decoration } };
+        var two = new Grid { ColumnDefinitions = new("356,*") }; Grid.SetColumn(right, 1); two.Children.Add(pack); two.Children.Add(right);
         all.Children.Add(Kit.T(p.Kind is ParcelKind.List or ParcelKind.Look ? p.Title : p.Games.FirstOrDefault()?.Name ?? "", 14, FontWeight.Normal, 0.62));
         all.Children.Add(two);
-        string Still() => p.FitsLink ? L("Medium lädt nichts hoch: Alles steckt im Link.", "Medium uploads nothing: everything is in the link.") : L("Zu groß für einen Link. Als Datei passt es in jeden Chat.", "Too big for a link. As a file it fits any chat.");
-        var say = Kit.T(Still(), 13, FontWeight.Normal, 0.62);
-        say.VerticalAlignment = VerticalAlignment.Center;
-        var below = Kit.Row(10, say.Margin(0, 0, 8, 0)); below.HorizontalAlignment = HorizontalAlignment.Right; all.Children.Add(below);
-        Parcel Now() => p with { Note = note.Text ?? "", From = from.Text ?? "" };
-        void Answer(string name, bool white, Action act) { var t = Kit.Button(name, null, white ? Look.White : Look.Soft, act, white ? 13 : 13.5).With(t => t.Height = 38); below.Children.Add(t); if (white) SetFirst(t); }
+        var say = Kit.T("", 13, FontWeight.Normal, 0.62); say.VerticalAlignment = VerticalAlignment.Center;
+        var below = Kit.Row(10); below.HorizontalAlignment = HorizontalAlignment.Right; all.Children.Add(below);
+
+        Parcel Now() => p with { Note = note.Text ?? "", From = from.Text ?? "", Wrapping = paper with { Stickers = board.Stickers } };
+        void Answer(string name, bool white, Action act, string? icon = null) { var t = Kit.Button(name, icon, white ? Look.White : Look.Soft, act, white ? 13 : 13.5).With(t => t.Height = 38); below.Children.Add(t); if (white) SetFirst(t); }
         void Paint()
         {
-            while (below.Children.Count > 1) below.Children.RemoveAt(1);
+            var fits = Now().FitsLink; below.Children.Clear();
+            how.Text = fits ? L("Schick den Link in einem Chat. Ein Klick darauf, und dein Freund packt die Disc in Medium aus.", "Send the link in a chat. One click on it, and your friend unwraps the disc in Medium.") : L("Schick die Datei in einem Chat. Ein Doppelklick darauf, und dein Freund packt die Disc in Medium aus.", "Send the file in a chat. A double-click on it, and your friend unwraps the disc in Medium.");
+            if (decorates)
+            {
+                Answer(L("Überrasch mich", "Surprise Me"), false, () => { var w = Wrapping.Surprise(); board.Set(w.Stickers, true); Change(w); }, "dice");
+                Answer(L("Alle abziehen", "Peel All Off"), false, board.Clear); Answer(L("Fertig", "Done"), true, () => Turn(false)); return;
+            }
+            if (!copied) say.Text = fits ? "" : L("Zu groß für einen Link. Als Datei passt es in jeden Chat.", "Too big for a link. As a file it fits any chat.");
+            below.Children.Add(say.Margin(0, 0, 8, 0));
             if (copied) { Answer(L("Fertig", "Done"), true, () => { Close(); done?.Invoke(); }); return; }
-            Answer(L("Als Datei …", "As File…"), !p.FitsLink, Save); if (p.FitsLink) Answer(L("Link kopieren", "Copy Link"), true, Copy);
+            Answer(L("Als Datei …", "As File…"), !fits, Save); if (fits) Answer(L("Link kopieren", "Copy Link"), true, Copy);
         }
-        void Seal(string words) { copied = true; say.Text = words; mail.Close(true); Paint(); }
+        void Turn(bool on)
+        {
+            decorates = on; copied = false; board.Choose(null); words.IsVisible = !on; decoration.IsVisible = on; if (on) Fill(); Paint(); (on ? decoration : words).Appear(0.25, 0);
+        }
+        void Change(Wrapping w) { paper = w; mail.Wrap(w); Fill(); }
+        // What the arrow keys stood on is there again after a choice.
+        void Fill()
+        {
+            int At(Panel row) => KeyCursor.Current is { } now ? row.Children.IndexOf(now) : -1; var (c, q) = (At(colors), At(patterns));
+            Tap Pick(Control what, string name, bool on, double inset, Action act)
+            {
+                what.RenderTransformOrigin = RelativePoint.Center; what.RenderTransform = new ScaleTransform(on ? 1.08 : 0.92, on ? 1.08 : 0.92);
+                var t = new Tap(what, Look.Bare, act) { Corner = 10, Inset = new(inset), KeepsColors = true }; Avalonia.Automation.AutomationProperties.SetName(t, name); ToolTip.SetTip(t, name); return t;
+            }
+            static Border Dot(bool on, bool black) => new() { Width = 8, Height = 8, CornerRadius = new(4), Background = black ? Brushes.Black : Brushes.White, IsVisible = on, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            colors.Children.Clear(); patterns.Children.Clear();
+            foreach (var one in Wrapping.Colors.Contains(paper.Color) ? Wrapping.Colors : [.. Wrapping.Colors, paper.Color])
+                colors.Children.Add(Pick(new Panel { Width = 24, Height = 24, Children = { new Border { CornerRadius = new(12), Background = new SolidColorBrush(Color.FromUInt32(0xFF000000 | one)) }, Dot(one == paper.Color, one is 0xF2F2F0 or 0xE9BD3C) } }, $"#{one:X6}", one == paper.Color, 5, () => Change(paper with { Color = one })));
+            foreach (var one in Enum.GetValues<PaperPattern>())
+                patterns.Children.Add(Pick(new Panel { Width = 38, Height = 38, Children = { new Image { Source = DiscMail.Swatch(paper with { Pattern = one }), Width = 38, Height = 38 }, Dot(one == paper.Pattern, paper.IsLight) } }, Wrapping.Title(one), one == paper.Pattern, 5, () => Change(paper with { Pattern = one })));
+            if (ribbon.Tag is not bool was || was != paper.Bow) { ribbon.Tag = paper.Bow; ribbon.Children.Clear(); ribbon.Children.Add(Kit.Switch(paper.Bow, on => { ribbon.Tag = on; Change(paper with { Bow = on }); })); }
+            if (c >= 0 && colors.Children.ElementAtOrDefault(c) is Tap a) KeyCursor.Choose(a, false); if (q >= 0 && patterns.Children.ElementAtOrDefault(q) is Tap b) KeyCursor.Choose(b, false);
+        }
+        void Seal(string text)
+        {
+            copied = true; say.Text = text; board.Choose(null); Now().Wrapping!.Keep(); Paint();
+            // A small hop: it is on its way.
+            if (Clock.Moves) Clock.Glide(0.5, t => { var up = Math.Sin(Math.Min(1, t) * Math.PI); pack.RenderTransform = new TransformGroup { Children = { new ScaleTransform(1 + 0.05 * up, 1 + 0.05 * up), new TranslateTransform(0, -10 * up) } }; }, () => pack.RenderTransform = null);
+        }
         async void Copy()
         {
             if (TopLevel.GetTopLevel(this)?.Clipboard is not { } c) return;
@@ -59,8 +112,8 @@ public sealed class SendDialog : Dialog
             try { await using (var to = await f.OpenWriteAsync()) { to.SetLength(0); await to.WriteAsync(System.Text.Encoding.UTF8.GetBytes(now.FileText)); } Seal(L("Gespeichert. Schick die Datei deinem Freund.", "Saved. Send the file to your friend.")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { say.Text = L("Dort ließ sich nichts speichern.", "Could not save there."); }
         }
-        Paint();
-        foreach (var f in new[] { note, from }) f.TextChanged += (_, _) => { if (copied) { copied = false; say.Text = Still(); mail.Close(false); Paint(); } };
+        decorate.Press = () => Turn(true); Paint();
+        foreach (var f in new[] { note, from }) f.TextChanged += (_, _) => { copied = false; Paint(); };
     }
 }
 

@@ -66,7 +66,6 @@ struct MoreActionsMenu: View {
     @State private var hasLog = false
     @State private var newCollection = false
     @State private var mods = false
-    @Environment(Navigation.self) private var nav
 
     var body: some View {
         ArtCircleMenu(title: L("Mehr"), systemImage: "ellipsis", items: items)
@@ -93,13 +92,6 @@ struct MoreActionsMenu: View {
             }
             list.append(ArtMenuItem(title: L("Sammlungen"), symbol: "folder.badge.plus",
                                     children: own + [.separator, ArtMenuItem(title: L("Neue Sammlung …")) { newCollection = true }]))
-            if !store.family.isOn {
-                let nav = nav, e = store.entry(game)
-                list.append(ArtMenuItem(title: L("Für einen Freund"), symbol: "person.2", children: [
-                    ArtMenuItem(title: L("Spiel empfehlen …")) { nav.sending = Parcel(kind: .game, games: [e.parcelItem]) },
-                    ArtMenuItem(title: L("Hülle verschenken …")) { nav.gifting = e },
-                ]))
-            }
             if !store.family.isOn, folder != nil { list.append(ArtMenuItem(title: "Mods …", symbol: "puzzlepiece") { mods = true }) }
             list.append(.separator)
             list.append(ArtMenuItem(title: L("Startproblem suchen"), symbol: "stethoscope",
