@@ -115,6 +115,8 @@ twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at
 | The thread that passes on a phone's buttons does not wait behind the game | **not on Windows** |
 | Games added as shortcuts are followed to their program | **not on Windows** |
 | Windows' "Animation effects" off also stops Medium's movement | **not on Windows** |
+| Three openings, a new welcome, small animations | pictures on a Mac; how smooth they are is not measured |
+| The introduction asks before it is skipped; pages take "next" only after 0.6 seconds | tests, and made-up clicks, keys and controller presses in the real window on a Mac |
 | Fixes of two bug sweeps | tests and pictures on a Mac |
 
 ## New in 1.0.3

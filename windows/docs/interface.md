@@ -37,6 +37,17 @@ Library, Shop and Wishlist are built once, in a quiet moment after the start, me
 (`MainWindow.PlaceOf`, `Prepare`, `Settle`). Whatever arrives from the internet waits until nothing moves (`MainWindow.Calm`). A page that
 no longer fits, e.g. after a new collection, says so with `Stale` and is built anew.
 
+## Opening and introduction
+
+The opening is the word "Medium" with one sound, in three ways that take turns: letter by letter out of the blur, turning up, or rising
+(`UI/Word.cs`, `UI/Overlays.cs`). Settings → Look → Opening picks one, or a short fade. A click or a key ends it.
+
+On the first start the word glides into "Welcome to Medium", with the covers of known games passing behind it, dimmed.
+The introduction cannot be skipped by accident (`StepGuard` in `Core/Moves.cs`): a page takes "next" only 0.6 seconds after it
+appeared, a held key and the second click of a double click do not count, and Esc, B and *Skip Everything* ask first.
+
+Small animations (`UI/Small.cs`) run once and stop. With less motion switched on, or Windows' own "Animation effects" off, they are left out.
+
 ## Below the covers
 
 Name and play time turn over letter by letter in the direction of the covers (`Turning`). They are clipped to their own line, so they

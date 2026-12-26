@@ -605,6 +605,7 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
 - 2026-12-26: Phone engine (`patches/wine/0003`): the screen's fences travel with the frames (GPU-heavy test scene 81.3 → 83.4 fps, two rounds each, Nothing Phone (3)). Waiting between threads without the wineserver, from `research/v8-fast-sync`, is in it but
   **off** (`MEDIUM_SYNC=1` turns it on). With it, own 64-bit test programs, before the last corrections: 10,000 hand-overs by event 842 → 379 ms, 200 frames of 48 jobs 441 → 47.7 ms. After closing holes found in a review, 8 stress runs in a row passed, but an earlier one
   stood still and the cause is unknown. Not tried with real games. Planned only, not built: a SurfaceView for full-screen games, FEX's disk cache.
+- 2026-12-26: Released: Mac and Windows 1.0.4, Android 0.5.0. A release goes up as a draft first, so that no Medium finds it half complete.
 - 2026-12-26: Openings (owner's wish): the word alone, in three ways that take turns; still no disc and only one sound. The introduction cannot be passed over by accident any more: each page takes "next" only after 0.6 s, leaving it asks first. Small animations end by
   themselves and are off with less motion. `Motion` rules: transforms and opacity only.
 - 2026-12-26: An update of a game on the phone leaves files alone that the game itself changed; "Check the files" still looks at everything. An update that broke off has to be finished before the game starts.
