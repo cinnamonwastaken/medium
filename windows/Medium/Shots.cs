@@ -139,6 +139,7 @@ public static class Shots
                 }
                 case "friend": w.Show(new FriendDialog(new(rest, "Mia", 0, null, "Hades", 1145360, 0))); break;
                 case "arrive": w.Arrive(rest); break;
+                case "reports": w.Show(new ReportQuestion()); break;
                 case "gift": w.Show(new Designer(Library.Now[rest]!, true)); break;
                 case "launch": w.ShowLaunch(w.Page!.Subject!); break;
                 case "big": w.KeepWindow = true; w.SetBigPicture(true); w.WindowState = WindowState.Normal; break;
