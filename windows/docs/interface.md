@@ -83,6 +83,15 @@ There is one for all games and, if wanted, one for a single game, which then win
 - **The shelf** has its own settings: reflection, spacing, tilt, how fast the disc spins, background and its brightness.
 - Every case brings its own reflection and is hidden by the one in front of it. The strip of light depends on the angle of the case, so it moves only while the case turns.
 
+## Packages for friends
+
+What goes to a friend is a disc in a square sleeve with a round window (`UI/DiscMail.cs`). *Share* on a game's page starts it, *Decorate Package* changes it:
+
+- **Paper** (`Core/Wrapping.cs`): one of eleven colors, one of seven patterns, ribbon or none. As a code: `W1-5B45D6-dots-bow` or `…-nobow`.
+- **Stickers** lie on it as on a cover; both use `UI/StickerBoard.cs`. The user's own pictures are not sent.
+- The last package is remembered. Without a choice, the paper follows what is inside.
+- The Mac edition and the page behind a link (`docs/open`) read the same code: change all three together, and never reuse a word. Medium 1.2.0 leaves out what it doesn't know.
+
 ## Mouse on Home
 
 One notch of the wheel is one game; a touchpad's parts of a notch add up. A drag carries the covers along and lets them roll

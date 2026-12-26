@@ -26,6 +26,11 @@ start games on the computer from the sofa, shop, wishlist with sale alerts, frie
 > The Windows edition has run on **one real Windows PC so far**. Details: [Windows status](windows/docs/status.md) and the
 > decision log in [`CLAUDE.md`](CLAUDE.md).
 
+## Share with a friend
+
+**Share** on a game's page (Mac and Windows) recommends a game or gifts a case you designed. Pick paper, pattern, ribbon and stickers, then send it as a link in any chat, or as a file.
+A click on the link shows the package and opens it in Medium. No account, no server of ours: everything is inside the link. Your friend needs Medium 1.2.0 or later, and 1.3.0 to see your paper and stickers.
+
 ## Updates
 
 From Medium 1.0.4 on (Android app: 0.5.0 on), all three look for a new version by themselves.

@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.1.0
+← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.3.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["168 automatic tests"]
+        A["180 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -27,7 +27,7 @@ flowchart TB
 
 | What | How | Result |
 |---|---|---|
-| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection, updates, case designs | automatic tests with made-up files | 168 of 168 pass on the Mac (2026-12-26). On Windows only an earlier, smaller set of 104 ran |
+| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection, updates, case designs | automatic tests with made-up files | 180 of 180 pass on the Mac (2026-12-26). On Windows only an earlier, smaller set of 104 ran |
 | Pairing a phone, its library, steering Medium with it | the Android app in an emulator, the Windows edition run on a Mac | works |
 | Every page, dialogs, Big Picture | pictures on the PC above at 760 × 560, 1280 × 800 and 1920 × 1080, German and English; each looked at | fine after fixes |
 | Every change of pages and the disc | slow motion, picture by picture | nothing blinks or jumps |
@@ -62,7 +62,11 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Medium 1.0.4 updating itself to 1.1.0
+- [ ] Everything new in 1.2.0 and 1.3.0 (below): tests and pictures on a Mac only
+- [ ] A friend's link and `.medium` file opening Medium on real Windows
+- [ ] The Friends page with a real account
+- [ ] Hiding Steam's "Launching…" window with the real Steam
+- [ ] An older Medium updating itself to the newest
 - [ ] A real update from GitHub, and the swap of `Medium.exe` on a real Windows PC
 - [ ] Whether a virus scanner or "Windows protected your PC" gets in the way of an update
 - [ ] A game added through a `.lnk` shortcut is seen running and can be quit
@@ -105,6 +109,23 @@ One of the two runs was free of late pictures, the other had single ones (26 to 
 
 Changing pages in 1.0.3, on a Mac (M5, 60 Hz, debug build, one run), so not comparable with the table above: 14 changes, longest pause 36 ms,
 twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at 18 ms, where 16.7 is the least possible.
+
+## New in 1.3.0
+
+| Change | Checked |
+|---|---|
+| Share on every game's page: recommend the game, or gift a case | pictures on a Mac |
+| Packages of your own: paper, pattern, ribbon, stickers ([interface.md](interface.md#packages-for-friends)) | tests with the same code in both editions, pictures on a Mac |
+| New package: disc in the middle, no seal, no fold lines | pictures of the whole unwrapping on a Mac |
+
+## New in 1.2.0
+
+| Change | Checked |
+|---|---|
+| Stickers on covers, own pictures too; "Customize" on every game's page | tests, pictures on a Mac |
+| Sending a game, a collection, a look or a gift as a link or a file | tests, pictures; **not opened on real Windows** |
+| Friends: who is online, shared games, achievements side by side | pictures with made-up friends, **not with a real account** |
+| Steam's "Launching…" window stays hidden for at most 45 seconds | **not with the real Steam** |
 
 ## New in 1.1.0
 
@@ -167,7 +188,8 @@ twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at
 | Trackpad mode, menu bar pop-up | no | Mac features |
 | "Will it run" | no | it is about the translation |
 | Medium Mini (children, PIN, times) | no | not carried over yet |
-| Friends, invitations, comparison, yearly review | no | not carried over yet |
+| Friends: online, shared games, achievements side by side | **yes** | |
+| Invitations, yearly review | no | not carried over yet |
 | Mods, price search, reminders | no | not carried over yet |
 | Introduction, taste and "For You", "What fits today?", collections, statistics, lowest price, storage helper | **yes** | |
 | Game Mode | **yes**, Windows' own | plus Medium's own: Settings → Performance |

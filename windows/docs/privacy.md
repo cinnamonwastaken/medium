@@ -37,7 +37,7 @@ flowchart LR
 - Medium identifies itself as `Medium/1.0 (Windows)`, and as `Medium` when it looks for updates, without anything about you.
 - The Steam sign-in appears in your account's device list as "Medium (Windows)".
 - Without a paired phone, or a pairing code on the screen, Medium does not listen in the network. The keys of paired phones are encrypted by Windows (`phones.secret`). More: [the Android app](../../PRIVACY.md#the-android-app).
-- What you share with a friend (a game, a collection, a look, a gift) is a text, as a link or as a file. It holds your words, the name you typed, the games in it and a gift's design and stickers. Where it goes is up to you.
+- What you share with a friend (a game, a collection, a look, a gift) is a text, as a link or as a file. It holds your words, the name you typed, the games in it, a gift's design and stickers, and the paper and stickers of the package. Where it goes is up to you.
   The link leads to a small page on GitHub. The gift stands behind the `#`, a part browsers do not send: GitHub sees that somebody opens the page, not what is in it. The page has no cookies, loads nothing from elsewhere and hands the link on to Medium.
 - Your own pictures for stickers stay on this computer, as small copies made anew (without the place or time a photo carries). They do not go along with gifts.
 - So that links and files of friends open, Medium writes itself down as the program for `medium:` links and `.medium` files, for your user only (`HKEY_CURRENT_USER\Software\Classes`).
