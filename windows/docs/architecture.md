@@ -61,7 +61,7 @@ flowchart TB
 | `UI/MainWindow.cs` | page stack, bar on top, keyboard and controller |
 | `UI/Designer.cs`, `Core/Design.cs` | the case designer, designs and their codes, themes |
 | `UI/Parcels.cs`, `UI/DiscMail.cs`, `Core/Parcel.cs`, `Core/Wrapping.cs` | what friends send each other, the package and its paper |
-| `UI/StickerBoard.cs`, `UI/StickerDialog.cs`, `Core/Stickers.cs` | stickers on covers and packages |
+| `UI/StickerBoard.cs`, `UI/StickerFaces.cs`, `Core/Stickers.cs` | stickers on covers and packages |
 | `UI/Overlays.cs` | opening, launch animation, dialogs, sign-in |
 | `Pages/` | one file per page |
 | `Shots.cs` | development only: runs a script and saves pictures, not in the release |

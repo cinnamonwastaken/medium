@@ -45,6 +45,7 @@ The opening is the word "Medium" with one sound, in three ways that take turns: 
 On the first start the word glides into "Welcome to Medium", with the covers of known games passing behind it, dimmed.
 The introduction cannot be skipped by accident (`StepGuard` in `Core/Moves.cs`): a page takes "next" only 0.6 seconds after it
 appeared, a held key and the second click of a double click do not count, and Esc, B and *Skip Everything* ask first.
+One page asks about crash reports; passing it over is a no.
 
 Small animations (`UI/Small.cs`) run once and stop. With less motion switched on, or Windows' own "Animation effects" off, they are left out.
 
@@ -75,8 +76,9 @@ stateDiagram-v2
 ## Your own cases
 
 A design (`CaseDesign`) says what a case looks like: kind of case, color (the game's own or one of twelve), finish, spine, sticker, wear and disc.
-There is one for all games and, if wanted, one for a single game, which then wins. `Designer` changes it and shows the case at once.
+There is one for all games and, if wanted, one for a single game, which then wins. `Designer` changes it over the whole window and shows the case at once, its parts on one side, its stickers on the other. Leaving it with changes asks first (`Dialog.Loses`), and so does sharing.
 
+- **Stickers** go anywhere on the case, also the spine and the edges. They can stand on one game or on all cases at once; a game's own ones win, and so does a design of its own that brings a sticker. A saved look keeps them.
 - **Themes** set case, disc and shelf together. Your own are kept next to the six that come with Medium.
 - **A code** such as `M1-plain-2F6BDE-matte-spine-star-new-printed` carries a design from one computer to another. The Mac edition reads and writes the same one,
   so both have to change together. A code that is damaged or unknown is refused, never guessed.

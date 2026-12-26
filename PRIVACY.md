@@ -29,7 +29,7 @@ Medium has no server, no account of its own, no statistics, and sends [crash rep
 
 ## Crash reports
 
-Off until you say yes. From 1.4.0 (Android 0.7.0) on Medium asks once; the switch is under Settings → General (Android: Settings).
+Off until you say yes. From 1.4.0 (Android 0.7.0) on Medium asks once, from 1.5.0 on in the introduction (Mac and Windows); the switch is under Settings → General (Android: Settings).
 
 - **When:** only when Medium itself crashes (on Windows also when an error is caught). Not for games.
 - **What:** where in the program it happened, the kind of error, Medium's version, the system's version, the computer's or phone's model, the time.

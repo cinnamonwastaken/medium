@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.4.0
+← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.5.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -62,7 +62,7 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0, 1.3.0 and 1.4.0 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.5.0 (below): tests and pictures on a Mac only
 - [ ] A friend's link and `.medium` file opening Medium on real Windows
 - [ ] The Friends page with a real account
 - [ ] Hiding Steam's "Launching…" window with the real Steam
@@ -109,6 +109,15 @@ One of the two runs was free of late pictures, the other had single ones (26 to 
 
 Changing pages in 1.0.3, on a Mac (M5, 60 Hz, debug build, one run), so not comparable with the table above: 14 changes, longest pause 36 ms,
 twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at 18 ms, where 16.7 is the least possible.
+
+## New in 1.5.0
+
+| What | Checked |
+|---|---|
+| Editor over the whole window, stickers anywhere and on all cases at once ([interface.md](interface.md)) | tests, pictures on a Mac |
+| Sharing and designing ask before something is lost | pictures on a Mac |
+| The introduction asks about crash reports | pictures on a Mac |
+| Games started in Steam itself show "Running" (Steam's notes in the registry, every 4 seconds); a click brings the game to the front | tests with made-up notes only; **not tried with the real Steam** |
 
 ## New in 1.4.0
 
