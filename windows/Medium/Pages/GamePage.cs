@@ -112,6 +112,7 @@ public sealed class GamePage : Page
         var all = new List<(string, string, Action)>();
         if (Directory.Exists(game.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(game.Folder!)));
         all.Add(("square.stack.3d.up", L("Sammlungen …", "Collections…"), () => Window.Show(new Shelving(game))));
+        all.Add(("wand.and.stars", L("Hülle gestalten …", "Design Case…"), () => Window.Show(new Designer(game))));
         all.Add(("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Pick.Cover(game)));
         if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Titelbild zurücksetzen", "Reset Cover"), () => Library.Now.SetCover(game, null)));
         if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Verify Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));

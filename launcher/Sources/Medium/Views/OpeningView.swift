@@ -1,10 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The opening plays at every start. Remembers which installed copy has been opened: a new one also shows what is new.
+/// The opening plays at every start.
 enum Opening {
-    private static let key = "openedCopy"
-
     static var plays: Bool {
         #if DEBUG
         let e = ProcessInfo.processInfo.environment
@@ -12,20 +10,6 @@ enum Opening {
         #else
         return true
         #endif
-    }
-
-    static var isNew: Bool {
-        #if DEBUG
-        if ProcessInfo.processInfo.environment["MEDIUM_PAGE"] != nil { return false }
-        #endif
-        return UserDefaults.standard.string(forKey: key) != copy
-    }
-
-    static func done() {
-        #if DEBUG
-        if ProcessInfo.processInfo.environment["MEDIUM_PAGE"] != nil { return }
-        #endif
-        UserDefaults.standard.set(copy, forKey: key)
     }
 
     /// The look of this start. With "changing" the next one is remembered.
@@ -49,13 +33,6 @@ enum Opening {
         return (s, parts.count > 1 ? Double(parts[1]) : nil)
     }()
     #endif
-
-    /// Changes when the app is replaced, not when it is only started again.
-    private static let copy: String = {
-        guard let url = Bundle.main.executableURL, let a = try? FileManager.default.attributesOfItem(atPath: url.path) else { return "?" }
-        let changed = (a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        return "\(a[.systemFileNumber] ?? 0)-\(Int(changed))-\(a[.size] ?? 0)"
-    }()
 }
 
 /// The first page of the introduction takes the word over from the opening: where its headline has it, and when it is there.

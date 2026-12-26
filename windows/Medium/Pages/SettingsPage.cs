@@ -75,12 +75,25 @@ public sealed class SettingsPage : Page
 
     private void Looks()
     {
+        var themes = LookTheme.All; var now = themes.FirstOrDefault(t => t.On);
         Add(Kit.Title(L("Aussehen", "Look")));
-        var g = Window.Home.Flow.Current ?? new Game { Id = "none", Name = "Medium" };
-        Add(Kit.T(L("Hüllen", "Cases"), 15, FontWeight.Bold), Choices(Enum.GetValues<CaseStyle>().Select(c => (new Preview(g, c, null) as Control, c switch { CaseStyle.Plain => L("Schlicht", "Plain"), CaseStyle.Console => L("Konsolenhülle", "Console case"), CaseStyle.Jewel => L("CD-Hülle", "CD case"), CaseStyle.Box => L("Pappschachtel", "Cardboard box"), _ => L("Steckmodul", "Cartridge") }, c == S.Case, (Action)(() => Set(() => S.Case = c))))));
-        if (S.Case != CaseStyle.Cartridge) Add(Kit.T("Discs", 15, FontWeight.Bold), Choices(Enum.GetValues<DiscStyle>().Select(d => (new Preview(g, null, d) as Control, d switch { DiscStyle.Printed => L("Bedruckt", "Printed"), DiscStyle.Vinyl => "Vinyl", DiscStyle.Clear => L("Klar", "Clear"), _ => "Gold" }, d == S.Disc, (Action)(() => Set(() => S.Disc = d))))));
-        Add(Kit.Line(L("Hintergrund", "Background"), null, Kit.Choice<BackdropStyle>([(BackdropStyle.Picture, L("Spielbild", "Game picture")), (BackdropStyle.Blurred, L("Verschwommen", "Blurred")), (BackdropStyle.Colors, L("Farben", "Colors")), (BackdropStyle.Black, L("Schwarz", "Black"))], S.Backdrop, b => Set(() => S.Backdrop = b))),
-            Kit.Line(L("Textgröße", "Text size"), null, Kit.Choice<double>([(1, L("Normal", "Standard")), (1.12, L("Groß", "Large")), (1.25, L("Sehr groß", "Larger"))], S.TextSize, t => Set(() => S.TextSize = t))),
+        Control end = now is null ? Kit.Button(L("Diesen Look speichern …", "Save This Look…"), null, Look.Soft, () => Window.Show(new AskText(L("Look speichern", "Save Look"), L("Mein Look", "My look"), L("Speichern", "Save"), n => { LookTheme.Save(n.Length > 24 ? n[..24] : n); Show(false); })), 13)
+            : now.Own ? Kit.Button(L($"„{now.Title}“ löschen", $"Delete “{now.Title}”"), null, Look.Soft, () => { now.Drop(); Show(false); }, 13) : new Panel();
+        var games = Library.Now.Games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).Take(themes.Count).ToList();
+        if (games.Count == 0) games.Add(new Game { Id = "none", Name = "Medium" });
+        Add(Kit.Col(8, Kit.Line("Themes", null, end), Choices(themes.Select((t, i) => (new Preview(games[i % games.Count], t.Design, 112) as Control, t.Title, t.On, (Action)t.Use)))));
+        Add(Kit.Line(L("Hüllen und Discs", "Cases and discs"), L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Mehr“.", "You design the case of a single game on its page, under “More”."), Kit.Button(L("Gestalten …", "Design…"), null, Look.Soft, () => Window.Show(new Designer(null)), 13)));
+        if (S.Designs.Count > 0) Add(Kit.Line(L($"Eigene Hüllen: {S.Designs.Count}", $"Cases of their own: {S.Designs.Count}"), null, Kit.Button(L("Alle zurücksetzen …", "Reset All…"), null, Look.Soft, () =>
+            Window.Show(new Dialog(L("Alle eigenen Hüllen zurücksetzen?", "Reset all individual cases?"), Kit.T(L("Alle Spiele sehen dann wieder gleich aus.", "All games will look the same again."), 14.5, FontWeight.Normal, 0.8, true), (L("Zurücksetzen", "Reset"), () => Set(() => S.Designs = [])), (L("Abbrechen", "Cancel"), null))), 13)));
+        Add(Kit.Line(L("Spiegelung", "Reflection"), null, Kit.Choice<ShelfFloor>([(ShelfFloor.Off, L("Aus", "Off")), (ShelfFloor.Soft, L("Sanft", "Soft")), (ShelfFloor.Strong, L("Stark", "Strong"))], S.ShelfFloor, v => Set(() => S.ShelfFloor = v))),
+            Kit.Line(L("Abstand", "Spacing"), null, Kit.Choice<ShelfSpacing>([(ShelfSpacing.Tight, L("Eng", "Close")), (ShelfSpacing.Normal, L("Normal", "Standard")), (ShelfSpacing.Wide, L("Weit", "Wide"))], S.ShelfSpacing, v => Set(() => S.ShelfSpacing = v))),
+            Kit.Line(L("Neigung", "Tilt"), null, Kit.Choice<ShelfLean>([(ShelfLean.Flat, L("Flach", "Flat")), (ShelfLean.Normal, L("Normal", "Standard")), (ShelfLean.Steep, L("Stark", "Strong"))], S.ShelfLean, v => Set(() => S.ShelfLean = v))),
+            Kit.Line(L("Disc schaut heraus", "Disc shows beside its case"), null, Kit.Switch(S.ShelfDisc, on => Set(() => S.ShelfDisc = on))));
+        if (S.ShelfDisc) Add(Kit.Line(L("Disc dreht sich", "Disc spins"), null, Kit.Choice<ShelfSpin>([(ShelfSpin.Still, L("Steht", "Still")), (ShelfSpin.Slow, L("Langsam", "Slow")), (ShelfSpin.Normal, L("Normal", "Standard")), (ShelfSpin.Fast, L("Schnell", "Fast"))], S.ShelfSpin, v => Set(() => S.ShelfSpin = v))));
+        Add(Kit.Line(L("Hintergrund", "Background"), null, Kit.Choice<BackdropStyle>([(BackdropStyle.Picture, L("Spielbild", "Game picture")), (BackdropStyle.Blurred, L("Verschwommen", "Blurred")), (BackdropStyle.Colors, L("Farben", "Colors")), (BackdropStyle.Own, L("Eigenes Bild", "Your own")), (BackdropStyle.Black, L("Schwarz", "Black"))], S.Backdrop, b => { if (b == BackdropStyle.Own && !File.Exists(S.OwnBackdrop)) { Show(false); Pick.Backdrop(); } else Set(() => S.Backdrop = b); })));
+        if (S.Backdrop == BackdropStyle.Own) Add(Kit.Line(L("Eigenes Bild", "Your own"), null, Kit.Button(L("Anderes Bild …", "Another Picture…"), null, Look.Soft, Pick.Backdrop, 13)));
+        if (S.Backdrop != BackdropStyle.Black) Add(Kit.Line(L("Helligkeit", "Brightness"), null, Kit.Choice<BackdropLight>([(BackdropLight.Dark, L("Dunkel", "Dark")), (BackdropLight.Normal, L("Normal", "Standard")), (BackdropLight.Bright, L("Hell", "Bright"))], S.BackdropLight, v => Set(() => S.BackdropLight = v))));
+        Add(Kit.Line(L("Textgröße", "Text size"), null, Kit.Choice<double>([(1, L("Normal", "Standard")), (1.12, L("Groß", "Large")), (1.25, L("Sehr groß", "Larger"))], S.TextSize, t => Set(() => S.TextSize = t))),
             Kit.Line(L("Bewegung", "Motion"), Clock.Still ? L("In Windows sind die Animationseffekte aus, deshalb bewegt sich nichts.", "Animation effects are off in Windows, so nothing moves.") : L("Drehende Discs, gleitende Seiten und fliegende Hüllen.", "Spinning discs, gliding pages and flying cases."), Kit.Switch(S.Motion, on => { S.Motion = on; Settings.Save(false); })),
             Kit.Line(L("Öffnen", "Opening"), null, Kit.Choice<OpeningStyle>([(OpeningStyle.Changing, L("Wechselnd", "Changing")), (OpeningStyle.Focus, L("Schärfe", "Focus")), (OpeningStyle.Turn, L("Drehen", "Turn")), (OpeningStyle.Rise, L("Aufsteigen", "Rise")), (OpeningStyle.Fade, L("Kurz einblenden", "Short fade"))], S.Opening, o => { S.Opening = o; Settings.Save(false); })),
             Kit.Line(L("Ton beim Öffnen", "Opening sound"), null, Kit.Switch(S.OpeningSound, on => { S.OpeningSound = on; Settings.Save(false); })));
@@ -236,6 +249,7 @@ public sealed class SettingsPage : Page
                 if (Topic == "general") Show(false);
                 if (answered && Updater.Found is { } r && Window.Page == this) Window.Show(new UpdateOffer(r));
             }, 13)));
+        Add(Kit.Line(L("Neuigkeiten", "What’s New"), L("Was mit jeder Version dazugekommen ist.", "What came with each version."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Window.Show(new NewsDialog(L("Neuigkeiten", "What’s New"), Medium.News.All)), 13)));
         if (Updater.Found is { } found) Add(Kit.Line(L($"Medium {found.Version} ist da", $"Medium {found.Version} is here"), Size(found.Size), Kit.Button(L("Aktualisieren", "Update"), "arrow.down.circle", Look.Soft, () => Updater.Install(found), 13)));
     }
 
@@ -258,26 +272,3 @@ public sealed class SettingsPage : Page
     }
 }
 
-/// <summary>A small case or disc for the settings, in the chosen game's art.</summary>
-public sealed class Preview : Control
-{
-    private SkiaSharp.SKImage? picture;
-    private readonly bool disc;
-    public Preview(Game g, CaseStyle? style, DiscStyle? print)
-    {
-        disc = print is not null; Width = disc ? 92 : 78; Height = disc ? 92 : 117; if (!disc) Margin = new(0, 0, 0, 14); HorizontalAlignment = HorizontalAlignment.Center;
-        _ = Task.Run(async () =>
-        {
-            var found = await Pictures.First(disc ? await Pictures.Hero(g) : await Pictures.Portrait(g), disc ? 700 : 300);
-            using var art = found?.Picture;
-            picture = disc ? Cases.Printed(art, art is not null && art.Width > art.Height * 2.2, print!.Value) : Cases.Draw(art, false, g.Name, 240, style!.Value);
-            Avalonia.Threading.Dispatcher.UIThread.Post(InvalidateVisual);
-        });
-    }
-    public override void Render(DrawingContext c)
-    {
-        if (picture is null) return;
-        if (disc) { var s = (float)(Width / picture.Width); c.Custom(new Sheet(new(-20, -20, Width + 40, Height + 40), [new(picture, SkiaSharp.SKMatrix.CreateScale(s, s))])); }
-        else c.Custom(new Sheet(new(-20, -20, Width + 40, Height + 60), [new(picture, SkiaSharp.SKMatrix.Concat(Sheet.Tilt(Width / 2, Height / 2, 1, 0, 1000), Sheet.Cover(picture, Height)))]));
-    }
-}

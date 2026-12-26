@@ -43,7 +43,7 @@ struct LaunchView: View {
                     CaseFace(image: face, height: height)
                         .background {
                             if let print {
-                                CaseDisc(print: print, way: width * DiscHandover.pageSlide, rolls: false, phase: from?.phase ?? 0, isIn: closed)
+                                CaseDisc(print: print, way: width * DiscHandover.pageSlide, rolls: false, phase: from?.phase ?? 0, isIn: closed, style: Designs.shared.of(store.entry(game)).disc)
                                     .frame(width: width * 0.94, height: width * 0.94)
                             }
                         }

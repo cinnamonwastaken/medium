@@ -296,6 +296,7 @@ struct WelcomeView: View {
         matchTrackpad()
         if !store.taste.isEmpty { Task { await store.refreshPicks() } }
         Haptics.thump()
+        Changelog.read()
         didOnboard = true
         close()
     }
@@ -388,25 +389,11 @@ struct WelcomeView: View {
         }
     }
 
-    /// What is new, in as few words as possible.
+    /// What is new since the version read about last. Asked for by hand: the newest.
     private var news: some View {
-        Question(title: store.taste.name.isEmpty ? L("Medium ist neu") : L("Medium ist neu, \(store.taste.name)"), text: L("Das ist dazugekommen:")) {
-            VStack(alignment: .leading, spacing: 20) {
-                ForEach([("bag", L("Shop und Wunschliste"), L("Steam-Spiele finden, kaufen und auf Angebote warten.")),
-                         ("checkmark.seal", L("Läuft das?"), L("Vor dem Kauf sehen, wie gut ein Spiel auf deinem Mac läuft.")),
-                         ("trophy", L("Erfolge und Freunde"), L("Direkt in Medium, ohne Steam zu öffnen.")),
-                         ("square.stack", L("Neue Hüllen"), L("Von der CD-Hülle bis zum Steckmodul, unter Einstellungen, Aussehen."))], id: \.1) { symbol, title, text in
-                    HStack(alignment: .top, spacing: 16) {
-                        Icon(symbol).font(.system(size: 19, weight: .medium)).frame(width: 28)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title).font(.ui(16, .semibold))
-                            Text(text).font(.ui(14)).foregroundStyle(QuietStyle())
-                        }
-                    }
-                    .accessibilityElement(children: .combine)
-                }
-            }
-            .frame(maxWidth: 430, alignment: .leading)
+        let new = Changelog.fresh ?? Array(Changelog.shared.versions.prefix(1))
+        return Question(title: L("Neu in Medium \(new.first?.version ?? "")")) {
+            ScrollView { ChangelogList(versions: new, names: new.count > 1).padding(.vertical, 10) }.scrollIndicators(.never).fadesOutBelow()
         }
     }
 

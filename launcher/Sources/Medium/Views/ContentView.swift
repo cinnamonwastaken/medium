@@ -167,8 +167,7 @@ struct ContentView: View {
 
     private func build() {
         guard !built else { return }
-        renewed = didOnboard && Opening.isNew
-        Opening.done()
+        renewed = didOnboard && Changelog.fresh != nil
         WordHandover.shared.spot = nil
         WordHandover.shared.isComing = welcomes && !isShort && !(asked && !Showing.startsAtHello)
         built = true

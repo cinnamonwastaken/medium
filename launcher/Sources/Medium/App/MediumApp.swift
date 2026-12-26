@@ -20,7 +20,8 @@ struct MediumApp: App {
         let quiet = false
         #endif
         NSApplication.shared.setActivationPolicy(quiet ? .accessory : .regular)
-        Task.detached(priority: .userInitiated) { _ = DiscLayer.still(.current) }
+        let disc = Designs.shared.common.disc
+        Task.detached(priority: .userInitiated) { _ = DiscLayer.still(disc) }
     }
 
     var body: some Scene {

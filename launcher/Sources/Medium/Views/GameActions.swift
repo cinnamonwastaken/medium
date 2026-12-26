@@ -37,6 +37,7 @@ struct MoreActionsMenu: View {
     @State private var hasLog = false
     @State private var newCollection = false
     @State private var mods = false
+    @State private var designs = false
 
     var body: some View {
         ArtCircleMenu(title: L("Mehr"), systemImage: "ellipsis", items: items)
@@ -45,6 +46,7 @@ struct MoreActionsMenu: View {
                 let path = log?.path
                 hasLog = await Task.detached { path.map(FileManager.default.fileExists) ?? false }.value
             }
+            .sheet(isPresented: $designs) { if let game { DesignSheet(game: store.entry(game)) } }
             .sheet(isPresented: $mods) { if let game { ModsSheet(game: game) } }
             .sheet(isPresented: $newCollection) { NewCollectionSheet(entry: game.map { store.entry($0) }) }
     }
@@ -63,6 +65,7 @@ struct MoreActionsMenu: View {
             }
             list.append(ArtMenuItem(title: L("Sammlungen"), symbol: "folder.badge.plus",
                                     children: own + [.separator, ArtMenuItem(title: L("Neue Sammlung …")) { newCollection = true }]))
+            list.append(ArtMenuItem(title: L("Hülle gestalten …"), symbol: "wand.and.stars") { designs = true })
             if let chooseCover {
                 list.append(ArtMenuItem(title: L("Eigenes Titelbild …"), symbol: "photo", action: chooseCover))
             }

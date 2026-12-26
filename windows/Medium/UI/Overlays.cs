@@ -79,9 +79,9 @@ file sealed class LaunchCase : Control
         double k = Clock.Moves ? Math.Clamp((t - 0.45) / 1.15, 0, 1) : 1, hop = Clock.Moves ? Math.Sin(Math.Clamp((t - 1.5) / 0.35, 0, 1) * Math.PI) * 0.03 : 0;
         var place = Sheet.Tilt(Width / 2, Height / 2, 1 + hop, 0, Height * 3.2);
         var items = new List<Sheet.Item>();
-        if (k < 1 && Settings.Now.Case != CaseStyle.Cartridge && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, place, Width, 0.5, 1 - k, -k * 220));
+        if (k < 1 && CaseDesign.ShowsDisc(game) && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, place, Width, 0.5, 1 - k, -k * 220, style: CaseDesign.Of(game).Disc));
         var picture = Cases.Ready(game) ?? Cases.Preview(game) ?? Cases.Empty;
-        items.Add(new(picture, SkiaSharp.SKMatrix.Concat(place, Sheet.Cover(picture, Height))));
+        items.AddRange(Sheet.Case(picture, place, Height, CaseDesign.Of(game)));
         context.Custom(new Sheet(new Rect(-800, -500, 1900, 1500), items));
     }
 }
@@ -299,6 +299,27 @@ public static class Pick
         if (await File(L("Welches Programm startet das Spiel?", "Which program starts the game?"), L("Programme", "Programs"), "*.exe", "*.lnk") is not { } path) return;
         var g = Library.Now.Add(path);
         MainWindow.Now.Open(g);
+    }
+    /// <summary>The user's own picture behind everything; Medium keeps a copy, not larger than it is ever shown.</summary>
+    public static async void Backdrop()
+    {
+        if (await File(L("Eigenes Bild", "Your own picture"), L("Bilder", "Pictures"), "*.png", "*.jpg", "*.jpeg", "*.webp", "*.bmp") is not { } path) return;
+        try
+        {
+            var copy = Path.Combine(Paths.Covers, "backdrop-" + Guid.NewGuid().ToString("N") + ".jpg");
+            await Task.Run(() =>
+            {
+                using var whole = SkiaSharp.SKBitmap.Decode(path) ?? throw new IOException(L("Das Bild konnte nicht gelesen werden.", "The picture could not be read."));
+                var k = Math.Min(1, 2600.0 / Math.Max(whole.Width, whole.Height));
+                using var fits = k < 1 ? whole.Resize(new SkiaSharp.SKImageInfo((int)(whole.Width * k), (int)(whole.Height * k)), SkiaSharp.SKFilterQuality.High) : whole.Copy();
+                using var image = SkiaSharp.SKImage.FromBitmap(fits); using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 88);
+                Directory.CreateDirectory(Paths.Covers); System.IO.File.WriteAllBytes(copy, data.ToArray());
+            });
+            var old = Settings.Now.OwnBackdrop;
+            Settings.Now.OwnBackdrop = copy; Settings.Now.Backdrop = BackdropStyle.Own; Settings.Save();
+            if (Path.GetDirectoryName(old) == Paths.Covers && Path.GetFileName(old).StartsWith("backdrop-")) System.IO.File.Delete(old);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MainWindow.Now.Say(L("Das hat nicht geklappt", "That did not work"), e.Message); }
     }
     public static async void Cover(Game g)
     {

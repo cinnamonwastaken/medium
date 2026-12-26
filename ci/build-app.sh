@@ -9,6 +9,7 @@ BIN="$(swift build -c release --arch arm64 --show-bin-path)/Medium"
 APP="${MEDIUM_APP_OUT:-$ROOT/build/Medium.app}"
 case "$APP" in *.app) ;; *) echo "MEDIUM_APP_OUT must end in .app" >&2; exit 1 ;; esac
 "$ROOT/ci/check-strings.py"
+"$ROOT/ci/changelog.py"   # no version without its news
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Medium"
@@ -17,7 +18,7 @@ cp -R "$ROOT/launcher/Resources/en.lproj" "$ROOT/launcher/Resources/de.lproj" "$
 cp -R "$ROOT/launcher/Resources/Fonts" "$APP/Contents/Resources/Fonts"
 cp -R "$ROOT/launcher/Resources/Sounds" "$APP/Contents/Resources/Sounds"
 cp -R "$ROOT/launcher/Resources/Icons" "$APP/Contents/Resources/Icons"
-cp "$ROOT/LICENSE" "$ROOT/CREDITS.md" "$APP/Contents/Resources/"
+cp "$ROOT/LICENSE" "$ROOT/CREDITS.md" "$ROOT/changelog.json" "$APP/Contents/Resources/"
 cp "$ROOT/rosetta/steamwebhelper/NOTICE.txt" "$APP/Contents/Resources/steamwebhelper-NOTICE.txt"
 cp "$ROOT/rosetta/COPYING.MinGW-w64-runtime.txt" "$APP/Contents/Resources/"   # start-up code in the Windows helpers
 python3 "$ROOT/ci/credits-page.py" "$APP/Contents/Resources/Credits.html"
@@ -88,7 +89,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.0.4</string>
+  <key>CFBundleShortVersionString</key><string>1.1.0</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d%H%M)</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>

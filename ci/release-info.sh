@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# medium-update.json for a release: what Medium's own update looks at.   ci/release-info.sh "notes in English" "notes in German"
+# medium-update.json for a release: what Medium's own update looks at.   ci/release-info.sh ["notes in English" "notes in German"]
+# Without notes it takes those of the newest version in changelog.json.
 # Reads versions from the sources and sizes and checksums from build/dist. Upload it together with the packages.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-python3 -I - "$ROOT" "$1" "$2" <<'PY'
+python3 -I - "$ROOT" "${1:-$("$ROOT/ci/changelog.py" en)}" "${2:-$("$ROOT/ci/changelog.py" de)}" <<'PY'
 import hashlib, json, os, re, sys
 root, en, de = sys.argv[1:]; dist = os.path.join(root, "build/dist")
 read = lambda p: open(os.path.join(root, p), encoding="utf-8").read()

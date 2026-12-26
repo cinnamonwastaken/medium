@@ -78,7 +78,9 @@ final class CoverStageView: NSView {
     private var previews: Task<Void, Never>?
 
     private var coverWidth: CGFloat { coverHeight * 2 / 3 }
-    private var pitch: CGFloat { coverWidth * 0.42 }
+    private var pitch: CGFloat { coverWidth * Designs.shared.shelf.spacing.pitch }
+    private var keys: [Int: (String, CaseDesign)] = [:]
+    private var knownFor = (-1, 0)
     private var pictureHeight: Int { min(Int((coverHeight / 120).rounded(.up)) * 120, 480) }
 
     override init(frame: NSRect) {
@@ -123,7 +125,7 @@ final class CoverStageView: NSView {
         defer { if !shownOnce, !entries.isEmpty { shownOnce = true; began = true } }
         if new != entries {
             let moved = new.count != entries.count || !zip(new, entries).allSatisfy { $0.id == $1.id && $0.art == $1.art }
-            entries = new
+            entries = new; keys = [:]
             if moved {
                 for (i, l) in layers { retire(i, l) }
                 target = min(target, max(new.count - 1, 0))
@@ -276,26 +278,26 @@ final class CoverStageView: NSView {
             for i in first...last {
                 let e = entries[i], d = CGFloat(i) - position
                 let l = layers[i] ?? take(i)
-                let key = CoverPictures.key(e, pictureHeight)
+                let (key, design) = known(i, e)
+                l.design = design
                 if l.key != key {
                     if let picture = CoverPictures.shared[key] {
                         if fresh > 0 || l.key == nil {
                             // Fades over the empty case; both are solid, so nothing shines through.
                             if l.isEmpty, l.wasShown, abs(velocity) < 12 { l.fadeIn() }
-                            l.contents = SharedPixels.contents(picture); l.key = key; l.isEmpty = false; fresh -= 1
+                            l.wear(SharedPixels.contents(picture)); l.key = key; l.isEmpty = false; fresh -= 1
                         }
                     } else if l.key == nil || l.isEmpty, let small = CoverPictures.shared.preview(e) {
                         if l.isEmpty, l.wasShown, abs(velocity) < 12 { l.fadeIn() }
-                        l.contents = small; l.key = "small"; l.isEmpty = false
+                        l.wear(small); l.key = "small"; l.isEmpty = false
                     } else if l.key == nil {
-                        l.contents = CoverPictures.shared.empty; l.isEmpty = true; l.key = ""
+                        l.wear(CoverPictures.shared.empty); l.isEmpty = true; l.key = ""
                     }
                 }
                 l.wasShown = true
                 let t = max(-1, min(1, d))
                 let step = Self.room(t) * out
-                l.anchorPoint = CGPoint(x: 0.5, y: CoverPictures.face.midY / CoverPictures.size.height)   // the cover's middle
-                l.bounds = CGRect(origin: .zero, size: CGSize(width: coverHeight * CoverPictures.size.width, height: coverHeight * CoverPictures.size.height))
+                l.bounds = CGRect(x: 0, y: 0, width: coverHeight * CoverPictures.size.width, height: coverHeight * (1 + 2 * CoverPictures.margin))   // the cover's middle is its own
                 l.position = CGPoint(x: middle.x + d * pitch + (0.62 * t + step) * coverWidth, y: middle.y)
                 l.zPosition = -1000 * abs(d)
                 l.transform = tilt(t)
@@ -307,8 +309,10 @@ final class CoverStageView: NSView {
                         l.zPosition = 500
                     } else { l.position.x += (d < 0 ? -1 : 1) * air * bounds.width * 0.5 }   // the others come in from the sides
                 }
-                l.shade.frame = CoverPictures.face.applying(CGAffineTransform(scaleX: coverHeight, y: coverHeight))
-                l.shade.cornerRadius = CaseStyle.current.corner * coverHeight / 330
+                let front = CGRect(x: coverHeight * CoverPictures.margin, y: coverHeight * CoverPictures.margin, width: coverWidth, height: coverHeight)
+                l.shade.frame = front
+                l.shade.cornerRadius = design.style.corner * coverHeight / 330
+                shine(l, front, t)
                 l.shade.opacity = Float(min(abs(d), 5) * 0.07)
                 l.opacity = 1
                 if let t = entrance {
@@ -323,6 +327,7 @@ final class CoverStageView: NSView {
                 }
             }
         }
+        for (i, l) in layers { reflect(i, l) }
         arrived.removeAll { id in
             guard let i = layers.first(where: { entries.indices.contains($0.key) && entries[$0.key].id == id })?.key else { return true }
             return layers[i]?.key == CoverPictures.key(entries[i], pictureHeight)
@@ -331,11 +336,55 @@ final class CoverStageView: NSView {
         load(around: first, last)
     }
 
+    /// The key of a cover's picture and its design, looked up once: a frame asks for some twenty.
+    private func known(_ i: Int, _ e: CatalogEntry) -> (String, CaseDesign) {
+        let now = (CoverPictures.shared.version, pictureHeight)
+        if now != knownFor { knownFor = now; keys = [:] }
+        if let k = keys[i] { return k }
+        let k = (CoverPictures.key(e, pictureHeight), Designs.shared.of(e))
+        keys[i] = k
+        return k
+    }
+
+    /// A case catches the light once on its way into the middle or out of it; at rest nothing is drawn.
+    private func shine(_ l: CoverLayer, _ front: CGRect, _ t: CGFloat) {
+        let bright = reduceMotion || turning != nil ? 0 : Float(sin(.pi * abs(t))) * CoverPictures.glint(l.design)
+        guard bright > 0.01 else { if l.glint.opacity != 0 { l.glint.opacity = 0 }; return }
+        let lights = CoverPictures.lights
+        l.glint.contents = l.design.finish == .foil ? lights.foil : lights.white
+        l.glint.frame = front; l.glint.cornerRadius = l.shade.cornerRadius
+        l.glint.contentsRect = CGRect(x: (1 + t) / 3, y: 0, width: 1 / 3.0, height: 1)
+        l.glint.opacity = bright
+    }
+
+    /// The reflection of a cover, without the part that the case in front of it hides. Upright edges stay upright however
+    /// the covers lean, so one cut from top to bottom is exact.
+    private func reflect(_ i: Int, _ l: CoverLayer) {
+        let strength = Designs.shared.shelf.floor.strength, w = coverWidth, d = CGFloat(i) - position
+        l.floor.isHidden = strength == 0
+        guard strength > 0 else { return }
+        var from = -w / 2, to = w / 2
+        if turning == nil, abs(d) > 0.5, let n = layers[d > 0 ? i - 1 : i + 1], !n.isHidden {
+            func seen(_ x: CGFloat) -> CGFloat { n.position.x + x * n.transform.m11 / (x * n.transform.m14 + n.transform.m44) }
+            // The front one's edge, a little inside its round corner, in this cover's own measure.
+            let inset = n.design.style.corner * coverHeight / 330 * 0.4
+            let s = seen(d > 0 ? w / 2 - inset : -w / 2 + inset) - l.position.x
+            let x = s * l.transform.m44 / (l.transform.m11 - s * l.transform.m14)
+            if d > 0 { from = max(from, x) } else { to = min(to, x) }
+        }
+        guard to - from > 0.5 else { l.floor.isHidden = true; return }
+        let h = coverHeight, part = CoverPictures.lower, left = h * CoverPictures.margin + w / 2
+        l.floor.frame = CGRect(x: left + from, y: h * (CoverPictures.margin - CoverPictures.gap - CoverPictures.reflection), width: to - from, height: h * CoverPictures.reflection)
+        l.floor.contentsRect = CGRect(x: part.minX + (from / w + 0.5) * part.width, y: part.minY, width: (to - from) / w * part.width, height: part.height)
+        // What stands in the shade is reflected darker.
+        l.floor.opacity = Float(strength) * (1 - 1.6 * l.shade.opacity)
+    }
+
     /// How a cover, and the disc in it, leans at a distance to the middle.
     private func tilt(_ t: CGFloat) -> CATransform3D {
         var m = CATransform3DIdentity
         m.m34 = -1 / (coverHeight * 3.2)
-        m = CATransform3DRotate(m, reduceMotion ? 0 : -t * 52 * .pi / 180, 0, 1, 0)
+        m = CATransform3DRotate(m, reduceMotion ? 0 : -t * Designs.shared.shelf.lean.degrees * .pi / 180, 0, 1, 0)
         let s = 1 - 0.16 * abs(t)
         return CATransform3DScale(m, s, s, 1)
     }
@@ -411,7 +460,7 @@ final class CoverStageView: NSView {
         discTask?.cancel(); discTask = nil
         discGame = entries[target].id; discReady = true
         out = 1; outVelocity = 0
-        disc.show(print); disc.phase = h.phase
+        disc.show(print, Designs.shared.of(entries[target]).disc); disc.phase = h.phase
     }
 
     private func take(_ i: Int) -> CoverLayer {
@@ -424,7 +473,7 @@ final class CoverStageView: NSView {
 
     private func retire(_ i: Int, _ l: CoverLayer) {
         layers[i] = nil
-        l.isHidden = true; l.contents = nil; l.removeAllAnimations()
+        l.isHidden = true; l.wear(nil); l.removeAllAnimations()
         spare.append(l)
     }
 
@@ -439,7 +488,7 @@ final class CoverStageView: NSView {
         var wanted: Set<String> = [], loads = false
         func want(_ i: Int) {
             guard entries.indices.contains(i) else { return }
-            let e = entries[i], key = CoverPictures.key(e, pictureHeight)
+            let e = entries[i], key = known(i, e).0
             guard CoverPictures.shared[key] == nil else { return }
             wanted.insert(key)
             guard loads, loading[key] == nil, loading.count < 3 else { return }   // each one done makes room for the next
@@ -482,7 +531,7 @@ final class CoverStageView: NSView {
     // MARK: Disc
 
     private func openDisc() {
-        guard isActive, entries.indices.contains(target), CaseStyle.current.hasDisc else { return }
+        guard isActive, entries.indices.contains(target), Designs.shared.shelf.showsDisc, Designs.shared.of(entries[target]).style.hasDisc else { return }
         let e = entries[target]
         guard discGame != e.id || (!discReady && discTask == nil) else { return }
         if out > 0.02 { return }   // the last one is still going in
@@ -491,7 +540,7 @@ final class CoverStageView: NSView {
         discTask = Task { [weak self] in
             do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
             guard let print = await DiscPrints.shared.print(e), let self, !Task.isCancelled else { return }
-            self.disc.show(print)
+            self.disc.show(print, Designs.shared.of(e).disc)
             self.discReady = true
             self.wake()
         }
@@ -614,9 +663,10 @@ private extension Set {
     mutating func removeAll(where gone: (Element) -> Bool) { self = filter { !gone($0) } }
 }
 
-/// One cover. `shade` darkens it the further it stands from the middle.
+/// One cover. `shade` darkens it the further it stands from the middle, `floor` is its reflection, `glint` the light that runs over it while it turns.
 private final class CoverLayer: CALayer {
-    let shade = CALayer()
+    let shade = CALayer(), floor = CALayer(), glint = CALayer()
+    var design = CaseDesign()
     var key: String?
     var isEmpty = false
     var wasShown = false
@@ -626,10 +676,15 @@ private final class CoverLayer: CALayer {
         minificationFilter = .trilinear
         shade.backgroundColor = .black
         shade.cornerCurve = .continuous
-        addSublayer(shade)
+        contentsRect = CoverPictures.upper
+        floor.contentsRect = CoverPictures.lower; floor.minificationFilter = .trilinear
+        glint.masksToBounds = true; glint.opacity = 0
+        for l in [floor, shade, glint] { addSublayer(l) }
     }
     override init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { nil }
+
+    func wear(_ picture: Any?) { contents = picture; floor.contents = picture }
 
     func fadeIn() {
         let fade = CATransition()
@@ -643,11 +698,18 @@ private final class CoverLayer: CALayer {
 final class CoverPictures {
     static let shared = CoverPictures()
 
-    /// The picture around a cover of height 1: room for the shadow, below it the reflection.
+    /// The picture around a cover of height 1: room for the shadow on all sides; under it, on its own, the reflection.
+    /// Apart, because a case hides the reflections behind it: they get cut, the shadow does not.
     nonisolated static let margin: CGFloat = 0.1
-    nonisolated static let reflection: CGFloat = 0.22
-    nonisolated static let size = CGSize(width: 2 / 3 + 2 * margin, height: margin + 1 + 0.01 + reflection)
-    nonisolated static let face = CGRect(x: margin, y: 0.01 + reflection, width: 2 / 3, height: 1)
+    nonisolated static let reflection: CGFloat = 0.2
+    nonisolated static let gap: CGFloat = 0.006
+    /// Nothing, between the two parts: side by side, one bled into the other's edge as a fine line.
+    nonisolated static let apart: CGFloat = 0.03
+    nonisolated static let size = CGSize(width: 2 / 3 + 2 * margin, height: 2 * margin + 1 + apart + reflection)
+    nonisolated static let face = CGRect(x: margin, y: margin + apart + reflection, width: 2 / 3, height: 1)
+    /// Case and shadow, and the reflection, as parts of the whole picture.
+    nonisolated static let upper = CGRect(x: 0, y: (reflection + apart) / size.height, width: 1, height: 1 - (reflection + apart) / size.height)
+    nonisolated static let lower = CGRect(x: margin / size.width, y: 0, width: 2 / 3 / size.width, height: reflection / size.height)
 
     private let cache = NSCache<NSString, CGImage>()
     /// A case without its cover yet: solid, so the ones behind it don't show.
@@ -655,10 +717,13 @@ final class CoverPictures {
 
     private init() {
         cache.totalCostLimit = 80 << 20
-        empty = Self.draw(nil, wide: false, name: nil, height: 360)?.cg
+        empty = Self.draw(nil, wide: false, name: nil, height: 360, design: CaseDesign())?.cg
     }
 
-    static func key(_ e: CatalogEntry, _ height: Int) -> String { "\(CaseStyle.current.rawValue) \(height) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" }
+/// Rises with every change: what was looked up before is out of date.
+    private(set) var version = 0
+
+    static func key(_ e: CatalogEntry, _ height: Int) -> String { "\(Designs.shared.of(e).code) \(height) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" }
     subscript(key: String) -> CGImage? { cache.object(forKey: key as NSString) }
 
     func load(_ e: CatalogEntry, _ height: Int) async {
@@ -670,8 +735,8 @@ final class CoverPictures {
         guard !Task.isCancelled else { return }
         let source = found?.image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(DecodedImage.init)
         let wide = found.map { art.header.contains($0.url) } ?? false
-        let name = e.name
-        let drawn = await Task.detached(priority: .medium) { Self.draw(source, wide: wide, name: name, height: CGFloat(height)) }.value
+        let name = e.name, design = Designs.shared.of(e)
+        let drawn = await Task.detached(priority: .medium) { Self.draw(source, wide: wide, name: name, height: CGFloat(height), design: design) }.value
         guard let cg = drawn?.cg else { return }
         cache.setObject(cg, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
     }
@@ -683,7 +748,8 @@ final class CoverPictures {
         if cache.totalCostLimit != bytes { cache.totalCostLimit = bytes }
     }
     func makeRoom() { cache.removeAllObjects() }
-    func clear() { cache.removeAllObjects(); small = [:]; empty = Self.draw(nil, wide: false, name: nil, height: 360)?.cg }
+    /// After a new design or cover.
+    func clear() { version += 1; cache.removeAllObjects(); small = [:]; let design = CaseDesign(style: Designs.shared.common.style, color: Designs.shared.common.color); empty = Self.draw(nil, wide: false, name: nil, height: 360, design: design)?.cg }
 
     /// About 150 KB each, kept for as long as Medium runs.
     private var small: [ArtSource: CGImage] = [:]
@@ -694,190 +760,9 @@ final class CoverPictures {
         let art = await SteamArt.assets(e.art)
         guard !Task.isCancelled, let found = await ArtworkCache.shared.first(of: art.portrait + art.header, .row, keep: false),
               let cg = found.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        let source = DecodedImage(cg: cg), wide = art.header.contains(found.url)
-        small[e.art] = await Task.detached(priority: .utility) { Self.draw(source, wide: wide, name: nil, height: 90) }.value?.cg
-    }
-
-    private nonisolated static func canvas(_ w: CGFloat, _ h: CGFloat) -> CGContext? {
-        // The window server's own pixel format: no conversion on upload.
-        CGContext(data: nil, width: Int(w.rounded(.up)), height: Int(h.rounded(.up)), bitsPerComponent: 8, bytesPerRow: 0,
-                  space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-    }
-
-    private nonisolated static func gradient(_ stops: [(CGFloat, CGFloat, CGFloat)]) -> CGGradient? {
-        CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
-                   colors: stops.map { CGColor(srgbRed: $0.1, green: $0.1, blue: $0.1, alpha: $0.2) } as CFArray, locations: stops.map(\.0))
-    }
-
-    /// The picture's own colour, for the plastic around it.
-    private nonisolated static func tone(_ cg: CGImage) -> CGColor? { ArtPalette.tint(of: cg).map { NSColor($0).cgColor } }
-
-    /// Turns the plain front into another kind of case. `picture` is the front as it would be without one.
-    private nonisolated static func dress(_ style: CaseStyle, _ picture: CGImage, tint: CGColor?, in c: CGContext, _ w: CGFloat, _ h: CGFloat) {
-        let all = CGRect(x: 0, y: 0, width: w, height: h), tint = tint ?? CGColor(srgbRed: 0.25, green: 0.3, blue: 0.42, alpha: 1)
-        func grey(_ v: CGFloat, _ a: CGFloat = 1) -> CGColor { CGColor(srgbRed: v, green: v, blue: v, alpha: a) }
-        func shade(_ r: CGRect, _ stops: [(CGFloat, CGFloat, CGFloat)], sideways: Bool = false) {
-            guard let g = gradient(stops) else { return }
-            c.saveGState(); c.clip(to: r)
-            c.drawLinearGradient(g, start: CGPoint(x: r.minX, y: sideways ? r.minY : r.maxY), end: sideways ? CGPoint(x: r.maxX, y: r.minY) : CGPoint(x: r.minX, y: r.minY), options: [])
-            c.restoreGState()
-        }
-        /// The art without distortion inside a smaller window; what does not fit is cut at top and bottom or the sides.
-        func art(in r: CGRect, corner: CGFloat = 0) {
-            c.saveGState()
-            c.addPath(CGPath(roundedRect: r, cornerWidth: corner, cornerHeight: corner, transform: nil)); c.clip()
-            let s = max(r.width / w, r.height / h)
-            c.draw(picture, in: CGRect(x: r.midX - w * s / 2, y: r.midY - h * s / 2, width: w * s, height: h * s))
-            c.restoreGState()
-            c.addPath(CGPath(roundedRect: r, cornerWidth: corner, cornerHeight: corner, transform: nil))
-            c.setStrokeColor(grey(0, 0.35)); c.setLineWidth(h * 0.004); c.strokePath()
-        }
-        switch style {
-        case .plain: break
-        case .console:   // coloured, see-through plastic with a band on top
-            c.setFillColor(tint); c.fill(all)
-            shade(all, [(0, 1, 0.3), (0.12, 1, 0.05), (1, 0, 0.3)])
-            let band = h * 0.085, rim = w * 0.035
-            art(in: CGRect(x: rim * 1.6, y: rim, width: w - rim * 2.6, height: h - band - rim), corner: h * 0.006)
-            c.setFillColor(grey(1, 0.75))
-            c.fill(CGRect(x: rim * 1.6, y: h - band * 0.55, width: w * 0.2, height: h * 0.007))
-            c.setFillColor(grey(1, 0.4))
-            c.fill(CGRect(x: rim * 1.6 + w * 0.23, y: h - band * 0.55, width: w * 0.06, height: h * 0.007))
-        case .jewel:   // dark hinge on the left, clear plastic all around
-            c.setFillColor(grey(0.1)); c.fill(all)
-            let hinge = w * 0.085, rim = w * 0.018
-            shade(CGRect(x: 0, y: 0, width: hinge, height: h), [(0, 1, 0.22), (0.35, 1, 0.02), (0.7, 1, 0.14), (1, 0, 0.5)], sideways: true)
-            c.setFillColor(grey(0, 0.45))
-            for k in 0..<26 { c.fill(CGRect(x: hinge * 0.3, y: h * (0.03 + 0.0365 * CGFloat(k)), width: hinge * 0.34, height: h * 0.012)) }
-            art(in: CGRect(x: hinge, y: rim, width: w - hinge - rim, height: h - 2 * rim))
-            c.setFillColor(grey(1, 0.25)); c.fill(CGRect(x: hinge, y: 0, width: h * 0.003, height: h))
-            // The four small tabs that hold the booklet.
-            c.setFillColor(grey(1, 0.3))
-            for y in [h * 0.22, h * 0.76] { c.fillEllipse(in: CGRect(x: w - rim * 2.4, y: y, width: rim * 2, height: h * 0.05)) }
-        case .box:   // cardboard with a side that shows, worn at the edges
-            let side = w * 0.1
-            c.setFillColor(tint); c.fill(CGRect(x: 0, y: 0, width: side, height: h))
-            shade(CGRect(x: 0, y: 0, width: side, height: h), [(0, 0, 0.6), (1, 0, 0.25)], sideways: true)
-            art(in: CGRect(x: side, y: 0, width: w - side, height: h))
-            c.setFillColor(grey(0.93, 0.5)); c.fill(CGRect(x: side, y: 0, width: h * 0.0035, height: h))
-            var seed: UInt32 = 11
-            func random() -> CGFloat { seed = seed &* 1_664_525 &+ 1_013_904_223; return CGFloat(seed) / CGFloat(UInt32.max) }
-            for _ in 0..<70 {   // small scuffs along the edges
-                let long = random() * h * 0.03 + h * 0.004, thin = random() * h * 0.003 + h * 0.001
-                c.setFillColor(grey(0.95, 0.12 + random() * 0.3))
-                switch Int(random() * 3.99) {
-                case 0: c.fill(CGRect(x: random() * w, y: h - thin, width: long, height: thin))
-                case 1: c.fill(CGRect(x: random() * w, y: 0, width: long, height: thin))
-                case 2: c.fill(CGRect(x: w - thin, y: random() * h, width: thin, height: long))
-                default: c.fill(CGRect(x: side - thin, y: random() * h, width: thin, height: long))
-                }
-            }
-        case .cartridge:   // a grey module with grooves and a label
-            c.setFillColor(grey(0.56)); c.fill(all)
-            shade(all, [(0, 1, 0.35), (0.06, 1, 0.08), (0.9, 0, 0.12), (1, 0, 0.4)])
-            let top = h * 0.17
-            for k in 0..<6 {
-                let y = h - h * 0.028 - h * 0.022 * CGFloat(k)
-                c.setFillColor(grey(0, 0.34)); c.fill(CGRect(x: w * 0.09, y: y, width: w * 0.82, height: h * 0.009))
-                c.setFillColor(grey(1, 0.22)); c.fill(CGRect(x: w * 0.09, y: y - h * 0.004, width: w * 0.82, height: h * 0.004))
-            }
-            let label = CGRect(x: w * 0.09, y: h * 0.13, width: w * 0.82, height: h - top - h * 0.13)
-            c.addPath(CGPath(roundedRect: label.insetBy(dx: -w * 0.016, dy: -w * 0.016), cornerWidth: h * 0.022, cornerHeight: h * 0.022, transform: nil))
-            c.setFillColor(grey(0, 0.28)); c.fillPath()
-            art(in: label, corner: h * 0.016)
-            // Where it goes in.
-            let arrow = CGMutablePath(), y = h * 0.088
-            arrow.move(to: CGPoint(x: w * 0.46, y: y)); arrow.addLine(to: CGPoint(x: w * 0.54, y: y)); arrow.addLine(to: CGPoint(x: w * 0.5, y: y - h * 0.032)); arrow.closeSubpath()
-            c.addPath(arrow); c.setFillColor(grey(0, 0.35)); c.fillPath()
-        }
-    }
-
-    /// `height`: the cover's, in points; drawn for a 2× display.
-    nonisolated static func draw(_ art: DecodedImage?, wide: Bool, name: String?, height: CGFloat, style: CaseStyle = .current) -> DecodedImage? {
-        let h = height * 2, w = (h * 2 / 3).rounded(), px = h / 330   // measures below: pixels for a cover 330 high
-        guard let front = canvas(w, h) else { return nil }
-        // Whole pixels, whatever the size: else a cover shifts a little when its sharp picture arrives.
-        let sheet = CGSize(width: h * size.width, height: h * size.height)
-        let all = CGRect(x: 0, y: 0, width: w, height: h)
-        front.interpolationQuality = .high
-        front.setFillColor(CGColor(srgbRed: 0.17, green: 0.16, blue: 0.23, alpha: 1))
-        front.fill(all)
-        func fill(_ cg: CGImage, _ fit: Bool, in ctx: CGContext, _ r: CGRect) {
-            let sx = r.width / CGFloat(cg.width), sy = r.height / CGFloat(cg.height), s = fit ? min(sx, sy) : max(sx, sy)
-            let size = CGSize(width: CGFloat(cg.width) * s, height: CGFloat(cg.height) * s)
-            ctx.draw(cg, in: CGRect(x: r.midX - size.width / 2, y: r.midY - size.height / 2, width: size.width, height: size.height))
-        }
-        if let cg = art?.cg {
-            if wide {   // the store header on a blurred copy of itself
-                if let tiny = canvas(12, 18) {
-                    tiny.interpolationQuality = .high
-                    fill(cg, false, in: tiny, CGRect(x: 0, y: 0, width: 12, height: 18))
-                    if let soft = tiny.makeImage() { front.draw(soft, in: all.insetBy(dx: -w * 0.06, dy: -h * 0.06)) }
-                }
-                fill(cg, true, in: front, all)
-            } else {
-                fill(cg, false, in: front, all)
-            }
-        } else if let g = gradient([(0, 1, 0.12), (1, 0, 0.25)]) {
-            front.drawLinearGradient(g, start: CGPoint(x: 0, y: h), end: .zero, options: [])
-            if let name {
-                NSGraphicsContext.saveGraphicsState()
-                NSGraphicsContext.current = NSGraphicsContext(cgContext: front, flipped: false)
-                let style = NSMutableParagraphStyle(); style.alignment = .center
-                let text = NSAttributedString(string: name, attributes: [.font: Typeface.font(h * 0.062 / Accessible.textScale, .bold), .foregroundColor: NSColor.white, .paragraphStyle: style])
-                let box = text.boundingRect(with: CGSize(width: w * 0.82, height: h * 0.7), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-                text.draw(with: CGRect(x: w * 0.09, y: (h - box.height) / 2, width: w * 0.82, height: box.height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
-                NSGraphicsContext.restoreGraphicsState()
-            }
-        }
-        if style != .plain, let picture = front.makeImage() { dress(style, picture, tint: art.flatMap { tone($0.cg) }, in: front, w, h) }
-        // The spine's fold on the left, gloss from the top left.
-        if style == .plain || style == .console, let fold = gradient([(0, 1, 0.35), (0.5, 0, 0.35), (1, 0, 0)]) {
-            front.drawLinearGradient(fold, start: .zero, end: CGPoint(x: 11 * px, y: 0), options: [])
-        }
-        if let gloss = gradient([(0, 1, style == .jewel ? 0.34 : style == .box || style == .cartridge ? 0.05 : 0.16), (0.5, 1, 0)]) {
-            front.drawLinearGradient(gloss, start: CGPoint(x: 0, y: h), end: CGPoint(x: w, y: 0), options: [])
-        }
-        guard let flat = front.makeImage() else { return nil }
-
-        let place = CGRect(x: h * face.minX, y: h * face.minY, width: w, height: h)
-        let outline = CGPath(roundedRect: place, cornerWidth: style.corner * px, cornerHeight: style.corner * px, transform: nil)
-        func cover(_ ctx: CGContext) {
-            ctx.saveGState()
-            ctx.addPath(outline); ctx.clip()
-            ctx.draw(flat, in: place)
-            ctx.addPath(outline); ctx.setLineWidth(2 * px); ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.2)); ctx.strokePath()
-            ctx.restoreGState()
-        }
-        func whole(_ page: CGContext) {
-            page.scaleBy(x: CGFloat(page.width) / sheet.width, y: CGFloat(page.height) / sheet.height)
-            // Reflection: the lower end, upside down, fading out.
-            page.interpolationQuality = .high
-            page.saveGState()
-            let floor = CGRect(x: 0, y: 0, width: sheet.width, height: h * reflection)
-            page.clip(to: floor)
-            page.translateBy(x: 0, y: 2 * place.minY - h * 0.01); page.scaleBy(x: 1, y: -1)
-            cover(page)
-            page.restoreGState()
-            page.saveGState()
-            page.setBlendMode(.destinationIn)
-            if let fade = gradient([(0, 0, 0), (1, 0, 0.32)]) {
-                page.clip(to: floor)
-                page.drawLinearGradient(fade, start: .zero, end: CGPoint(x: 0, y: floor.maxY), options: [])
-            }
-            page.restoreGState()
-            page.saveGState()
-            page.setShadow(offset: CGSize(width: 0, height: -7 * px), blur: 26 * px, color: CGColor(gray: 0, alpha: 0.5))
-            page.addPath(outline); page.setFillColor(CGColor(gray: 0, alpha: 1)); page.fillPath()
-            page.restoreGState()
-            cover(page)
-        }
-        // The small ones are many and stay for good: as ordinary pictures they cost less.
-        if height > 120 { return SharedPixels.picture(Int(sheet.width.rounded(.up)), Int(sheet.height.rounded(.up)), whole).map(DecodedImage.init) }
-        guard let page = canvas(sheet.width, sheet.height) else { return nil }
-        whole(page)
-        return page.makeImage().map(DecodedImage.init)
+        let source = DecodedImage(cg: cg), wide = art.header.contains(found.url), design = Designs.shared.of(e), now = version
+        let made = await Task.detached(priority: .utility) { Self.draw(source, wide: wide, name: nil, height: 90, design: design) }.value?.cg
+        if now == version { small[e.art] = made }
     }
 }
 
@@ -930,8 +815,9 @@ final class DiscPrints {
     private let cache = { let c = NSCache<NSString, CGImage>(); c.countLimit = 12; return c }()
     func makeRoom() { cache.removeAllObjects() }
 
-    func print(_ e: CatalogEntry, style: DiscStyle = .current) async -> CGImage? {
-        let key = "\(style.rawValue) \(CoverPictures.key(e, 0))" as NSString
+    func print(_ e: CatalogEntry, _ other: CaseDesign? = nil) async -> CGImage? {
+        let design = other ?? Designs.shared.of(e), style = design.disc, color = design.color
+        let key = "\(style.rawValue) \(style == .colored ? color ?? 0 : 0) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" as NSString
         if let hit = cache.object(forKey: key) { return hit }
         func plain(_ i: NSImage?) -> DecodedImage? { i?.cgImage(forProposedRect: nil, context: nil, hints: nil).map(DecodedImage.init) }
         let art = await SteamArt.assets(e.art), pictures = ArtworkCache.shared
@@ -941,7 +827,7 @@ final class DiscPrints {
         let other = clean ? nil : await pictures.first(of: art.portrait + art.header, .poster)
         guard !Task.isCancelled else { return nil }
         let picture = plain(clean ? wide?.image : other?.image ?? wide?.image)
-        let made = await Task.detached(priority: .userInitiated) { DiscLayer.printed(art: picture, clean: clean, style: style) }.value?.cg
+        let made = await Task.detached(priority: .userInitiated) { DiscLayer.printed(art: picture, clean: clean, style: style, color: color) }.value?.cg
         if let made { cache.setObject(made, forKey: key) }
         return made
     }
@@ -965,15 +851,26 @@ final class DiscLayer: CALayer {
             turning.addSublayer(print)
             for l in [base, turning, sheen] { addSublayer(l) }
             setRunning(turning, false)
-            let spin = CABasicAnimation(keyPath: "transform.rotation.z")
-            spin.fromValue = 0; spin.toValue = -2 * Double.pi
-            spin.duration = 9; spin.repeatCount = .infinity; spin.isRemovedOnCompletion = false
-            spin.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
-            print.add(spin, forKey: "spin")
+            turn()
         }
     }
     override nonisolated init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { nil }
+
+    private nonisolated(unsafe) var pace = -1.0, byHand = false
+    /// As fast as the shelf says.
+    private func turn() {
+        let want = Designs.shared.shelf.spin.pace
+        guard want != pace, !byHand else { return }
+        pace = want
+        print.removeAnimation(forKey: "spin")
+        guard want > 0 else { return }
+        let spin = CABasicAnimation(keyPath: "transform.rotation.z")
+        spin.fromValue = 0; spin.toValue = -2 * Double.pi
+        spin.duration = 9 / want; spin.repeatCount = .infinity; spin.isRemovedOnCompletion = false
+        spin.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        print.add(spin, forKey: "spin")
+    }
 
     /// Always of this kind, whatever the settings say.
     convenience init(style: DiscStyle) { self.init(); fixed = style; dress() }
@@ -982,6 +879,7 @@ final class DiscLayer: CALayer {
     func setSpinning(_ on: Bool) { setRunning(turning, on) }
     /// Turned by hand from now on: this many turns, clockwise.
     func pose(_ turns: Double) {
+        byHand = true
         print.removeAnimation(forKey: "spin")
         print.transform = CATransform3DMakeRotation(-2 * .pi * turns.truncatingRemainder(dividingBy: 1), 0, 0, 1)
     }
@@ -995,16 +893,16 @@ final class DiscLayer: CALayer {
             turning.beginTime = turning.convertTime(CACurrentMediaTime(), from: nil) - newValue
         }
     }
-    private func dress() {
-        let style = fixed ?? .current, still = Self.still(style)
+    private func dress(_ new: DiscStyle? = nil) {
+        let style = fixed ?? new ?? worn, still = Self.still(style)
         if base.contents == nil || worn != style { base.contents = SharedPixels.contents(still.base); sheen.contents = SharedPixels.contents(still.sheen); worn = style }
     }
     private nonisolated(unsafe) var worn = DiscStyle.printed
 
     /// At once: a fade would stand still, and show the last game's print, while the disc does not turn.
-    func show(_ image: CGImage) {
+    func show(_ image: CGImage, _ style: DiscStyle = .printed) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        dress()
+        dress(style); turn()
         picture = image; print.contents = SharedPixels.contents(image)
         CATransaction.commit()
     }
@@ -1030,7 +928,7 @@ final class DiscLayer: CALayer {
 
     /// Only the game's wide art, no name and no logo. Without wide art the colours of the cover take its place,
     /// because a cover's own lettering would be cut off by the round edge and the hole.
-    nonisolated static func printed(art: DecodedImage?, clean: Bool, style: DiscStyle = .current) -> DecodedImage? {
+    nonisolated static func printed(art: DecodedImage?, clean: Bool, style: DiscStyle, color: UInt32? = nil) -> DecodedImage? {
         guard let c = canvas(pixels) else { return nil }
         let r = CGRect(x: 0, y: 0, width: pixels, height: pixels), d = pixels
         c.interpolationQuality = .high
@@ -1066,6 +964,19 @@ final class DiscLayer: CALayer {
             }
         }
         c.restoreGState()
+        if style == .colored || style == .holo {   // no picture: one colour, or a rainbow with only a breath of the game's
+            c.saveGState(); ring(c, in: r.insetBy(dx: 1, dy: 1), hole: 0.06); c.clip(using: .evenOdd)
+            if style == .colored {
+                c.setFillColor(color.map { CoverPictures.color($0) } ?? art.flatMap { ArtPalette.tint(of: $0.cg) }.map { NSColor($0).cgColor } ?? CGColor(srgbRed: 0.35, green: 0.3, blue: 0.62, alpha: 1)); c.fill(r)
+                if let g = CoverPictures.gradient([(0, 1, 0.16), (1, 0, 0.22)]) { c.drawLinearGradient(g, start: CGPoint(x: 0, y: d), end: CGPoint(x: d, y: 0), options: []) }
+            } else {
+                let two = CoverPictures.rainbow.dropLast() + CoverPictures.rainbow
+                if let g = CGGradient(colorsSpace: c.colorSpace, colors: two.map { CoverPictures.color($0, 0.62) } as CFArray, locations: two.indices.map { CGFloat($0) / CGFloat(two.count - 1) }) {
+                    CGContextDrawConicGradient(c, g, CGPoint(x: r.midX, y: r.midY), 0)
+                }
+            }
+            c.restoreGState()
+        }
         if style == .vinyl { return c.makeImage().map { DecodedImage(cg: SharedPixels.moved($0)) } }
         // The bare edge and the ring around the middle that every disc has.
         c.setStrokeColor(CGColor(gray: 0.9, alpha: 0.5)); c.setLineWidth(d * 0.012); c.strokeEllipse(in: r.insetBy(dx: d * 0.008, dy: d * 0.008))
@@ -1075,7 +986,7 @@ final class DiscLayer: CALayer {
 
     /// Drawn once; the app asks for it early, off the main thread, so that no page waits for it.
     nonisolated static func still(_ s: DiscStyle) -> (base: CGImage?, sheen: CGImage?) {
-        switch s { case .printed, .gold: plainStill; case .vinyl: vinylStill; case .clear: clearStill }
+        switch s { case .printed, .gold, .holo, .colored: plainStill; case .vinyl: vinylStill; case .clear: clearStill }
     }
     private nonisolated(unsafe) static let plainStill = fixtures(.printed)
     private nonisolated(unsafe) static let vinylStill = fixtures(.vinyl)

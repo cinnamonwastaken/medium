@@ -111,71 +111,94 @@ private struct AccentDots: View {
     }
 }
 
-/// The cases on the shelf, and what Medium sounds and feels like.
+/// How the shelf looks, and what Medium sounds and feels like.
 struct LookSettings: View {
     @Environment(LibraryStore.self) private var store
-    @AppStorage(Preferences.Key.caseStyle) private var style = CaseStyle.plain
     @AppStorage(Preferences.Key.sounds) private var sounds = true
     @AppStorage(Preferences.Key.opening) private var opening = OpeningStyle.changing
     @AppStorage(Preferences.Key.haptics) private var haptics = true
     @AppStorage(Preferences.Key.backdropStyle) private var backdrop = BackdropStyle.picture
     @AppStorage(Preferences.Key.backdropMoves) private var moves = true
+    @AppStorage(Preferences.Key.backdropLight) private var light = BackdropLight.normal
     @AppStorage(Preferences.Key.accent) private var accent = Accent.game
-    @AppStorage(Preferences.Key.discStyle) private var disc = DiscStyle.printed
     @State private var arranges = false
-    @State private var previews: [CaseStyle: CGImage] = [:]
-    @State private var discs: [DiscStyle: CGImage] = [:]
+    @State private var designs = false
+    @State private var naming = false
+    @State private var picking = false
+    @AppStorage(Preferences.Key.backdropOwn) private var picture = ""
+    @State private var asks = false
+    @State private var previews: [String: CGImage] = [:]
+
+    private func shelf<T>(_ part: WritableKeyPath<Shelf, T>) -> Binding<T> {
+        Binding { Designs.shared.shelf[keyPath: part] } set: { var s = Designs.shared.shelf; s[keyPath: part] = $0; Designs.shared.set(s) }
+    }
 
     var body: some View {
+        let all = Designs.shared
         VStack(alignment: .leading, spacing: 12) {
-            Text("Hüllen").font(.ui(15, .semibold))
-            HStack(alignment: .top, spacing: 6) {
-                ForEach(CaseStyle.allCases) { s in choice(s) }
+            let themes = LookTheme.all + all.saved, now = themes.first(where: isOn)
+            HStack {
+                Text("Themes").font(.ui(15, .semibold))
+                Spacer()
+                if now == nil { Button("Diesen Look speichern …") { naming = true }.buttonStyle(SoftButtonStyle()) }
+                else if let now, all.saved.contains(now) { Button("„\(now.title)“ löschen") { all.drop(now) }.buttonStyle(SoftButtonStyle()) }
             }
-            .padding(.leading, -8)
+            .frame(height: 32)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 6), spacing: 10) { ForEach(themes) { theme($0) } }.padding(.leading, -8)
         }
-        .task { await draw() }
-        if style.hasDisc {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Discs").font(.ui(15, .semibold))
-                HStack(alignment: .top, spacing: 6) {
-                    ForEach(DiscStyle.allCases) { s in choice(s) }
-                }
-                .padding(.leading, -8)
+        .task(id: all.saved.map(\.id)) { await draw() }
+        SettingsCard {
+            SettingsRow(title: L("Hüllen und Discs"), text: L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Mehr“.")) { Button("Gestalten …") { designs = true }.buttonStyle(SoftButtonStyle()) }
+            if !all.own.isEmpty {
+                SettingsRow(title: L("Eigene Hüllen: \(all.own.count)")) { Button("Alle zurücksetzen …") { asks = true }.buttonStyle(SoftButtonStyle()) }
             }
-            .padding(.top, 6)
+            SettingsRow(title: L("Spiegelung")) { ChoiceChips(selection: shelf(\.floor), choices: Shelf.Floor.allCases.map { ($0, $0.title) }) }
+            SettingsRow(title: L("Abstand")) { ChoiceChips(selection: shelf(\.spacing), choices: Shelf.Spacing.allCases.map { ($0, $0.title) }) }
+            SettingsRow(title: L("Neigung")) { ChoiceChips(selection: shelf(\.lean), choices: Shelf.Lean.allCases.map { ($0, $0.title) }) }
+            SettingsToggle(title: L("Disc schaut heraus"), isOn: shelf(\.showsDisc))
+            if all.shelf.showsDisc { SettingsRow(title: L("Disc dreht sich")) { ChoiceChips(selection: shelf(\.spin), choices: Shelf.Spin.allCases.map { ($0, $0.title) }) } }
         }
         SettingsCard {
             SettingsRow(title: L("Farbe")) { AccentDots(selection: $accent) }
-            SettingsRow(title: L("Hintergrund")) { ChoiceChips(selection: $backdrop, choices: BackdropStyle.allCases.map { ($0, $0.title) }) }
-            if backdrop != .black { SettingsToggle(title: L("Hintergrund bewegt sich"), isOn: $moves) }
+            SettingsRow(title: L("Hintergrund")) { ChoiceChips(selection: background, choices: BackdropStyle.allCases.map { ($0, $0.title) }) }
+            if backdrop == .own { SettingsRow(title: L("Eigenes Bild")) { Button("Anderes Bild …") { picking = true }.buttonStyle(SoftButtonStyle()) } }
+            if backdrop != .black {
+                SettingsRow(title: L("Helligkeit")) { ChoiceChips(selection: $light, choices: BackdropLight.allCases.map { ($0, $0.title) }) }
+                if backdrop != .own { SettingsToggle(title: L("Hintergrund bewegt sich"), isOn: $moves) }
+            }
             SettingsRow(title: L("Startseite")) { Button("Anordnen …") { arranges = true }.buttonStyle(SoftButtonStyle()) }
             SettingsRow(title: L("Beim Öffnen")) { ChoiceChips(selection: $opening, choices: OpeningStyle.allCases.map { ($0, $0.title) }) }
             SettingsToggle(title: L("Ton beim Öffnen"), isOn: $sounds)
             if TrackpadHardware.isPresent { SettingsToggle(title: L("Tippen im Trackpad spüren"), isOn: $haptics) }
         }
         .sheet(isPresented: $arranges) { HomeOrderSheet() }
+        .sheet(isPresented: $naming) { ThemeNameSheet() }
+        .picksFile(isPresented: $picking, kinds: ["jpg", "jpeg", "png", "heic", "webp", "tiff"], title: L("Eigenes Bild")) { url in
+            Task {
+                do {
+                    let new = try await Task.detached(priority: .userInitiated) { try CoverStore.add(url) }.value, old = picture
+                    picture = new; backdrop = .own; CoverStore.remove(old)
+                } catch { store.lastError = L("Das Bild konnte nicht gelesen werden.") }
+            }
+        }
+        .sheet(isPresented: $designs) { DesignSheet(game: nil) }
+        .confirmationDialog("Alle eigenen Hüllen zurücksetzen?", isPresented: $asks) { Button("Zurücksetzen", role: .destructive) { all.forgetOwn() } } message: { Text("Alle Spiele sehen dann wieder gleich aus.") }
     }
 
-    private func choice(_ s: CaseStyle) -> some View {
-        let on = s == style, sheet = CoverPictures.size, h: CGFloat = 132
+    /// Without a picture of one's own that choice first asks for it.
+    private var background: Binding<BackdropStyle> { Binding { backdrop } set: { if $0 == .own, picture.isEmpty { picking = true } else { backdrop = $0 } } }
+    private func isOn(_ t: LookTheme) -> Bool { t.design == Designs.shared.common && t.shelf == Designs.shared.shelf }
+
+    private func theme(_ t: LookTheme) -> some View {
+        let on = isOn(t), h: CGFloat = 124
         return Button {
             Haptics.snap()
-            withAnimation(.smooth(duration: 0.25)) { style = s }
-            CoverPictures.shared.clear()
+            withAnimation(.smooth(duration: 0.25)) { Designs.shared.use(t) }
         } label: {
             VStack(spacing: 10) {
-                Color.clear.frame(width: h * 2 / 3, height: h)
-                    .overlay(alignment: .topLeading) {
-                        if let p = previews[s] {
-                            Image(decorative: p, scale: 1).resizable().interpolation(.high)
-                                .frame(width: h * sheet.width, height: h * sheet.height)
-                                .offset(x: -h * CoverPictures.face.minX, y: -h * (sheet.height - CoverPictures.face.maxY))
-                        }
-                    }
-                    .mask { Rectangle().padding(.horizontal, -16).padding(.top, -16) }   // the reflection would lie behind the name
-                    .opacity(on ? 1 : 0.5).scaleEffect(on ? 1.06 : 0.96)
-                Text(s.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.65)
+                CaseFace(image: previews[t.id], height: h, reflects: false)
+                    .opacity(on ? 1 : 0.55).scaleEffect(on ? 1.06 : 0.96)
+                Text(t.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.65)
             }
             .padding(.horizontal, 8).padding(.vertical, 8)
             .frame(maxWidth: .infinity)
@@ -183,47 +206,37 @@ struct LookSettings: View {
             .keyStop(corner: 16, look: .soft)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(s.title)
+        .accessibilityLabel(t.title)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func choice(_ s: DiscStyle) -> some View {
-        let on = s == disc
-        return Button {
-            Haptics.snap()
-            withAnimation(.smooth(duration: 0.25)) { disc = s }
-        } label: {
-            VStack(spacing: 10) {
-                Color.clear.frame(width: 96, height: 96)
-                    .overlay { if let p = discs[s] { Image(decorative: p, scale: 1).resizable().interpolation(.high) } }
-                    .opacity(on ? 1 : 0.5).scaleEffect(on ? 1.06 : 0.96)
-                Text(s.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.65)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-            .keyStop(corner: 16, look: .soft)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(s.title)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-
-    /// On the game played last, so the choice shows what will stand on the shelf.
+    /// On the games played last, so the choice shows what will stand on the shelf.
     private func draw() async {
-        let e = store.homeGames.first
-        var art: DecodedImage?
-        if let e {
-            let found = await SteamArt.assets(e.art)
-            art = await ArtworkCache.shared.first(of: found.portrait, .poster)?.image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(DecodedImage.init)
+        let games = Array(store.homeGames.prefix(LookTheme.all.count))
+        for (n, t) in (LookTheme.all + Designs.shared.saved).enumerated() where previews[t.id] == nil {
+            let e = games.isEmpty ? nil : games[n % games.count]
+            var art: DecodedImage?
+            if let e {
+                let found = await SteamArt.assets(e.art)
+                art = await ArtworkCache.shared.first(of: found.portrait, .poster)?.image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(DecodedImage.init)
+            }
+            let picture = art, name = e?.name ?? "Medium"
+            previews[t.id] = await Task.detached(priority: .userInitiated) { CoverPictures.draw(picture, wide: false, name: name, height: 190, design: t.design) }.value?.cg
         }
-        let picture = art, name = e?.name ?? "Medium"
-        for s in CaseStyle.allCases where previews[s] == nil {
-            previews[s] = await Task.detached(priority: .userInitiated) { CoverPictures.draw(picture, wide: false, name: name, height: 200, style: s) }.value?.cg
-        }
-        for s in DiscStyle.allCases where discs[s] == nil {
-            discs[s] = if let e { await DiscPrints.shared.print(e, style: s) }
-                else { await Task.detached(priority: .userInitiated) { DiscLayer.printed(art: nil, clean: false, style: s) }.value?.cg }
+    }
+}
+
+private struct ThemeNameSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    private var good: String { String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24)) }
+
+    var body: some View {
+        SheetFrame(L("Look speichern"), subtitle: L("Hüllen, Discs und wie sie stehen."), width: 420) {
+            PlainTextField(title: L("Name"), prompt: L("Mein Look"), text: $name, starts: true)
+        } footer: {
+            Button("Abbrechen") { dismiss() }.buttonStyle(SoftButtonStyle())
+            Button("Speichern") { Designs.shared.save(as: good.isEmpty ? L("Mein Look") : good); dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
         }
     }
 }

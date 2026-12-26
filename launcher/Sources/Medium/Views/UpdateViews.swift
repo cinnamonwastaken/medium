@@ -78,6 +78,7 @@ private struct UpdateState: View {
 struct UpdateSettings: View {
     @AppStorage(Preferences.Key.lookForUpdates) private var looks = true
     @State private var updater = Updater.shared
+    @State private var tells = false
 
     var body: some View {
         SettingsToggle(title: L("Nach Updates suchen"), text: L("Höchstens einmal am Tag. Installiert wird erst, wenn du es willst."), isOn: $looks)
@@ -90,10 +91,47 @@ struct UpdateSettings: View {
                     .buttonStyle(SoftButtonStyle()).disabled(updater.looking || updater.phase.isBusy || updater.phase == .installed)
             }
         }
+        SettingsRow(title: L("Neuigkeiten"), text: L("Was mit jeder Version dazugekommen ist.")) { Button("Ansehen") { tells = true }.buttonStyle(SoftButtonStyle()) }
+            .sheet(isPresented: $tells) { ChangelogSheet() }
     }
 
     private var status: String? {
         if updater.looking { return L("Suche nach Updates …") }
         return updater.answer ?? updater.found.map { L("Medium \($0.version) ist da") }
+    }
+}
+
+/// What came with each version, newest first.
+struct ChangelogList: View {
+    var versions: [Changelog.Version]
+    var names = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 34) {
+            ForEach(versions) { v in
+                VStack(alignment: .leading, spacing: 18) {
+                    if names { Text(verbatim: "Medium \(v.version)").font(.ui(19, .bold)) }
+                    ForEach(v.items, id: \.self) { i in
+                        HStack(alignment: .top, spacing: 16) {
+                            Icon(i.icon).font(.system(size: 19, weight: .medium)).foregroundStyle(.white).frame(width: 28)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(i.title).font(.ui(16, .semibold))
+                                Text(i.text).font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: 470, alignment: .leading)
+    }
+}
+
+struct ChangelogSheet: View {
+    var body: some View {
+        SheetFrame(L("Neuigkeiten"), width: 560, height: 560) {
+            ScrollView { ChangelogList(versions: Changelog.shared.versions).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.never).keyScrolls()
+        }
     }
 }

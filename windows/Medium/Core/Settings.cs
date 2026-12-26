@@ -1,8 +1,8 @@
 namespace Medium;
 
-public enum CaseStyle { Plain, Console, Jewel, Box, Cartridge }
-public enum DiscStyle { Printed, Vinyl, Clear, Gold }
-public enum BackdropStyle { Picture, Blurred, Colors, Black }
+public enum CaseStyle { Plain, Console, Jewel, Box, Cartridge, Metal, Acrylic }
+public enum DiscStyle { Printed, Vinyl, Clear, Gold, Holo, Colored }
+public enum BackdropStyle { Picture, Blurred, Colors, Black, Own }
 
 /// <summary>What the user can change. Kept in settings.json.</summary>
 public sealed class Settings
@@ -10,9 +10,24 @@ public sealed class Settings
     public string Language { get; set; } = "";
     /// <summary>Whose prices the shop shows; empty: Windows' own country.</summary>
     public string PriceCountry { get; set; } = "";
+    /// <summary>Only read: chosen before there were designs.</summary>
     public CaseStyle Case { get; set; }
     public DiscStyle Disc { get; set; }
+    /// <summary>The code of the design of all cases, those of single games, and saved themes.</summary>
+    public string Design { get; set; } = "";
+    public Dictionary<string, string> Designs { get; set; } = [];
+    public List<string> Themes { get; set; } = [];
+    public ShelfFloor ShelfFloor { get; set; } = ShelfFloor.Soft;
+    public ShelfSpacing ShelfSpacing { get; set; } = ShelfSpacing.Normal;
+    public ShelfLean ShelfLean { get; set; } = ShelfLean.Normal;
+    public ShelfSpin ShelfSpin { get; set; } = ShelfSpin.Normal;
+    public bool ShelfDisc { get; set; } = true;
     public BackdropStyle Backdrop { get; set; }
+    public BackdropLight BackdropLight { get; set; } = BackdropLight.Normal;
+    /// <summary>The user's own picture behind everything.</summary>
+    public string OwnBackdrop { get; set; } = "";
+    /// <summary>The version whose news have been shown.</summary>
+    public string SeenNews { get; set; } = "";
     public bool Motion { get; set; } = true;
     public OpeningStyle Opening { get; set; }
     /// <summary>The one seen last, so the next start brings another.</summary>
@@ -46,7 +61,7 @@ public sealed class Settings
     private static Settings Load()
     {
         var s = Paths.Load<Settings>(Paths.File("settings.json")) ?? new Settings();
-        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3);
+        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3); s.Designs ??= []; s.Themes ??= []; s.Design ??= ""; s.OwnBackdrop ??= ""; s.SeenNews ??= "";
         Text.Use(s.Language);
         return s;
     }

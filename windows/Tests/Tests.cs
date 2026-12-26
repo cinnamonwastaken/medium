@@ -433,15 +433,39 @@ public class KeepingTests : InFolder
 
 public class PictureTests
 {
-    [Theory] [InlineData(CaseStyle.Plain)] [InlineData(CaseStyle.Console)] [InlineData(CaseStyle.Jewel)] [InlineData(CaseStyle.Box)] [InlineData(CaseStyle.Cartridge)]
+    [Theory] [InlineData(CaseStyle.Plain)] [InlineData(CaseStyle.Console)] [InlineData(CaseStyle.Jewel)] [InlineData(CaseStyle.Box)] [InlineData(CaseStyle.Cartridge)] [InlineData(CaseStyle.Metal)] [InlineData(CaseStyle.Acrylic)]
     public void Every_case_draws_with_and_without_art(CaseStyle style)
     {
         using var art = new SKBitmap(600, 900); art.Erase(SKColors.OrangeRed);
-        using var a = Cases.Draw(art, false, "Game", 600, style); using var b = Cases.Draw(null, false, "A very long name that has to be broken somewhere, or it runs out", 150, style);
+        using var a = Cases.Draw(art, false, "Game", 600, new(style, 0x2F6BDE, CaseFinish.Foil, true, CaseSticker.Star, true)); using var b = Cases.Draw(null, false, "A very long name that has to be broken somewhere, or it runs out", 150, new(style));
         Assert.True(a.Width >= 400 && b.Height > 150);
     }
     [Theory] [InlineData(DiscStyle.Vinyl)] [InlineData(DiscStyle.Gold)] [InlineData(DiscStyle.Clear)]
     public void A_disc_has_two_sides(DiscStyle style) { var u = Cases.Under(style); Assert.Equal(u.Width, u.Height); Assert.Same(u, Cases.Under(style)); }
+    [Fact] public void Every_sticker_has_its_picture() => Assert.All(Enum.GetValues<CaseSticker>().Where(s => s != CaseSticker.None), s => Assert.True(Icon.Exists(CaseDesign.Look(s)!.Value.Icon)));
+    [Fact] public void Designs_travel_as_text()
+    {
+        const string code = "M1-metal-17181C-gloss-nospine-star-new-gold";   // the same one as in the Mac's tests
+        var d = CaseDesign.Read(" " + code.ToLowerInvariant() + "\n")!;
+        Assert.Equal(new CaseDesign(CaseStyle.Metal, 0x17181C, CaseFinish.Gloss, false, CaseSticker.Star, false, DiscStyle.Gold), d); Assert.Equal(code, d.Code);
+        Assert.All(new[] { "", "M1", "M2-metal-17181C-gloss-nospine-star-new-gold", "M1-metal-17181-gloss-nospine-star-new-gold", "M1-1-17181C-gloss-nospine-star-new-gold", "M1-metal-+7181C-gloss-nospine-star-new-gold" }, c => Assert.Null(CaseDesign.Read(c)));
+        for (var i = 0; i < 50; i++) { var n = d.Surprise(); Assert.NotEqual(d, n); Assert.Equal(n, CaseDesign.Read(n.Code)); }
+        var t = LookTheme.Read(code + "|off-wide-flat-still-nodisc|A | B")!;
+        Assert.Equal("A | B", t.Title); Assert.Equal(new ShelfLook(ShelfFloor.Off, ShelfSpacing.Wide, ShelfLean.Flat, ShelfSpin.Still, false), t.Shelf); Assert.Equal(t, LookTheme.Read(t.Line)); Assert.Null(LookTheme.Read("M1|x|y"));
+        Assert.Null(ShelfLook.Read("nodisc")); Assert.Equal(new ShelfLook(), ShelfLook.Read(new ShelfLook().Code));
+    }
+    [Fact] public void The_news_are_those_of_this_version()
+    {
+        var all = News.All; Assert.Equal(Updates.Current, all[0].Version);
+        Assert.All(all.SelectMany(n => n.Items), i => { Assert.True(Icon.Exists(i.Icon), i.Icon); Assert.NotEqual("", i.Title + i.Text); });
+        Assert.Single(News.Since(all, "")); Assert.Empty(News.Since(all, all[0].Version)); Assert.Equal("1.0.4", News.Since(all, "1.0.3")[^1].Version);
+    }
+    [Fact] public void A_cover_hides_the_reflection_behind_it()
+    {
+        var front = Sheet.Tilt(500, 300, 1, 0, 1400); var side = Sheet.Tilt(650, 300, 0.84, 52 * Math.PI / 180, 1400);
+        var (from, to) = Sheet.Seen(side, front, true, 300, 0);
+        Assert.Equal(650, side.MapPoint((float)from, 0).X, 1); Assert.True(to > 1000);   // the cut lies on the front one's edge
+    }
     [Fact] public void A_disc_shows_its_back_on_the_way_and_its_picture_at_the_end()
     {
         using var s = SKSurface.Create(new SKImageInfo(8, 8)); using var print = s.Snapshot(); var place = Sheet.Tilt(500, 300, 1, 0, 1400);

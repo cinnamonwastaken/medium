@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Medium</AssemblyName>
     <RootNamespace>Medium</RootNamespace>
-    <Version>1.0.4</Version>
+    <Version>1.1.0</Version>
     <Product>Medium</Product>
     <Company>Medium</Company>
     <Description>Medium</Description>
@@ -43,6 +43,7 @@
     <AvaloniaResource Include="Assets/Fonts/*.ttf" />
     <EmbeddedResource Include="Assets/Icons/*.svg" LogicalName="icon.%(Filename)" />
     <EmbeddedResource Include="Assets/Sounds/opening.wav" LogicalName="opening.wav" />
+    <EmbeddedResource Include="../../changelog.json" LogicalName="changelog.json" Link="changelog.json" />
     <EmbeddedResource Include="Assets/medium.ico" LogicalName="medium.ico" />
     <InternalsVisibleTo Include="Medium.Tests" />
   </ItemGroup>

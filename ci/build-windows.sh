@@ -16,6 +16,7 @@ SOURCE=()
 if [ "${MEDIUM_OFFLINE:-}" = 1 ]; then mkdir "$WORK/empty"; SOURCE=(--source "$WORK/empty"); fi
 
 PINNED="$(sed -n 's/.*<RuntimeFrameworkVersion>\(.*\)<.*/\1/p' "$ROOT/windows/Medium/Medium.csproj")"; NET="${MEDIUM_DOTNET:-$PINNED}"
+python3 -I "$ROOT/ci/changelog.py"   # no version without its news
 echo "tests"
 dotnet build "$ROOT/windows/Tests" -v quiet ${SOURCE[@]+"${SOURCE[@]}"}
 dotnet test "$ROOT/windows/Tests" --no-build | tail -1

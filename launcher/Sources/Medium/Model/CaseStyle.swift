@@ -2,7 +2,7 @@ import SwiftUI
 
 /// How the games' cases look. All share the same outer shape, so nothing else has to change.
 enum CaseStyle: String, CaseIterable, Identifiable, Sendable {
-    case plain, console, jewel, box, cartridge
+    case plain, console, jewel, box, cartridge, metal, acrylic
     var id: Self { self }
 
     var title: String {
@@ -12,6 +12,8 @@ enum CaseStyle: String, CaseIterable, Identifiable, Sendable {
         case .jewel: L("CD-Hülle")
         case .box: L("Pappschachtel")
         case .cartridge: L("Steckmodul")
+        case .metal: L("Metallhülle")
+        case .acrylic: L("Acryl")
         }
     }
 
@@ -23,30 +25,25 @@ enum CaseStyle: String, CaseIterable, Identifiable, Sendable {
         case .jewel: 7
         case .box: 4
         case .cartridge: 16
+        case .metal: 10
+        case .acrylic: 12
         }
     }
 
     /// A cartridge holds no disc.
     var hasDisc: Bool { self != .cartridge }
-
-    nonisolated static var current: CaseStyle {
-        UserDefaults.standard.string(forKey: Preferences.Key.caseStyle).flatMap(CaseStyle.init) ?? .plain
-    }
-}
-
-extension Preferences.Key {
-    static let caseStyle = "caseStyle"
 }
 
 /// What lies behind the pages.
 enum BackdropStyle: String, CaseIterable, Identifiable, Sendable {
-    case picture, blurred, colors, black
+    case picture, blurred, colors, own, black
     var id: Self { self }
     var title: String {
         switch self {
         case .picture: L("Spielbild")
         case .blurred: L("Verschwommen")
         case .colors: L("Farbverlauf")
+        case .own: L("Eigenes Bild")
         case .black: L("Schwarz")
         }
     }
@@ -55,11 +52,20 @@ enum BackdropStyle: String, CaseIterable, Identifiable, Sendable {
 extension Preferences.Key {
     static let backdropStyle = "backdropStyle"
     static let backdropMoves = "backdropMoves"
+    static let backdropLight = "backdropLight"
+    /// The file of the user's own picture, in `CoverStore`.
+    static let backdropOwn = "backdropOwn"
+}
+
+enum BackdropLight: String, CaseIterable, Identifiable, Sendable {
+    case dark, normal, bright
+    var id: Self { self }
+    var title: String { switch self { case .dark: L("Dunkel"); case .normal: L("Normal"); case .bright: L("Hell") } }
 }
 
 /// What the discs are made of.
 enum DiscStyle: String, CaseIterable, Identifiable, Sendable {
-    case printed, vinyl, clear, gold
+    case printed, vinyl, clear, gold, holo, colored
     var id: Self { self }
     var title: String {
         switch self {
@@ -67,11 +73,9 @@ enum DiscStyle: String, CaseIterable, Identifiable, Sendable {
         case .vinyl: L("Vinyl")
         case .clear: L("Klar")
         case .gold: L("Gold")
+        case .holo: L("Hologramm")
+        case .colored: L("Einfarbig")
         }
-    }
-
-    nonisolated static var current: DiscStyle {
-        UserDefaults.standard.string(forKey: Preferences.Key.discStyle).flatMap(DiscStyle.init) ?? .printed
     }
 }
 
@@ -110,6 +114,5 @@ enum Accent: String, CaseIterable, Identifiable, Sendable {
 }
 
 extension Preferences.Key {
-    static let discStyle = "discStyle"
     static let accent = "accent"
 }

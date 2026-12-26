@@ -223,10 +223,12 @@ public sealed class MainWindow : Window
     {
         over.Children.Remove(opening);
         caption.IsVisible = !BigPicture;
-        if (!Settings.Now.Introduced) { Introduce(true); return; }
+        if (!Settings.Now.Introduced) { Settings.Now.SeenNews = News.All.FirstOrDefault()?.Version ?? ""; Introduce(true); return; }   // everything is new to somebody new
         ghosts.Children.Add(opening); opening.Leave(() => ghosts.Children.Remove(opening));
         if (page == home) home.Flow.Gather();
         PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !BigPicture) SetBigPicture(true);
+        // Once the covers stand.
+        DispatcherTimer.RunOnce(() => { if (!over.Children.Any()) NewsDialog.Come(); }, TimeSpan.FromSeconds(1.2));
     }
 #if DEBUG
     /// <summary>For pictures: the opening in one of its ways, and what follows it.</summary>

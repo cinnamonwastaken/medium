@@ -1,0 +1,212 @@
+{
+ "versions": [
+  {
+   "version": "1.1.0",
+   "date": "2026-12-26",
+   "items": [
+    {
+     "icon": "wand.and.stars",
+     "en": [
+      "Design your own cases",
+      "Case, color, finish, sticker, spine and disc, for all games or for just one."
+     ],
+     "de": [
+      "Eigene Hüllen gestalten",
+      "Hülle, Farbe, Oberfläche, Sticker, Rücken und Disc, für alle Spiele oder für ein einzelnes."
+     ]
+    },
+    {
+     "icon": "square.stack.3d.up",
+     "en": [
+      "Themes",
+      "Six ready-made looks for the whole shelf. Save your own next to them."
+     ],
+     "de": [
+      "Themes",
+      "Sechs fertige Looks für das ganze Regal. Deinen eigenen speicherst du daneben."
+     ]
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "Better reflections",
+      "They no longer shine through each other, and light runs over a case while it turns."
+     ],
+     "de": [
+      "Bessere Spiegelungen",
+      "Sie scheinen nicht mehr durcheinander, und beim Drehen läuft Licht über die Hülle."
+     ]
+    },
+    {
+     "icon": "photo",
+     "en": [
+      "Your own background",
+      "Any picture of yours behind Medium, and three levels of brightness."
+     ],
+     "de": [
+      "Eigener Hintergrund",
+      "Ein Bild von dir hinter Medium, und drei Stufen für die Helligkeit."
+     ]
+    },
+    {
+     "icon": "slider.horizontal.3",
+     "en": [
+      "Arrange the shelf",
+      "Reflection, spacing, tilt and how fast the disc spins."
+     ],
+     "de": [
+      "Das Regal einstellen",
+      "Spiegelung, Abstand, Neigung und wie schnell sich die Disc dreht."
+     ]
+    },
+    {
+     "icon": "arrow.up.forward",
+     "en": [
+      "Share a design",
+      "Every case has a short code that works on Mac and Windows."
+     ],
+     "de": [
+      "Designs teilen",
+      "Jede Hülle hat einen kurzen Code, der auf Mac und Windows gilt."
+     ]
+    },
+    {
+     "icon": "book",
+     "en": [
+      "What’s New",
+      "Shows what each update really brought. All versions are in Settings, under General."
+     ],
+     "de": [
+      "Neuigkeiten",
+      "Zeigt, was jedes Update wirklich gebracht hat. Alle Versionen stehen in den Einstellungen unter „Allgemein“."
+     ]
+    }
+   ]
+  },
+  {
+   "version": "1.0.4",
+   "date": "2026-12-26",
+   "items": [
+    {
+     "icon": "arrow.down.circle",
+     "en": [
+      "Updates inside Medium",
+      "Medium looks for new versions itself and installs them when you say so."
+     ],
+     "de": [
+      "Updates in Medium",
+      "Medium sucht selbst nach neuen Versionen und installiert sie, wenn du es willst."
+     ]
+    },
+    {
+     "icon": "play.fill",
+     "en": [
+      "New openings",
+      "Three of them that take turns."
+     ],
+     "de": [
+      "Neue Startanimationen",
+      "Drei, die sich abwechseln."
+     ]
+    },
+    {
+     "icon": "bag",
+     "en": [
+      "Prices in your money",
+      "The shop shows your own country’s prices."
+     ],
+     "de": [
+      "Preise in deinem Geld",
+      "Der Shop zeigt die Preise deines Landes."
+     ]
+    }
+   ]
+  },
+  {
+   "version": "1.0.3",
+   "date": "2026-12-25",
+   "items": [
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "Medium for Android",
+      "Start games from the sofa, use the phone as a controller, and play Windows games on it."
+     ],
+     "de": [
+      "Medium für Android",
+      "Spiele vom Sofa starten, das Handy als Controller nutzen und Windows-Spiele darauf spielen."
+     ]
+    },
+    {
+     "icon": "hammer",
+     "en": [
+      "More games start",
+      "32-bit games such as Portal 2 no longer crash at the start."
+     ],
+     "de": [
+      "Mehr Spiele starten",
+      "32-Bit-Spiele wie Portal 2 stürzen beim Start nicht mehr ab."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "macwindow",
+     "en": [
+      "Any window size",
+      "Home stands in the middle in tall windows, and long pop-ups scroll."
+     ],
+     "de": [
+      "Jede Fenstergröße",
+      "Home steht auch in hohen Fenstern in der Mitte, und lange Fenster scrollen."
+     ],
+     "only": "windows"
+    }
+   ]
+  },
+  {
+   "version": "1.0.2",
+   "date": "2026-12-24",
+   "items": [
+    {
+     "icon": "arrow.left.arrow.right",
+     "en": [
+      "Names turn with the covers",
+      "Letter by letter, in the direction you scroll."
+     ],
+     "de": [
+      "Namen drehen sich mit",
+      "Buchstabe für Buchstabe, in deine Richtung."
+     ]
+    },
+    {
+     "icon": "checkmark.shield",
+     "en": [
+      "Age ratings",
+      "Beside the Play button. A click tells how and why."
+     ],
+     "de": [
+      "Altersangaben",
+      "Neben dem Spielen-Knopf. Ein Klick sagt, wie und warum."
+     ]
+    }
+   ]
+  },
+  {
+   "version": "1.0.0",
+   "date": "2026-12-24",
+   "items": [
+    {
+     "icon": "house",
+     "en": [
+      "The first Medium",
+      "Your games as covers with discs, with shop, wishlist and Big Picture."
+     ],
+     "de": [
+      "Das erste Medium",
+      "Deine Spiele als Hüllen mit Discs, mit Shop, Wunschliste und Big Picture."
+     ]
+    }
+   ]
+  }
+ ]
+}

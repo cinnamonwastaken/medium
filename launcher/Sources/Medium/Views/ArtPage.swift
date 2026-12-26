@@ -325,6 +325,7 @@ struct WindowBackdropView: View {
     @MotionAllowed private var motion: Bool
     @AppStorage(Preferences.Key.backdropStyle) private var style = BackdropStyle.picture
     @AppStorage(Preferences.Key.backdropMoves) private var moves = true
+    @AppStorage(Preferences.Key.backdropLight) private var light = BackdropLight.normal
     @AppStorage(Preferences.Key.accent) private var accent = Accent.game
     @Environment(\.moreContrast) private var moreContrast
 
@@ -338,18 +339,51 @@ struct WindowBackdropView: View {
                 DriftingImage(image: image, moving: motion && image != nil)
                 HomeScene(image: onHome && style == .picture ? backdrop.scene : nil, tint: backdrop.tint, moving: motion && onHome)
             case .colors: ColorFlow(tint: NSColor(tint), moving: motion)
+            case .own:
+                Color.black
+                OwnBackdrop(isSoft: !onHome)
+                Color.black.opacity(onHome ? 0.12 : 0.3)
             case .black: Color.black
             }
-            LinearGradient(colors: [.black.opacity(onHome ? 0.16 : 0.32), .black.opacity(onHome ? 0.5 : 0.6)], startPoint: .top, endPoint: .bottom)
+            LinearGradient(colors: [.black.opacity(onHome ? 0.16 : 0.32), .black.opacity(onHome ? 0.5 : 0.6)], startPoint: .top, endPoint: .bottom).opacity(light == .bright ? 0.6 : 1)
             // Behind the bar and the greeting: words stay readable on bright art too.
             LinearGradient(stops: [.init(color: .black.opacity(0.72), location: 0), .init(color: .black.opacity(0.5), location: 0.35), .init(color: .clear, location: 1)],
                            startPoint: .top, endPoint: .bottom)
                 .frame(height: 210).frame(maxHeight: .infinity, alignment: .top)
                 .opacity(onHome && style == .picture ? 1 : 0)
+            if light == .dark { Color.black.opacity(0.4) }
             if moreContrast { Color.black.opacity(0.5) }
         }
-        .animation(.smooth(duration: 0.5), value: style)
+        .animation(.smooth(duration: 0.5), value: style).animation(.smooth(duration: 0.5), value: light)
         .accessibilityHidden(true)
+    }
+}
+
+/// The user's own picture. Read once, when it is first shown or changed.
+private struct OwnBackdrop: View {
+    @AppStorage(Preferences.Key.backdropOwn) private var file = ""
+    /// Behind pages full of words only its colours.
+    var isSoft: Bool
+    @State private var image: NSImage?
+    @State private var soft: NSImage?
+
+    var body: some View {
+        Color.clear
+            .overlay { if let image { Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill).allowsHitTesting(false) } }
+            .overlay { if let soft { Image(nsImage: soft).resizable().interpolation(.high).aspectRatio(contentMode: .fill).opacity(isSoft ? 1 : 0).allowsHitTesting(false) } }
+            .animation(.smooth(duration: 0.35), value: isSoft)
+            .clipped()
+            .task(id: file) {
+                let url = CoverStore.url(file), named = !file.isEmpty
+                let two = await Task.detached { () -> (DecodedImage, DecodedImage?)? in
+                    guard named, let s = CGImageSourceCreateWithURL(url as CFURL, nil), let cg = CGImageSourceCreateImageAtIndex(s, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) else { return nil }
+                    // So small that it is all soft when it fills the window: nothing has to be blurred while it shows.
+                    let small = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 14] as CFDictionary)
+                    return (DecodedImage(cg: cg), small.map(DecodedImage.init))
+                }.value
+                func shown(_ cg: CGImage) -> NSImage { NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height)) }
+                withAnimation(.smooth(duration: 0.4)) { image = two.map { shown($0.0.cg) }; soft = two?.1.map { shown($0.cg) } }
+            }
     }
 }
 
@@ -609,11 +643,15 @@ private struct GameCase: View {
     var height: CGFloat
     @State private var picture: CGImage?
     @State private var print: CGImage?
+    /// What `print` was made for.
+    @State private var worn: DiscStyle?
+    @State private var wornColor: UInt32?
     @State private var here = false
     @State private var start: DiscHandover.Disc?
     @State private var spot = CaseSpot()
     @Environment(\.lessMotion) private var reduceMotion
 
+    private var design: CaseDesign { Designs.shared.of(CatalogEntry(art: art, name: name)) }
     private var pixels: Int { min(Int((height / 120).rounded(.up)) * 120, 480) }
     private var width: CGFloat { height * 2 / 3 }
 
@@ -635,11 +673,11 @@ private struct GameCase: View {
             .zIndex(1)   // over the name on its way
             .onAppear {
                 start = DiscHandover.fromCovers(art)
-                if let p = start?.print { print = p; offer() }
+                if let p = start?.print { print = p; worn = design.disc; wornColor = design.color; offer() }
                 // The first frame shows it where the covers had it.
                 Task { withAnimation(.smooth(duration: start == nil ? 0.45 : 0.62)) { here = true } }
             }
-            .task(id: art) { await load() }
+            .task(id: "\(art) \(design.code) \(Designs.shared.shelf.showsDisc)") { await load() }
             .accessibilityHidden(true)   // the name stands next to it
     }
 
@@ -660,7 +698,7 @@ private struct GameCase: View {
     }
 
     private func disc(_ print: CGImage) -> some View {
-        CaseDisc(print: print, way: width * DiscHandover.pageSlide, rolls: start?.print == nil && !reduceMotion, phase: start?.phase ?? 0)
+        CaseDisc(print: print, way: width * DiscHandover.pageSlide, rolls: start?.print == nil && !reduceMotion, phase: start?.phase ?? 0, style: design.disc)
             .frame(width: width * 0.94, height: width * 0.94)
     }
 
@@ -669,11 +707,12 @@ private struct GameCase: View {
         await CoverPictures.shared.load(entry, pixels)
         guard !Task.isCancelled else { return }
         picture = CoverPictures.shared[CoverPictures.key(entry, pixels)]
-        guard CaseStyle.current.hasDisc, print == nil else { return }
+        guard design.style.hasDisc, Designs.shared.shelf.showsDisc else { print = nil; offer(); return }
+        if let print, worn == design.disc, wornColor == design.color { _ = print; return }
         // The same picture the Cover Flow prints on its disc.
         guard let printed = await DiscPrints.shared.print(entry), !Task.isCancelled else { return }
         do { try await Task.sleep(until: start + .milliseconds(560)) } catch { return }   // the case arrives first
-        print = printed
+        print = printed; worn = design.disc; wornColor = design.color
         offer()
     }
 }
@@ -684,16 +723,26 @@ private struct GameCase: View {
 struct CaseFace: View {
     var image: CGImage?
     var height: CGFloat
+    var reflects = true
 
     var body: some View {
-        let sheet = CoverPictures.size, margin = sheet.height - CoverPictures.face.maxY
+        let sheet = CoverPictures.size, m = CoverPictures.margin, w = height * 2 / 3
         Color.clear
-            .frame(width: height * 2 / 3, height: height)
+            .frame(width: w, height: height)
             .overlay(alignment: .topLeading) {
                 if let image {
-                    Image(decorative: image, scale: 1).resizable().interpolation(.high)
-                        .frame(width: height * sheet.width, height: height * sheet.height)
-                        .offset(x: -height * CoverPictures.face.minX, y: -height * margin)
+                    let whole = Image(decorative: image, scale: 1).resizable().interpolation(.high)
+                    let strength = Designs.shared.shelf.floor.strength
+                    whole.frame(width: height * sheet.width, height: height * sheet.height)
+                        .frame(width: height * sheet.width, height: height * (1 + 2 * m), alignment: .top).clipped()
+                        .overlay(alignment: .bottomLeading) {
+                            if strength > 0, reflects {   // lies apart in the picture, belongs right under the case
+                                whole.frame(width: height * sheet.width, height: height * sheet.height)
+                                    .frame(width: height * sheet.width, height: height * CoverPictures.reflection, alignment: .bottom).clipped()
+                                    .offset(y: height * (CoverPictures.reflection + CoverPictures.gap - m)).opacity(strength)
+                            }
+                        }
+                        .offset(x: -height * m, y: -height * m)
                 }
             }
     }
@@ -709,9 +758,10 @@ struct CaseDisc: NSViewRepresentable {
     var phase: CFTimeInterval = 0
     /// Turns true: back into the case.
     var isIn = false
+    var style = DiscStyle.printed
 
     func makeNSView(context: Context) -> Stage { Stage() }
-    func updateNSView(_ v: Stage, context: Context) { v.show(print, way: way, rolls: rolls, phase: phase); v.close(isIn) }
+    func updateNSView(_ v: Stage, context: Context) { v.show(print, style, way: way, rolls: rolls, phase: phase); v.close(isIn) }
 
     final class Stage: NSView {
         private let disc = DiscLayer()
@@ -727,8 +777,8 @@ struct CaseDisc: NSViewRepresentable {
         required init?(coder: NSCoder) { nil }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        func show(_ print: CGImage, way: CGFloat, rolls: Bool, phase: CFTimeInterval) {
-            disc.show(print)
+        func show(_ print: CGImage, _ style: DiscStyle, way: CGFloat, rolls: Bool, phase: CFTimeInterval) {
+            disc.show(print, style)
             self.way = way
             needsLayout = true
             guard !shown else { return }

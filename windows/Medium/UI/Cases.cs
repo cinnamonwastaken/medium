@@ -9,9 +9,10 @@ namespace Medium;
 /// </summary>
 public static class Cases
 {
-    // The picture around a cover of height 1: room for the shadow, below it the reflection.
-    public const float Margin = 0.1f, Reflection = 0.22f, Gap = 0.01f;
-    public const float Width = 2f / 3 + 2 * Margin, Height = Margin + 1 + Gap + Reflection;
+    // The picture around a cover of height 1: room for the shadow on all sides; under it, on its own, the reflection. Apart, because a case
+    // hides the reflections behind it: they get cut, the shadow does not. Between the two nothing, or one would bleed into the other's edge.
+    public const float Margin = 0.1f, Reflection = 0.2f, Gap = 0.006f, Below = 2 * Margin + 1 + 0.03f;
+    public const float Width = 2f / 3 + 2 * Margin, Height = Below + Reflection;
     public const int Pixels = 600, Small = 150;
 
     private static readonly Recently<SKImage> large = new(80 << 20);
@@ -22,12 +23,15 @@ public static class Cases
     private static readonly ConcurrentDictionary<string, SKColor?> tints = new();
     private static readonly ConcurrentDictionary<string, Task> busy = new();
     private static SKImage? empty;
-    public static SKImage Empty => empty ??= Draw(null, false, null, 300, Settings.Now.Case);
+    public static SKImage Empty => empty ??= Draw(null, false, null, 300, new(CaseDesign.Common.Style, CaseDesign.Common.Color));
 
-    public static string Key(Game g) => $"{Settings.Now.Case} {g.SteamId} {g.Cover} {(g.SteamId is null ? g.Id : "")}";
+    public static string Key(Game g) => $"{CaseDesign.Of(g).Code} {Art(g)}";
+    private static string Art(Game g) => $"{g.SteamId} {g.Cover} {(g.SteamId is null ? g.Id : "")}";
+    /// <summary>A disc is the same in every case.</summary>
+    private static string DiscKey(Game g) { var d = CaseDesign.Of(g); return $"{d.Disc} {(d.Disc == DiscStyle.Colored ? d.Color : null)} {Art(g)}"; }
     public static SKImage? Ready(Game g) => large[Key(g)];
     public static SKImage? Preview(Game g) => small[Key(g)];
-    public static SKImage? Disc(Game g) => discs[$"{Settings.Now.Disc} {Key(g)}"];
+    public static SKImage? Disc(Game g) => discs[DiscKey(g)];
     /// <summary>Cases drawn without a picture, e.g. offline, and when: later they are worth another try.</summary>
     private static readonly ConcurrentDictionary<string, DateTime> bare = new();
     public static bool Wanting(Game g) => Ready(g) is null || bare.TryGetValue("l " + Key(g), out var t) && DateTime.UtcNow - t > TimeSpan.FromMinutes(1);
@@ -41,7 +45,7 @@ public static class Cases
 
     public static Task Load(Game g, bool preview = false)
     {
-        var key = Key(g);
+        var key = Key(g); var design = CaseDesign.Of(g);
         if (preview ? small[key] is not null : !Wanting(g)) return Task.CompletedTask;
         return Once((preview ? "s " : "l ") + key, async () =>
         {
@@ -49,7 +53,7 @@ public static class Cases
             var found = await Pictures.First(portrait.Concat(await Pictures.Wide(g).ConfigureAwait(false)), preview ? 160 : 600).ConfigureAwait(false);
             using var art = found?.Picture;
             var wide = art is not null && art.Width > art.Height * 1.05;
-            var made = Draw(art, wide, g.Name, preview ? Small : Pixels, Settings.Now.Case);
+            var made = Draw(art, wide, g.Name, preview ? Small : Pixels, design);
             var mark = (preview ? "s " : "l ") + key;
             if (art is null) bare[mark] = DateTime.UtcNow; else { bare.TryRemove(mark, out _); if (!preview && bare.TryRemove("s " + key, out _)) small.Remove(key); }
             (preview ? small : large).Add(key, made, 4L * made.Width * made.Height);
@@ -58,18 +62,18 @@ public static class Cases
 
     public static Task LoadDisc(Game g)
     {
-        var key = $"{Settings.Now.Disc} {Key(g)}";
+        var key = DiscKey(g); var design = CaseDesign.Of(g);
         if (discs[key] is not null && !(bare.TryGetValue("d " + key, out var t) && DateTime.UtcNow - t > TimeSpan.FromMinutes(1))) return Task.CompletedTask;
         return Once("d " + key, async () =>
         {
-            _ = Under(Settings.Now.Disc); _ = Still(Settings.Now.Disc);   // drawn here, not on the window's thread when the first disc comes out
+            _ = Under(design.Disc); _ = Still(design.Disc);   // drawn here, not on the window's thread when the first disc comes out
             var hero = await Pictures.First(await Pictures.Hero(g).ConfigureAwait(false), 900).ConfigureAwait(false);
             // A cover's own lettering would be cut off by the round edge and the hole: then only its colours count.
             var clean = hero is { } h && h.Picture.Width > h.Picture.Height * 2.2;
             var other = clean ? null : await Pictures.First(await Pictures.Portrait(g).ConfigureAwait(false), 300).ConfigureAwait(false);
             using var one = hero?.Picture; using var two = other?.Picture;
             var art = two ?? one;
-            var made = Printed(art, clean, Settings.Now.Disc);
+            var made = Printed(art, clean, design.Disc, design.Color);
             if (art is null) bare["d " + key] = DateTime.UtcNow; else bare.TryRemove("d " + key, out _);
             discs.Add(key, made, 4L * made.Width * made.Height);
         });
@@ -88,9 +92,9 @@ public static class Cases
         return SKRect.Create(r.MidX - w * s / 2, r.MidY - h * s / 2, w * s, h * s);
     }
 
-    public static float Corner(CaseStyle s) => s switch { CaseStyle.Console => 14, CaseStyle.Jewel => 7, CaseStyle.Box => 4, _ => 16 };
+    public static float Corner(CaseStyle s) => s switch { CaseStyle.Console => 14, CaseStyle.Jewel => 7, CaseStyle.Box => 4, CaseStyle.Metal => 10, CaseStyle.Acrylic => 12, _ => 16 };
 
-    public static SKImage Draw(SKBitmap? art, bool wide, string? name, int height, CaseStyle style)
+    public static SKImage Draw(SKBitmap? art, bool wide, string? name, int height, CaseDesign design)
     {
         float h = height, w = MathF.Round(h * 2 / 3), px = h / 330;
         var all = new SKRect(0, 0, w, h);
@@ -113,39 +117,39 @@ public static class Cases
             using (var p = Shade(new(0, 0), new(0, h), (0, 1, 0.12f), (1, 0, 0.25f))) c.DrawRect(all, p);
             if (name is not null) Lettering(c, name, all, h * 0.062f);
         }
-        if (style != CaseStyle.Plain)
-        {
-            using var plain = front.Snapshot();
-            Dress(c, style, plain, (art is null ? null : Tint(art)) ?? new SKColor(64, 77, 107), w, h);
-        }
-        // The spine's fold on the left, gloss from the top left.
-        if (style is CaseStyle.Plain or CaseStyle.Console)
-            using (var p = Shade(new(0, 0), new(11 * px, 0), (0, 1, 0.35f), (0.5f, 0, 0.35f), (1, 0, 0))) c.DrawRect(new SKRect(0, 0, 11 * px, h), p);
-        using (var p = Shade(new(0, 0), new(w, h), (0, 1, style == CaseStyle.Jewel ? 0.34f : style is CaseStyle.Box or CaseStyle.Cartridge ? 0.05f : 0.16f), (0.5f, 1, 0))) c.DrawRect(all, p);
+        using (var plain = front.Snapshot()) Dress(c, design, plain, name, art is null ? null : Tint(art), w, h);
+        // The fold where the front opens.
+        if (!design.Spine && (design.Style is CaseStyle.Plain or CaseStyle.Console))
+            using (var p = Shade(new(0, 0), new(11 * px, 0), (0, 1, 0.3f), (0.5f, 0, 0.3f), (1, 0, 0))) c.DrawRect(new SKRect(0, 0, 11 * px, h), p);
+        Shine(c, design, w, h);
         using var flat = front.Snapshot();
 
         using var page = SKSurface.Create(new SKImageInfo((int)MathF.Ceiling(h * Width), (int)MathF.Ceiling(h * Height), SKColorType.Bgra8888, SKAlphaType.Premul));
         var s = page.Canvas;
         s.Clear();
-        var face = SKRect.Create(h * Margin, h * Margin, w, h);
-        using var outline = new SKRoundRect(face, Corner(style) * px);
-        void Cover()
+        var face = SKRect.Create(h * Margin, h * Margin, w, h); var corner = Corner(design.Style) * px;
+        using var outline = new SKRoundRect(face, corner);
+        // The reflection: the lower end upside down, a little soft and without the case's bright edge. That made it a second case lying underneath.
+        var strip = SKRect.Create(face.Left, h * Below, w, h * Reflection);
+        var blur = MathF.Max(2, 2.6f * px);
+        using (var small = SKSurface.Create(new SKImageInfo(Math.Max(1, (int)(w / blur)), Math.Max(1, (int)(h * Reflection / blur)), SKColorType.Bgra8888, SKAlphaType.Premul)))
         {
-            s.Save(); s.ClipRoundRect(outline, SKClipOperation.Intersect, true);
-            s.DrawImage(flat, face, picture);
-            using var edge = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = 2 * px, Color = Grey(1, 0.2f), IsAntialias = true };
-            s.DrawRoundRect(outline, edge);
+            var sc = small.Canvas; sc.Clear(); sc.Scale(1, -1); sc.DrawImage(flat, SKRect.Create(0, -h / blur, (int)(w / blur), h / blur), picture);
+            using var floor = small.Snapshot();
+            s.SaveLayer(strip, null); s.ClipRect(strip);
+            using (var round = new SKRoundRect(SKRect.Create(strip.Left, strip.Top, w, h), corner)) s.ClipRoundRect(round, SKClipOperation.Intersect, true);
+            s.DrawImage(floor, strip, picture);
+            using (var fade = Shade(new(0, strip.Top), new(0, strip.Bottom), [.. Enumerable.Range(0, 9).Select(k => (k / 8f, 0f, 0.42f * (1 - k / 8f) * (1 - k / 8f)))])) { fade.BlendMode = SKBlendMode.DstIn; s.DrawPaint(fade); }
             s.Restore();
         }
-        // Reflection: the lower end, upside down, fading out.
-        var floor = new SKRect(0, face.Bottom + h * Gap, h * Width, h * Height);
-        s.SaveLayer(floor, null);
-        s.ClipRect(floor);
-        s.Save(); s.Translate(0, 2 * face.Bottom + h * Gap); s.Scale(1, -1); Cover(); s.Restore();
-        using (var fade = Shade(new(0, floor.Top), new(0, floor.Bottom), (0, 0, 0.32f), (1, 0, 0))) { fade.BlendMode = SKBlendMode.DstIn; s.DrawRect(floor, fade); }
+        s.Save(); s.ClipRect(new SKRect(0, 0, h * Width, h * (1 + 2 * Margin)));   // the shadow keeps to its part
+        using (var shadow = new SKPaint { Color = SKColors.Black, IsAntialias = true, ImageFilter = SKImageFilter.CreateDropShadow(0, 5 * px, 10 * px, 10 * px, Grey(0, 0.5f)) }) s.DrawRoundRect(outline, shadow);
         s.Restore();
-        using (var shadow = new SKPaint { Color = SKColors.Black, IsAntialias = true, ImageFilter = SKImageFilter.CreateDropShadow(0, 7 * px, 11 * px, 11 * px, Grey(0, 0.5f)) }) s.DrawRoundRect(outline, shadow);
-        Cover();
+        s.Save(); s.ClipRoundRect(outline, SKClipOperation.Intersect, true);
+        s.DrawImage(flat, face, picture);
+        // The edge catches light from above and loses it towards the floor.
+        using (var edge = Shade(new(0, face.Top), new(0, face.Bottom), (0, 1, 0.36f), (0.25f, 1, 0.16f), (0.7f, 1, 0.07f), (1, 1, 0.03f))) { edge.Style = SKPaintStyle.Stroke; edge.StrokeWidth = 2 * px; s.DrawRoundRect(outline, edge); }
+        s.Restore();
         return page.Snapshot();
     }
 
@@ -180,75 +184,211 @@ public static class Cases
         }
     }
 
-    /// <summary>Turns the plain front into another kind of case.</summary>
-    private static void Dress(SKCanvas c, CaseStyle style, SKImage plain, SKColor tint, float w, float h)
+    private static SKColor Rgb(uint c, float a = 1) => new((byte)(c >> 16), (byte)(c >> 8), (byte)c, (byte)(a * 255));
+    /// <summary>The rainbow of a hologram.</summary>
+    public static readonly uint[] Rainbow = [0xFF7AA8, 0xFFC46B, 0xF4F58A, 0x7DF0B2, 0x74C8FF, 0xB79BFF, 0xFF7AA8];
+
+    /// <summary>How bright the light runs over a front while its case turns.</summary>
+    public static float Glint(CaseDesign d) => d.Finish switch
     {
-        var all = new SKRect(0, 0, w, h);
+        CaseFinish.Matte => 0, CaseFinish.Foil => 0.85f, CaseFinish.Gloss => 0.7f,
+        _ => d.Style switch { CaseStyle.Plain or CaseStyle.Console => 0.4f, CaseStyle.Jewel or CaseStyle.Acrylic => 0.6f, CaseStyle.Metal => 0.5f, _ => 0.12f }
+    };
+    /// <summary>That light: a band in the middle of a picture three fronts wide, clear on both sides.</summary>
+    public static readonly Lazy<(SKImage White, SKImage Foil)> Lights = new(() =>
+    {
+        static SKImage Band(bool foil)
+        {
+            using var s = SKSurface.Create(new SKImageInfo(384, 192, SKColorType.Bgra8888, SKAlphaType.Premul));
+            s.Canvas.Clear();
+            var at = Enumerable.Range(0, 41).Select(i => i / 40f).ToArray();
+            var colors = at.Select(x =>
+            {
+                var a = MathF.Pow(MathF.Max(0, 1 - MathF.Abs(x - 0.5f) / 0.2f), 1.6f) * (foil ? 0.75f : 0.6f);
+                return foil ? Rgb(Rainbow[(int)(Math.Clamp((x - 0.3f) / 0.4f, 0, 0.999f) * (Rainbow.Length - 1))], a) : Grey(1, a);
+            }).ToArray();
+            using var p = new SKPaint { Shader = SKShader.CreateLinearGradient(new(40, 192), new(344, 102), colors, at, SKShaderTileMode.Clamp) };
+            s.Canvas.DrawRect(0, 0, 384, 192, p);
+            return s.Snapshot();
+        }
+        return (Band(false), Band(true));
+    });
+
+    private static readonly ConcurrentDictionary<CaseSticker, SKPath?> stickers = new();
+    private static SKPath? Shape(CaseSticker sticker) => stickers.GetOrAdd(sticker, k =>
+    {
+        if (CaseDesign.Look(k) is not { } look) return null;
+        using var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("icon." + look.Icon);
+        if (s is null) return null;
+        var text = new StreamReader(s).ReadToEnd(); var from = text.IndexOf(" d=\"", StringComparison.Ordinal) + 4;
+        var p = SKPath.ParseSvgPathData(text[from..text.IndexOf('"', from)]);
+        if (p is not null) p.FillType = SKPathFillType.EvenOdd;
+        return p;
+    });
+
+    /// <summary>The front of a case; `plain` is the bare art.</summary>
+    private static void Dress(SKCanvas c, CaseDesign design, SKImage plain, string? name, SKColor? fromArt, float w, float h)
+    {
+        var all = new SKRect(0, 0, w, h); var style = design.Style;
+        SKColor? chosen = design.Color is { } rgb ? Rgb(rgb) : null; var tint = chosen ?? fromArt ?? new SKColor(64, 77, 107);
         void Box(SKRect r, SKColor col) { using var p = Fill(col); c.DrawRect(r, p); }
         void Light(SKRect r, bool sideways, params (float, float, float)[] stops) { using var p = Shade(new(r.Left, r.Top), sideways ? new(r.Right, r.Top) : new(r.Left, r.Bottom), stops); c.DrawRect(r, p); }
-        void Art(SKRect r, float corner = 0)
+        void Art(SKRect r, float corner = 0, bool line = true)
         {
             using var shape = new SKRoundRect(r, corner);
             c.Save(); c.ClipRoundRect(shape, SKClipOperation.Intersect, true);
             c.DrawImage(plain, Place(r, w, h, false), picture); c.Restore();
-            using var line = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = h * 0.004f, Color = Grey(0, 0.35f), IsAntialias = true };
-            c.DrawRoundRect(shape, line);
+            if (!line) return;
+            using var edge = new SKPaint { Style = SKPaintStyle.Stroke, StrokeWidth = h * 0.004f, Color = Grey(0, 0.35f), IsAntialias = true };
+            c.DrawRoundRect(shape, edge);
         }
+        bool boxed = style == CaseStyle.Box, spine = (design.Spine || boxed) && style != CaseStyle.Cartridge;
+        var side = spine ? MathF.Round(w * 0.1f) : 0;   // where the front begins, right of the back
+        var front = new SKRect(side, 0, w, h);
         switch (style)
         {
+            case CaseStyle.Plain or CaseStyle.Box: if (side > 0) Art(front, line: false); break;
             case CaseStyle.Console:   // coloured, see-through plastic with a band on top
+            {
                 Box(all, tint);
                 Light(all, false, (0, 1, 0.3f), (0.12f, 1, 0.05f), (1, 0, 0.3f));
-                float band = h * 0.085f, rim = w * 0.035f;
-                Art(new SKRect(rim * 1.6f, band, w - rim, h - rim), h * 0.006f);
-                Box(SKRect.Create(rim * 1.6f, band * 0.5f, w * 0.2f, h * 0.007f), Grey(1, 0.75f));
-                Box(SKRect.Create(rim * 1.6f + w * 0.23f, band * 0.5f, w * 0.06f, h * 0.007f), Grey(1, 0.4f));
+                float band = h * 0.085f, rim = w * 0.035f, left = side + rim * (side > 0 ? 1 : 1.6f);
+                front = new(left, band, w - rim, h - rim); Art(front, h * 0.006f);
+                Box(SKRect.Create(left, band * 0.5f, w * 0.2f, h * 0.007f), Grey(1, 0.75f));
+                Box(SKRect.Create(left + w * 0.23f, band * 0.5f, w * 0.06f, h * 0.007f), Grey(1, 0.4f));
                 break;
-            case CaseStyle.Jewel:   // dark hinge on the left, clear plastic all around
-                Box(all, Grey(0.1f));
-                float hinge = w * 0.085f, edge = w * 0.018f;
-                Light(new SKRect(0, 0, hinge, h), true, (0, 1, 0.22f), (0.35f, 1, 0.02f), (0.7f, 1, 0.14f), (1, 0, 0.5f));
-                for (var k = 0; k < 26; k++) Box(SKRect.Create(hinge * 0.3f, h * (0.03f + 0.0365f * k), hinge * 0.34f, h * 0.012f), Grey(0, 0.45f));
-                Art(new SKRect(hinge, edge, w - edge, h - edge));
-                Box(SKRect.Create(hinge, 0, h * 0.003f, h), Grey(1, 0.25f));
-                using (var p = Fill(Grey(1, 0.3f))) foreach (var y in new[] { 0.19f, 0.73f }) c.DrawOval(SKRect.Create(w - edge * 2.4f, h * y, edge * 2, h * 0.05f), p);
-                break;
-            case CaseStyle.Box:   // cardboard with a side that shows, worn at the edges
-                var side = w * 0.1f;
-                Box(new SKRect(0, 0, side, h), tint);
-                Light(new SKRect(0, 0, side, h), true, (0, 0, 0.6f), (1, 0, 0.25f));
-                Art(new SKRect(side, 0, w, h));
-                Box(SKRect.Create(side, 0, h * 0.0035f, h), Grey(0.93f, 0.5f));
-                uint seed = 11;
-                float Random() { seed = seed * 1_664_525 + 1_013_904_223; return seed / (float)uint.MaxValue; }
-                for (var i = 0; i < 70; i++)   // small scuffs along the edges
+            }
+            case CaseStyle.Jewel:   // hinge on the left, clear plastic all around
+            {
+                Box(all, chosen ?? Grey(0.1f));
+                float hinge = side > 0 ? side : w * 0.085f, edge = w * 0.018f;
+                if (side == 0)
                 {
-                    float length = Random() * h * 0.03f + h * 0.004f, thin = Random() * h * 0.003f + h * 0.001f;
-                    var col = Grey(0.95f, 0.12f + Random() * 0.3f);
-                    Box((int)(Random() * 3.99f) switch
-                    {
-                        0 => SKRect.Create(Random() * w, 0, length, thin), 1 => SKRect.Create(Random() * w, h - thin, length, thin),
-                        2 => SKRect.Create(w - thin, Random() * h, thin, length), _ => SKRect.Create(side - thin, Random() * h, thin, length)
-                    }, col);
+                    Light(new SKRect(0, 0, hinge, h), true, (0, 1, 0.22f), (0.35f, 1, 0.02f), (0.7f, 1, 0.14f), (1, 0, 0.5f));
+                    for (var k = 0; k < 26; k++) Box(SKRect.Create(hinge * 0.3f, h * (0.03f + 0.0365f * k), hinge * 0.34f, h * 0.012f), Grey(0, 0.45f));
                 }
+                front = new(hinge, edge, w - edge, h - edge); Art(front);
+                Box(SKRect.Create(hinge, 0, h * 0.003f, h), Grey(1, 0.25f));
+                using var tab = Fill(Grey(1, 0.3f)); foreach (var y in new[] { 0.19f, 0.73f }) c.DrawOval(SKRect.Create(w - edge * 2.4f, h * y, edge * 2, h * 0.05f), tab);
                 break;
-            case CaseStyle.Cartridge:   // a grey module with grooves and a label
-                Box(all, Grey(0.56f));
-                Light(all, false, (0, 1, 0.35f), (0.06f, 1, 0.08f), (0.9f, 0, 0.12f), (1, 0, 0.4f));
+            }
+            case CaseStyle.Cartridge:   // a module with grooves and a label
+            {
+                Box(all, chosen ?? Grey(0.56f));
+                Light(all, false, (0, 1, 0.3f), (0.05f, 1, 0.08f), (0.9f, 0, 0.12f), (1, 0, 0.35f));
+                // Its sides fall away: without that it looked like a sheet of paper.
+                Light(all, true, (0, 1, 0.22f), (0.03f, 1, 0.04f), (0.97f, 0, 0.04f), (1, 0, 0.3f));
                 for (var k = 0; k < 6; k++)
                 {
                     var y = h * 0.019f + h * 0.022f * k;
                     Box(SKRect.Create(w * 0.09f, y, w * 0.82f, h * 0.009f), Grey(0, 0.34f));
                     Box(SKRect.Create(w * 0.09f, y + h * 0.009f, w * 0.82f, h * 0.004f), Grey(1, 0.22f));
                 }
-                var label = new SKRect(w * 0.09f, h * 0.17f, w * 0.91f, h * 0.87f);
-                using (var p = Fill(Grey(0, 0.28f))) c.DrawRoundRect(SKRect.Inflate(label, w * 0.016f, w * 0.016f), h * 0.022f, h * 0.022f, p);
-                Art(label, h * 0.016f);
-                using (var arrow = new SKPath())   // where it goes in
+                front = new(w * 0.09f, h * 0.17f, w * 0.91f, h * 0.87f);
+                using (var p = Fill(Grey(0, 0.28f))) c.DrawRoundRect(SKRect.Inflate(front, w * 0.016f, w * 0.016f), h * 0.022f, h * 0.022f, p);
+                Art(front, h * 0.016f);
+                using var arrow = new SKPath();   // where it goes in
+                arrow.MoveTo(w * 0.46f, h * 0.912f); arrow.LineTo(w * 0.54f, h * 0.912f); arrow.LineTo(w * 0.5f, h * 0.944f); arrow.Close();
+                using var dark = Fill(Grey(0, 0.35f)); c.DrawPath(arrow, dark);
+                break;
+            }
+            case CaseStyle.Metal:   // brushed, the art printed on a sunken field
+            {
+                Box(all, chosen ?? Grey(0.62f));
+                Light(all, false, (0, 1, 0.42f), (0.18f, 1, 0.06f), (0.42f, 1, 0.26f), (0.6f, 0, 0.1f), (0.82f, 1, 0.12f), (1, 0, 0.35f));
+                uint grain = 7;
+                for (var k = 0; k < (int)(h / 2); k++)
                 {
-                    arrow.MoveTo(w * 0.46f, h * 0.912f); arrow.LineTo(w * 0.54f, h * 0.912f); arrow.LineTo(w * 0.5f, h * 0.944f); arrow.Close();
-                    using var p = Fill(Grey(0, 0.35f)); c.DrawPath(arrow, p);
+                    grain = unchecked(grain * 1_664_525 + 1_013_904_223); var v = grain / (float)uint.MaxValue;
+                    Box(SKRect.Create(0, k * 2, w, 1), Grey(v > 0.5f ? 1 : 0, MathF.Abs(v - 0.5f) * 0.16f));
                 }
+                var rim = w * 0.05f;
+                front = new(side + rim * (side > 0 ? 0.6f : 1), rim, w - rim, h - rim);
+                using (var p = Fill(Grey(0, 0.5f))) c.DrawRoundRect(SKRect.Inflate(front, h * 0.004f, h * 0.004f), h * 0.014f, h * 0.014f, p);
+                Art(front, h * 0.012f);
+                break;
+            }
+            case CaseStyle.Acrylic:   // a thick clear block, the art shining into its edges
+            {
+                c.DrawImage(plain, SKRect.Inflate(all, w * 0.05f, h * 0.05f), picture);
+                if (chosen is { } col) Box(all, col.WithAlpha(153));
+                Box(all, Grey(1, 0.3f));
+                var rim = w * 0.055f;
+                Light(all, false, (0, 1, 0.5f), (0.05f, 1, 0.05f), (0.95f, 1, 0.05f), (1, 0, 0.2f));
+                Light(all, true, (0, 1, 0.35f), (0.07f, 1, 0.02f), (0.93f, 1, 0.02f), (1, 1, 0.3f));
+                front = new(side + rim * (side > 0 ? 0.6f : 1), rim, w - rim, h - rim);
+                Art(front, h * 0.01f);
+                break;
+            }
+        }
+        if (spine)
+        {
+            var r = new SKRect(0, 0, side, h);
+            if (boxed || style is CaseStyle.Plain or CaseStyle.Acrylic) Box(r, tint);
+            if (boxed) Light(r, true, (0, 0, 0.6f), (1, 0, 0.2f)); else Light(r, true, (0, 0, 0.3f), (0.3f, 1, 0.12f), (0.75f, 0, 0.05f), (1, 0, 0.4f));
+            if (name is not null && h > 200)
+            {
+                // Readable on any colour: dark on light, white on dark; the shading above makes it darker than its colour.
+                var bright = (0.3f * tint.Red + 0.59f * tint.Green + 0.11f * tint.Blue) / 255;
+                using var p = new SKPaint { Color = bright > (boxed ? 0.82f : 0.66f) ? Grey(0.08f, 0.9f) : Grey(1, 0.92f), IsAntialias = true, TextSize = side * 0.5f, Typeface = bold.Value };
+                var text = name;
+                while (p.MeasureText(text) > h * 0.9f && text.Length > 2) text = text[..^2] + "…";
+                c.Save(); c.Translate(side / 2, h * 0.05f); c.RotateDegrees(90);   // read from the top down
+                c.DrawText(text, 0, side * 0.17f, p); c.Restore();
+            }
+            Box(SKRect.Create(side, 0, h * 0.0035f, h), Grey(boxed ? 0.93f : 1, boxed ? 0.5f : 0.22f));
+        }
+        if (Shape(design.Sticker) is { } sticker)
+        {
+            var d = w * 0.26f;
+            c.Save(); c.Translate(front.Right - d * 0.62f, front.Bottom - d * 0.62f); c.RotateRadians(0.2f); c.Scale(d * 184 / 256 / 256); c.Translate(-128, -128);
+            // Cut out with a white rim, as stickers are.
+            using (var rim = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.StrokeAndFill, StrokeWidth = 44, StrokeJoin = SKStrokeJoin.Round, IsAntialias = true, ImageFilter = SKImageFilter.CreateDropShadow(0, 6, 9, 9, Grey(0, 0.45f)) }) c.DrawPath(sticker, rim);
+            using (var face = Fill(Rgb(CaseDesign.Look(design.Sticker)!.Value.Color))) c.DrawPath(sticker, face);
+            c.Restore();
+        }
+        if (!boxed && !design.Worn) return;
+        uint seed = 11;   // scuffs along the edges, on worn ones scratches too
+        float Random() { seed = unchecked(seed * 1_664_525 + 1_013_904_223); return seed / (float)uint.MaxValue; }
+        for (var i = 0; i < (design.Worn ? 190 : 70); i++)
+        {
+            float length = Random() * h * 0.03f + h * 0.004f, thin = Random() * h * (design.Worn ? 0.005f : 0.003f) + h * 0.001f;
+            var col = Grey(0.95f, 0.12f + Random() * 0.3f); var edge = (int)(Random() * 3.99f); var at = Random();
+            Box(edge switch { 0 => SKRect.Create(at * w, 0, length, thin), 1 => SKRect.Create(at * w, h - thin, length, thin), 2 => SKRect.Create(w - thin, at * h, thin, length), _ => SKRect.Create(boxed ? side - thin : 0, at * h, thin, length) }, col);
+        }
+        if (!design.Worn) return;
+        using (var p = new SKPaint { Style = SKPaintStyle.Stroke, StrokeCap = SKStrokeCap.Round, IsAntialias = true })
+            for (var i = 0; i < 16; i++)
+            {
+                float x = Random() * w, y = Random() * h, a = (Random() - 0.5f) * 1.6f + 0.8f, l = (0.03f + Random() * 0.13f) * h;
+                p.Color = Grey(1, 0.05f + Random() * 0.13f); p.StrokeWidth = h * (0.0008f + Random() * 0.0014f);
+                using var way = new SKPath(); way.MoveTo(x, y); way.QuadTo(x + MathF.Cos(a + 0.2f) * l / 2, y - MathF.Sin(a + 0.2f) * l / 2, x + MathF.Cos(a) * l, y - MathF.Sin(a) * l); c.DrawPath(way, p);
+            }
+        Light(all, false, (0, 0.35f, 0.1f), (0.3f, 0.3f, 0), (0.75f, 0.3f, 0), (1, 0.2f, 0.16f));   // dust
+    }
+
+    /// <summary>The light that always lies on a front: soft from the top left, without an edge where it ends.</summary>
+    private static void Shine(SKCanvas c, CaseDesign d, float w, float h)
+    {
+        var all = new SKRect(0, 0, w, h);
+        void Slant(params (float, float, float)[] stops) { using var p = Shade(new(0, 0), new(w * 0.94f, h * 0.7f), stops); c.DrawRect(all, p); }
+        void Soft(float a) => Slant((0, 1, a), (0.15f, 1, a * 0.66f), (0.35f, 1, a * 0.27f), (0.6f, 1, a * 0.05f), (0.8f, 1, 0));
+        switch (d.Finish)
+        {
+            case CaseFinish.Matte: break;
+            case CaseFinish.Natural:
+                var a = d.Style switch { CaseStyle.Plain or CaseStyle.Console => 0.13f, CaseStyle.Jewel or CaseStyle.Acrylic => 0.24f, CaseStyle.Metal => 0.1f, _ => 0 };
+                if (a > 0) Soft(a);
+                break;
+            case CaseFinish.Gloss:
+                Soft(0.2f);
+                Slant((0.3f, 1, 0), (0.36f, 1, 0.17f), (0.54f, 1, 0.1f), (0.6f, 1, 0));
+                Slant((0.64f, 1, 0), (0.67f, 1, 0.1f), (0.7f, 1, 0.08f), (0.73f, 1, 0));
+                break;
+            default:
+                SKColor[] colors = [.. Rainbow[..^1].Concat(Rainbow).Select(x => Rgb(x, 0.2f))];
+                using (var p = new SKPaint { BlendMode = SKBlendMode.Screen, Shader = SKShader.CreateLinearGradient(new(0, 0), new(w, h), colors, [.. colors.Select((_, i) => i / (float)(colors.Length - 1))], SKShaderTileMode.Clamp) }) c.DrawRect(all, p);
+                Soft(0.16f);
                 break;
         }
     }
@@ -265,7 +405,7 @@ public static class Cases
     }
 
     /// <summary>Only the game's wide art, no name and no logo.</summary>
-    public static SKImage Printed(SKBitmap? art, bool clean, DiscStyle style)
+    public static SKImage Printed(SKBitmap? art, bool clean, DiscStyle style, uint? color = null)
     {
         float d = DiscPixels;
         var r = new SKRect(0, 0, d, d);
@@ -290,6 +430,16 @@ public static class Cases
             if (style == DiscStyle.Gold) { p.BlendMode = SKBlendMode.Luminosity; p.Color = Grey(1, 0.6f); }
             if (clean) c.DrawBitmap(art, Place(style == DiscStyle.Vinyl ? label : r, art.Width, art.Height, false), p);
             else { using var tiny = Tiny(art, 9, 9); c.DrawBitmap(tiny, SKRect.Inflate(r, d * 0.08f, d * 0.08f), p); }
+        }
+        if (style == DiscStyle.Colored)   // no picture, one colour
+        {
+            c.DrawColor(color is { } own ? Rgb(own) : (art is null ? null : Tint(art)) ?? new SKColor(89, 77, 158));
+            using var p = Shade(new(0, 0), new(d, d), (0, 1, 0.16f), (1, 0, 0.22f)); c.DrawRect(r, p);
+        }
+        if (style == DiscStyle.Holo)   // a rainbow with only a breath of the game's picture
+        {
+            SKColor[] two = [.. Rainbow[..^1].Concat(Rainbow).Select(x => Rgb(x, 0.62f))];
+            using var p = new SKPaint { Shader = SKShader.CreateSweepGradient(new(d / 2, d / 2), two, [.. two.Select((_, i) => i / (float)(two.Length - 1))]) }; c.DrawRect(r, p);
         }
         c.Restore();
         if (style != DiscStyle.Vinyl)   // the bare edge and the ring around the middle that every disc has

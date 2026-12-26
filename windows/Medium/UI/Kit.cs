@@ -238,7 +238,7 @@ public sealed partial class Icon : Control
     private Geometry? shape;
     public Icon(string name, double size = 18) { Width = Height = size; Name = name; }
     public new string Name { set { shape = known.GetOrAdd(value, Read); InvalidateVisual(); } }
-    public static bool Exists(string name) => known.GetOrAdd(name, Read) is not null;
+    public static bool Exists(string name) => Assembly.GetExecutingAssembly().GetManifestResourceInfo("icon." + name) is not null;
 
     private static Geometry? Read(string name)
     {

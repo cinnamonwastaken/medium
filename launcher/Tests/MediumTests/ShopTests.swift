@@ -87,7 +87,12 @@ private func dict(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonOb
 }
 
 @Test func everyCaseCanBeDrawn() {
-    for s in CaseStyle.allCases { #expect(CoverPictures.draw(nil, wide: false, name: "Medium", height: 120, style: s) != nil) }
+    for s in CaseStyle.allCases {
+        for f in CaseFinish.allCases {
+            let d = CoverPictures.draw(nil, wide: false, name: "Medium", height: 130, design: CaseDesign(style: s, color: 0xF2F2F0, finish: f, spine: true, sticker: .star, worn: true))
+            #expect(d.map { abs(Double($0.cg.height) / Double($0.cg.width) - CoverPictures.size.height / CoverPictures.size.width) < 0.01 } == true)
+        }
+    }
 }
 
 @Test func homeOrderSurvivesUnknownWords() {
@@ -120,7 +125,7 @@ private func dict(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonOb
 }
 
 @Test func everyDiscCanBePrinted() {
-    for s in DiscStyle.allCases { #expect(DiscLayer.printed(art: nil, clean: false, style: s) != nil) }
+    for s in DiscStyle.allCases { #expect(DiscLayer.printed(art: nil, clean: false, style: s, color: 0x2F6BDE) != nil) }
 }
 
 @Test func friendsAndAchievementsComeWithTheQRSignIn() {
@@ -145,4 +150,37 @@ private func dict(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonOb
     #expect(Offers.canLimit(20, currency: "USD", rate: nil))
     #expect(Offers.canLimit(0, currency: "COP", rate: nil))
     #expect(Offers.canLimit(nil, currency: "COP", rate: nil))
+}
+
+@Test func designsTravelAsText() {
+    for s in CaseStyle.allCases { for d in DiscStyle.allCases {
+        let a = CaseDesign(style: s, color: s == .plain ? nil : 0x0A00FF, finish: .foil, spine: true, sticker: .leaf, worn: true, disc: d)
+        #expect(CaseDesign(code: a.code) == a); #expect(CaseDesign(code: "  " + a.code.lowercased() + "\n") == a)
+    } }
+    // The same text as in the Windows edition's tests.
+    #expect(CaseDesign(style: .metal, color: 0x17181C, finish: .gloss, sticker: .star, disc: .gold).code == "M1-metal-17181C-gloss-nospine-star-new-gold")
+    for bad in ["", "M1", "M2-metal-17181C-gloss-nospine-star-new-gold", "M1-metal-17181-gloss-nospine-star-new-gold", "M1-metal-+7181C-gloss-nospine-star-new-gold", "M1-wood-game-gloss-nospine-star-new-gold", "M1-metal-game-gloss-nospine-star-new-gold-x"] { #expect(CaseDesign(code: bad) == nil) }
+}
+
+@MainActor @Test func designsAreKept() throws {
+    let name = "medium-designs-\(UUID().uuidString)", store = try #require(UserDefaults(suiteName: name)); defer { store.removePersistentDomain(forName: name) }
+    store.set("jewel", forKey: "caseStyle"); store.set("vinyl", forKey: "discStyle")
+    let a = Designs(store); #expect(a.common == CaseDesign(style: .jewel, disc: .vinyl))   // chosen in an older version
+    let own = CaseDesign(style: .acrylic, finish: .foil)
+    a.set(own, for: "steam:7"); a.set(Shelf(floor: .off, spacing: .wide, lean: .flat, spin: .still, showsDisc: false))
+    let b = Designs(store); #expect(b.own == ["steam:7": own]); #expect(b.shelf == a.shelf)
+    b.set(nil, for: "steam:7"); #expect(Designs(store).own.isEmpty)
+    for t in LookTheme.all { b.use(t); #expect(Designs(store).common == t.design && Designs(store).shelf == t.shelf) }
+}
+
+@Test func themesAndNews() throws {
+    let t = try #require(LookTheme(line: "M1-metal-17181C-gloss-nospine-star-new-gold|off-wide-flat-still-nodisc|A | B"))
+    #expect(t.title == "A | B" && t.design.style == .metal && t.shelf == Shelf(floor: .off, spacing: .wide, lean: .flat, spin: .still, showsDisc: false))
+    #expect(LookTheme(line: t.line) == t); #expect(LookTheme(line: "M1|x|y") == nil); #expect(Shelf(code: Shelf().code) == Shelf())
+
+    let root = URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../..")
+    let c = try #require(Changelog.read(Data(contentsOf: root.appending(path: "changelog.json"))))
+    // The list is the one of the version being built.
+    #expect(try String(contentsOf: root.appending(path: "ci/build-app.sh"), encoding: .utf8).contains("<string>\(c.versions[0].version)</string>"))
+    #expect(c.since(nil)?.count == 1); #expect(c.since(c.versions[0].version) == nil); #expect(c.since("99.0") == nil); #expect(c.since("1.0.3")?.last?.version == "1.0.4")
 }
