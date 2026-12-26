@@ -25,7 +25,7 @@ public static class Cases
     private static SKImage? empty;
     public static SKImage Empty => empty ??= Draw(null, false, null, 300, new(CaseDesign.Common.Style, CaseDesign.Common.Color));
 
-    public static string Key(Game g) => $"{CaseDesign.Of(g).Code} {(Settings.Now.Stickers.TryGetValue(g.Id, out var on) ? $"({on})" : "")} {Art(g)}";
+    public static string Key(Game g) => $"{CaseDesign.Of(g).Code} {(Sticker.Shown(g) is { } on ? $"({on})" : "")} {Art(g)}";
     private static string Art(Game g) => $"{g.SteamId} {g.Cover} {(g.SteamId is null ? g.Id : "")}";
     /// <summary>A disc is the same in every case.</summary>
     private static string DiscKey(Game g) { var d = CaseDesign.Of(g); return $"{d.Disc} {(d.Disc == DiscStyle.Colored ? d.Color : null)} {Art(g)}"; }
@@ -45,7 +45,7 @@ public static class Cases
 
     public static Task Load(Game g, bool preview = false)
     {
-        var key = Key(g); var design = CaseDesign.Of(g); var on = Sticker.Of(g);
+        var key = Key(g); var design = CaseDesign.Of(g); var on = Sticker.On(g);
         if (preview ? small[key] is not null : !Wanting(g)) return Task.CompletedTask;
         return Once((preview ? "s " : "l ") + key, async () =>
         {

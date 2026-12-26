@@ -14,7 +14,7 @@ namespace Medium;
 /// </summary>
 public sealed class Introduction : Dialog
 {
-    private enum Step { Hello, Genres, Tags, Company, Pace, Mood, Steam, Speed, Picks }
+    private enum Step { Hello, Genres, Tags, Company, Pace, Mood, Steam, Speed, Reports, Picks }
     private static readonly int count = Enum.GetValues<Step>().Length;
     private static readonly Color[] lights = [Color.FromRgb(74, 62, 150), Color.FromRgb(118, 52, 142), Color.FromRgb(158, 48, 104), Color.FromRgb(160, 86, 34), Color.FromRgb(24, 112, 118), Color.FromRgb(34, 84, 160)];
     private Step step;
@@ -90,6 +90,7 @@ public sealed class Introduction : Dialog
     {
         if ((int)step + by >= count) { Finish(); return; }
         if (step + by < 0) return;
+        if (step == Step.Reports && by > 0 && Settings.Now.CrashReports is null) ReportQuestion.Answer(false);   // passed over is a no
         Settings.Save(false);
         step += by; Show(by > 0, true);
     }
@@ -174,7 +175,7 @@ public sealed class Introduction : Dialog
     }
     private void Foot()
     {
-        var open = step switch { Step.Genres => T.Genres.Count == 0, Step.Tags => T.Tags.Count == 0, Step.Steam => !SteamAccount.SignedIn, _ => false };
+        var open = step switch { Step.Genres => T.Genres.Count == 0, Step.Tags => T.Tags.Count == 0, Step.Steam => !SteamAccount.SignedIn, Step.Reports => Settings.Now.CrashReports is null, _ => false };
         right.Children.Clear();
         var next = Kit.Button(step == Step.Picks ? L("Los geht’s", "Get Started") : open ? L("Jetzt nicht", "Not Now") : L("Weiter", "Continue"), null, Look.White, () => Go(1), 14);
         next.May = n => Guard.Next(Time, n);
@@ -194,6 +195,7 @@ public sealed class Introduction : Dialog
         Step.Pace => One(L("Wie lange spielst du am Stück?", "How long do you play in one go?"), T.Pace, v => T.Pace = v, (Pace.Short, L("Kurze Runden", "Short sessions"), L("Mal eben eine halbe Stunde", "Half an hour here and there")), (Pace.Long, L("Lange Abende", "Long evenings"), L("Spiele, in denen man versinkt", "Games to get lost in")), (Pace.Any, L("Ganz verschieden", "It varies"), L("Je nach Tag", "Depends on the day"))),
         Step.Mood => One(L("Worauf hast du meistens Lust?", "What are you usually in the mood for?"), T.Mood, v => T.Mood = v, (Mood.Relaxed, L("Entspannen", "Unwind"), ""), (Mood.Story, L("Eine gute Geschichte", "A good story"), ""), (Mood.Challenge, L("Eine Herausforderung", "A challenge"), ""), (Mood.Any, L("Von allem etwas", "A bit of everything"), "")),
         Step.Steam => Steam(),
+        Step.Reports => Reports(),
         Step.Speed => Question(L("Mehr Tempo beim Spielen", "More Speed for Your Games"), L("Medium hält deinen Spielen den Rücken frei. Alles endet mit dem Spiel und steht auch in den Einstellungen.", "Medium clears the way for your games. Everything ends with the game and is also in Settings."), Speed().With(s => { s.MaxWidth = 620; s.HorizontalAlignment = HorizontalAlignment.Left; })),
         _ => Fitting()
     };
@@ -248,6 +250,14 @@ public sealed class Introduction : Dialog
             col.Children.Add(new Panel { Children = { t } });
         }
         return Question(title, "", col);
+    }
+
+    private Control Reports()
+    {
+        var page = (Grid)One<bool?>(L("Hilfst du mit, Abstürze zu beheben?", "Help fix crashes?"), Settings.Now.CrashReports, v => { ReportQuestion.Answer(v == true); Foot(); }, (true, L("Berichte senden", "Send Reports"), ""), (false, L("Nein, danke", "No, Thanks"), ""));
+        var words = (TextBlock)page.Children[1]; words.IsVisible = true;
+        words.Text = ReportQuestion.What + "\n\n" + ReportQuestion.Not;
+        return page;
     }
 
     private Control Hello()

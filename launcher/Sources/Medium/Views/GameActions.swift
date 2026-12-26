@@ -41,7 +41,7 @@ struct CustomizeButton: View {
             .background(AnchorView(box: anchor))
             .sheet(isPresented: $designs) { DesignSheet(game: entry) }
             .sheet(isPresented: $sticking) {
-                StickerSheet(entry: entry, design: Designs.shared.of(entry), stickers: Designs.shared.stickers(of: entry)) { Designs.shared.set(stickers: $0, for: Designs.key(entry.appID, entry.name)) }
+                DesignSheet(game: entry, sticks: true)
             }
     }
 

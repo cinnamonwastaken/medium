@@ -91,6 +91,8 @@ struct SteamDetailView: View {
     @ViewBuilder private func primaryAction(_ download: SteamDownload?) -> some View {
         if let lock = store.lock(store.entry(app)) {
             AskParentsButton(entry: store.entry(app), lock: lock)
+        } else if store.entry(app).runsOnMac {
+            PlayButton(entry: store.entry(app))
         } else if let download, installed == nil {
             Button("Download ansehen", icon: "tray.and.arrow.down") { nav.go(.downloads) }
                 .buttonStyle(PrimaryCapsuleButtonStyle())

@@ -99,6 +99,8 @@ public sealed record ShelfLook(ShelfFloor Floor = ShelfFloor.Soft, ShelfSpacing 
 
 public sealed record LookTheme(string Title, CaseDesign Design, ShelfLook Shelf, bool Own = false)
 {
+    /// <summary>What sticks on every case with it (Sticker.Text); null: only what the design brings along.</summary>
+    public string? Stickers { get; init; }
     /// <summary>One saved by hand, as it is kept: design, shelf, name.</summary>
     public string Line => $"{Design.Code}|{Shelf.Code}|{Title}";
     public static LookTheme? Read(string line)
@@ -114,10 +116,10 @@ public sealed record LookTheme(string Title, CaseDesign Design, ShelfLook Shelf,
         new(L("Plattenladen", "Record Shop"), new(CaseStyle.Box, Spine: true, Worn: true, Disc: DiscStyle.Vinyl), new(Spacing: ShelfSpacing.Tight, Lean: ShelfLean.Steep, Spin: ShelfSpin.Slow)),
         new(L("Sammler", "Collector"), new(CaseStyle.Metal, 0x17181C, CaseFinish.Gloss, Disc: DiscStyle.Gold), new(ShelfFloor.Strong, ShelfSpacing.Wide)),
         new(L("Hologramm", "Hologram"), new(CaseStyle.Acrylic, Finish: CaseFinish.Foil, Disc: DiscStyle.Holo), new(ShelfFloor.Strong)),
-        .. Settings.Now.Themes.Select(Read).OfType<LookTheme>()
+        .. Settings.Now.Themes.Select(Read).OfType<LookTheme>().Select(t => t with { Stickers = Settings.Now.LookStickers.GetValueOrDefault(t.Title) })
     ];
-    public bool On => Design == CaseDesign.Common && Shelf == ShelfLook.Now;
-    public void Use() { ShelfLook.Now = Shelf; Settings.Now.LookBase = Own ? Title : ""; CaseDesign.Set(null, Design); }
+    public bool On => Design == CaseDesign.Common && Shelf == ShelfLook.Now && Stickers == Settings.Now.CommonStickers;
+    public void Use() { ShelfLook.Now = Shelf; Settings.Now.CommonStickers = Stickers; Settings.Now.LookBase = Own ? Title : ""; CaseDesign.Set(null, Design); }
     /// <summary>The saved theme used last: what is changed afterwards can go back into it.</summary>
     public static LookTheme? Base => Settings.Now.LookBase == "" ? null : All.FirstOrDefault(t => t.Own && t.Title == Settings.Now.LookBase);
     /// <summary>The name, or the same one with a number when somebody already has it.</summary>
@@ -126,7 +128,7 @@ public sealed record LookTheme(string Title, CaseDesign Design, ShelfLook Shelf,
     public static void Save(string name)
     {
         var t = new LookTheme(name, CaseDesign.Common, ShelfLook.Now, true);
-        Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => Read(x)?.Title != name), t.Line]; Settings.Now.LookBase = name;
+        Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => Read(x)?.Title != name), t.Line]; Settings.Now.LookBase = name; Keep(null, name);
         Settings.Save();
     }
     /// <summary>Puts what stands on the shelf now into this saved theme, or gives it another name. It keeps its place.</summary>
@@ -134,17 +136,25 @@ public sealed record LookTheme(string Title, CaseDesign Design, ShelfLook Shelf,
     {
         var others = Settings.Now.Themes.Where(x => x != Line).Select(x => Read(x)?.Title).ToHashSet();
         var t = new LookTheme(Free(name ?? Title, others.Contains), CaseDesign.Common, ShelfLook.Now, true);
-        Settings.Now.Themes = [.. Settings.Now.Themes.Select(x => x == Line ? t.Line : x)]; Settings.Now.LookBase = t.Title;
+        Settings.Now.Themes = [.. Settings.Now.Themes.Select(x => x == Line ? t.Line : x)]; Settings.Now.LookBase = t.Title; Keep(Title, t.Title);
         Settings.Save();
     }
     /// <summary>One from somebody else. It never replaces an own one.</summary>
     public static LookTheme Add(string name, CaseDesign design, ShelfLook shelf)
     {
         var all = All;
-        if (all.FirstOrDefault(t => t.Design == design && t.Shelf == shelf) is { } same) return same;
+        if (all.FirstOrDefault(t => t.Design == design && t.Shelf == shelf && t.Stickers is null) is { } same) return same;
         var t = new LookTheme(Free(name, n => all.Any(x => x.Title == n)), design, shelf, true);
         Settings.Now.Themes = [.. Settings.Now.Themes, t.Line]; Settings.Save();
         return t;
     }
-    public void Drop() { Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => x != Line)]; if (Settings.Now.LookBase == Title) Settings.Now.LookBase = ""; Settings.Save(); }
+    /// <summary>The stickers on the shelf now belong to this look; the name it had before is free.</summary>
+    private static void Keep(string? before, string? name)
+    {
+        var all = new Dictionary<string, string>(Settings.Now.LookStickers);
+        if (before is not null) all.Remove(before);
+        if (name is not null) { if (Settings.Now.CommonStickers is { } on) all[name] = on; else all.Remove(name); }
+        Settings.Now.LookStickers = all;
+    }
+    public void Drop() { Keep(Title, null); Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => x != Line)]; if (Settings.Now.LookBase == Title) Settings.Now.LookBase = ""; Settings.Save(); }
 }

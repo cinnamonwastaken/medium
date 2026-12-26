@@ -81,11 +81,11 @@ public sealed class HomePage : Page
         hero.PointerWheelChanged += (_, e) => Flow.Wheel(e);
         Children.Add(hero);
         Library.Now.Changed += Fill;
-        Launcher.Now.Changed += Words; Ages.Changed += Words;
+        Launcher.Now.Changed += Words; Launcher.Now.Seen += Words; Ages.Changed += Words;
         Fill();
     }
     /// <summary>A setting made this page anew.</summary>
-    public void Retire() { Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Ages.Changed -= Words; Flow.Active = false; }
+    public void Retire() { Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Launcher.Now.Seen -= Words; Ages.Changed -= Words; Flow.Active = false; }
     /// <summary>Two seconds of an old joke.</summary>
     public void Lives()
     {
@@ -200,7 +200,7 @@ public sealed class HomePage : Page
         if (g.Minutes > 0) parts.Add(Played(g.Minutes));
         return parts.Count > 0 ? string.Join(" · ", parts) : g.Installed ? L("Noch nicht gespielt", "Not played yet") : L("Nicht installiert", "Not installed");
     }
-    public static (string Name, string Icon) PlayWord(Game g) => Launcher.Now.Running?.Id == g.Id ? (Launcher.Now.Starting ? L("Startet …", "Starting…") : L("Läuft", "Running"), "play.fill")
+    public static (string Name, string Icon) PlayWord(Game g) => Launcher.Now is { Starting: true, Running: { } r } && r.Id == g.Id ? (L("Startet …", "Starting…"), "play.fill") : Launcher.Now.Runs(g) ? (L("Läuft", "Running"), "play.fill")
         : g.Installed || g.Link is null ? (L("Spielen", "Play"), "play.fill") : g is { Progress: not null, Store: Store.Steam } ? (L("Download ansehen", "View Download"), "arrow.down.circle") : (L("Installieren", "Install"), "tray.and.arrow.down");
     public static Tap PlayButton(Game g, double size) => PlayButton(() => g, g, size);
     /// <summary>`which`: the game that counts when it is pressed.</summary>

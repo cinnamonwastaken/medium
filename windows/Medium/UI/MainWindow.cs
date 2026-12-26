@@ -207,7 +207,7 @@ public sealed class MainWindow : Window
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
         await opening.Play(ready);
-        ReportQuestion.Come();
+        ReportQuestion.Come(); global::Medium.Launcher.Now.Follow();
         if (!s.Introduced) await opening.Stand();
         if (!over.Children.Contains(opening)) return;
         Open(opening);
@@ -487,12 +487,11 @@ public sealed class MainWindow : Window
     {
         if (starts) return;
         if (!g.Installed && g.Link is not null) { if (!global::Medium.Launcher.Install(g)) Say(L("Das hat nicht geklappt", "That did not work"), L("Der Store dieses Spiels ist auf diesem PC nicht installiert.", "This game's store is not installed on this PC.")); return; }
-        var runs = global::Medium.Launcher.Now is { Running: { } now, Starting: false } && now.Id == g.Id;
+        if (global::Medium.Launcher.Now.Runs(g)) { _ = global::Medium.Launcher.Now.BringForward(g); return; }
         string? wrong;
         starts = true;
         try { wrong = await global::Medium.Launcher.Now.Play(g); } finally { starts = false; }
         if (wrong is not null) { if (wrong != "") Say(L("Das hat nicht geklappt", "That did not work"), wrong); return; }
-        if (runs) return;
         ShowLaunch(g);
     }
     /// <summary>The case leaves the page for the start and is back when that is over.</summary>

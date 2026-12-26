@@ -18,6 +18,9 @@ public sealed class Settings
     public Dictionary<string, string> Designs { get; set; } = [];
     /// <summary>What sticks on single cases, by game (Sticker.Text).</summary>
     public Dictionary<string, string> Stickers { get; set; } = [];
+    /// <summary>What sticks on all cases without stickers of their own; null: only what the design brings along. LookStickers: the same for saved looks, by name.</summary>
+    public string? CommonStickers { get; set; }
+    public Dictionary<string, string> LookStickers { get; set; } = [];
     /// <summary>How the last disc for a friend was packed (Wrapping.Code).</summary>
     public string Wrapping { get; set; } = "";
     public string WrappingStickers { get; set; } = "";
@@ -70,7 +73,7 @@ public sealed class Settings
     private static Settings Load()
     {
         var s = Paths.Load<Settings>(Paths.File("settings.json")) ?? new Settings();
-        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3); s.Designs ??= []; s.Stickers ??= []; s.Themes ??= []; s.Design ??= ""; s.OwnBackdrop ??= ""; s.SeenNews ??= "";
+        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3); s.Designs ??= []; s.Stickers ??= []; s.LookStickers ??= []; s.Themes ??= []; s.Design ??= ""; s.OwnBackdrop ??= ""; s.SeenNews ??= "";
         Text.Use(s.Language);
         return s;
     }

@@ -231,6 +231,11 @@ public class Dialog : Panel
     }
     /// <summary>A click beside the card.</summary>
     protected virtual void Beside() => Close();
+    /// <summary>What closing would lose, asked each time; null: nothing. Esc, a controller's B and a click beside the card then ask first.</summary>
+    protected Func<(string Title, string Text)?>? Loses { get; set; }
+    private bool meant;
+    /// <summary>Closes it without a question.</summary>
+    protected void Leave() { meant = true; Close(); }
     private bool closing;
     public Dialog(string? title, Control content, params (string Name, Action? Do)[] buttons) : this(title, content, 440, buttons) { }
     public Dialog(string? title, Control content, double width, params (string Name, Action? Do)[] buttons)
@@ -289,6 +294,11 @@ public class Dialog : Panel
     public virtual void Close()
     {
         if (closing) return;
+        if (!meant && Loses?.Invoke() is { } q)
+        {
+            MainWindow.Now.Show(new Dialog(q.Title, Kit.T(q.Text, 14.5, FontWeight.Normal, 0.8, true), (L("Weitermachen", "Keep Going"), null), (L("Verwerfen", "Discard"), Leave)));
+            return;
+        }
         closing = true;
         IsHitTestVisible = false;
         MainWindow.Now.Gone(this);

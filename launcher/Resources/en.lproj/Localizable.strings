@@ -1652,7 +1652,7 @@
 "Wie alle anderen" = "Like All Others";
 "Hülle" = "Case";
 "Oberfläche" = "Finish";
-"Sticker" = "Sticker";
+"Sticker" = "Stickers";
 "Rücken mit Namen" = "Spine with name";
 "Gebraucht" = "Worn";
 "Themes" = "Themes";
@@ -1746,8 +1746,6 @@
 "Öffnen …" = "Open…";
 "%@, von %@" = "%@, from %@";
 "„%@“" = "“%@”";
-"Aussuchen …" = "Choose…";
-"%lld auf der Hülle …" = "%lld on the case…";
 "Sticker aufkleben …" = "Add Stickers…";
 "Alle abziehen" = "Peel All Off";
 "Abziehen" = "Peel off";
@@ -1769,7 +1767,6 @@
 "Größe und Drehung" = "Size and rotation";
 "Die Pfeiltasten schieben ihn. Enter lässt ihn los." = "The arrow keys move it. Enter lets go.";
 "Zieh ihn, wohin du willst." = "Drag it wherever you like.";
-"Sticker aufkleben" = "Add Stickers";
 "Gestalten" = "Customize";
 "Sticker, Hülle und Titelbild" = "Stickers, case and cover";
 "Funken" = "Sparkles";
@@ -1796,3 +1793,9 @@
 "Berichte senden" = "Send Reports";
 "Absturzberichte senden" = "Send crash reports";
 "Wo im Programm es passiert ist, die Version und dein System. Ohne Namen, Spiele oder Konto." = "Where in the program it happened, the version and your system. No names, games or account.";
+"Teilen abbrechen?" = "Stop sharing?";
+"Dein Paket geht verloren." = "Your package will be lost.";
+"Verwerfen" = "Discard";
+"Änderungen verwerfen?" = "Discard your changes?";
+"Deine Hülle bleibt dann, wie sie war." = "Your case then stays the way it was.";
+"Spiel nach vorn holen" = "Bring the game to the front";

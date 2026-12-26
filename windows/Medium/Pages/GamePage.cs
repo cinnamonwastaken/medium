@@ -44,14 +44,14 @@ public sealed class GamePage : Page
     private bool here, been;
     public override void Came()
     {
-        Library.Now.Changed += Refresh; Launcher.Now.Changed += Paint; here = true;
+        Library.Now.Changed += Refresh; Launcher.Now.Changed += Paint; Launcher.Now.Seen += Paint; here = true;
         if (been) Refresh();   // it may have been installed or played while another page was in front
         been = true;
         if (Settings.Now.SteamHead != SteamHead.Never && game is { Store: Store.Steam, Installed: true }) _ = Warm();
         // Somebody who stays for a moment will probably play.
         async Task Warm() { await Task.Delay(900); if (here) Boost.WarmSteam(); }
     }
-    public override void Left() { here = false; Library.Now.Changed -= Refresh; Launcher.Now.Changed -= Paint; }
+    public override void Left() { here = false; Library.Now.Changed -= Refresh; Launcher.Now.Changed -= Paint; Launcher.Now.Seen -= Paint; }
     public override void WindowActive(bool yes) { if (Case is null) return; Case.WindowActive = yes; if (yes) { Case.Show(game); Case.Wake(); } }
     private void Refresh() { var before = game.SteamId; game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Case?.Show(game); Paint(); if (before is null && game.SteamId is not null) { body.Children.Clear(); _ = Load(); } }
 
@@ -114,7 +114,7 @@ public sealed class GamePage : Page
     {
         var all = new List<(string, string, Action)>
         {
-            ("sticker", L("Sticker aufkleben …", "Add Stickers…"), () => Window.Show(new StickerDialog(game, CaseDesign.Of(game), Sticker.Of(game), s => { Sticker.Set(game, s); Case?.Show(game); }))),
+            ("sticker", L("Sticker aufkleben …", "Add Stickers…"), () => Window.Show(new Designer(game, sticks: true))),
             ("wand.and.stars", L("Hülle gestalten …", "Design Case…"), () => Window.Show(new Designer(game))),
             ("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Pick.Cover(game))
         };

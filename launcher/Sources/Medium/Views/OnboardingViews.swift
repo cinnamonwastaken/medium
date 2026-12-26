@@ -97,7 +97,7 @@ struct WelcomeView: View {
     @State private var all = false
     private var short: Bool { renewed && !all }
     var close: () -> Void = {}
-    private enum Step: Int, CaseIterable { case hello, who, genres, tags, company, pace, mood, input, steam, runtime, picks }
+    private enum Step: Int, CaseIterable { case hello, who, genres, tags, company, pace, mood, input, steam, runtime, reports, picks }
 
     @Environment(LibraryStore.self) private var store
     @Environment(Navigation.self) private var nav
@@ -107,6 +107,7 @@ struct WelcomeView: View {
     @State private var signedIn = false
     @State private var searching = false
     @State private var settingUpJunior = false
+    @State private var reports = CrashReports.wanted
     /// The answer the trackpad preset was last matched to.
     @State private var input: Taste.Input?
     @FocusState private var typing: Bool
@@ -259,6 +260,7 @@ struct WelcomeView: View {
         case .tags: store.taste.tags.isEmpty
         case .input: store.taste.input == nil
         case .steam: !signedIn
+        case .reports: reports == nil
         default: false
         }
         return step == .picks ? L("Los geht’s") : open ? L("Überspringen") : L("Weiter")
@@ -268,6 +270,7 @@ struct WelcomeView: View {
         // One page leaves at a time.
         guard let next = Step(rawValue: step.rawValue + by), ready.shownAt != nil else { return }
         if step == .input { matchTrackpad() }
+        if step == .reports, by > 0, reports == nil { answer(false) }   // passed over is a no
         if step == .steam { Task { await store.refreshPicks() } }   // ready when the last page shows
         Haptics.snap()
         ready.shows(at: nil); settled = false; typing = false
@@ -299,6 +302,16 @@ struct WelcomeView: View {
         Changelog.read()
         didOnboard = true
         close()
+    }
+
+    private func answer(_ yes: Bool) {
+        reports = yes
+        UserDefaults.standard.set(yes, forKey: Preferences.Key.crashReports); CrashReports.follow()
+    }
+    private enum ReportAnswer: Identifiable, CaseIterable {
+        case yes, no
+        var id: Self { self }
+        var title: String { self == .yes ? L("Berichte senden") : L("Nein, danke") }
     }
 
     private func matchTrackpad() {
@@ -373,6 +386,18 @@ struct WelcomeView: View {
             }
         case .steam: steam
         case .runtime: runtime
+        case .reports:
+            Question(title: L("Hilfst du mit, Abstürze zu beheben?"), text: L("Wenn Medium abstürzt, kann es einen Bericht schicken: wo im Programm es passiert ist, welche Version von Medium und welches System läuft.")) {
+                VStack(alignment: .leading, spacing: 24) {
+                    Choices(options: ReportAnswer.allCases, arrangement: .list, single: true, takesFocus: true, title: \.title, detail: { _ in "" }) { reports == ($0 == .yes) } pick: { v, chosen in
+                        answer(v == .yes)
+                        if chosen { goOn(from: .reports) }
+                    }
+                    .padding(.leading, -18)
+                    Text("Nicht dabei sind dein Name, deine Spiele, dein Steam-Konto oder Bilder. Die Berichte liegen bei Sentry in der EU. Ändern kannst du das jederzeit in den Einstellungen.")
+                        .font(.ui(14)).foregroundStyle(QuietStyle()).frame(maxWidth: 520, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                }
+            }
         case .picks: picks
         }
     }

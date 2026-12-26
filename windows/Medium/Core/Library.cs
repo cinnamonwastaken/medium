@@ -366,15 +366,51 @@ public sealed partial class Launcher
         });
     }
 
+    /// <summary>Steam's games that run right now, by number, also those Medium did not start.</summary>
+    private HashSet<int> open = [];
+    /// <summary>Steam started or ended a game. Not `Changed`: a small game in the background must not hold anything up.</summary>
+    public event Action? Seen;
+    public bool Runs(Game g) => Running?.Id == g.Id && !Starting || g is { Store: Store.Steam, SteamId: { } id } && open.Contains(id);
+
+    /// <summary>Looks at Steam's notes in the registry every few seconds, as long as Medium is open.</summary>
+    public async void Follow()
+    {
+        while (OperatingSystem.IsWindows())
+        {
+            var ids = Library.Now.Games.Where(g => g is { Store: Store.Steam, Installed: true, SteamId: not null }).Select(g => g.SteamId!.Value).ToList();
+            var now = await Task.Run(() => SteamAlive() ? Open(new WindowsRegistry(), ids) : []);
+            if (!now.SetEquals(open)) { open = now; Seen?.Invoke(); }
+            await Task.Delay(4000);
+        }
+    }
+    internal static HashSet<int> Open(IRegistry r, IEnumerable<int> ids) => [.. ids.Where(id => Noted(r, id))];
+    // RunningAppID holds one game only; with two open the other place still knows.
+    private static bool Noted(IRegistry r, int id) => r.Text("HKCU", @"Software\Valve\Steam", "RunningAppID") == $"{id}" || r.Text("HKCU", $@"Software\Valve\Steam\Apps\{id}", "Running") == "1";
+    /// <summary>After a crash Steam's notes stay as they were.</summary>
+    private static bool SteamAlive()
+    {
+        if (!int.TryParse(new WindowsRegistry().Text("HKCU", @"Software\Valve\Steam\ActiveProcess", "pid"), out var pid) || pid == 0) return false;
+        try { using var p = Process.GetProcessById(pid); return p.ProcessName.Equals("steam", StringComparison.OrdinalIgnoreCase); } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
+    }
+
+    /// <summary>The game's window comes to the front.</summary>
+    public async Task BringForward(Game g)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        await Task.Run(() =>
+        {
+            foreach (var id in Programs(g))
+                try { using var p = Process.GetProcessById(id); if (p.MainWindowHandle is var w && w != 0) { if (IsIconic(w)) ShowWindow(w, 9); SetForegroundWindow(w); return; } } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+        });
+    }
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsIconic(IntPtr w);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool ShowWindow(IntPtr w, int how);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetForegroundWindow(IntPtr w);
+
     private bool Alive(Game g)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        if (g.Store == Store.Steam)
-        {
-            // RunningAppID holds one game only; with two open the other place still knows.
-            var r = new WindowsRegistry();
-            return r.Text("HKCU", @"Software\Valve\Steam", "RunningAppID") == $"{g.SteamId}" || r.Text("HKCU", $@"Software\Valve\Steam\Apps\{g.SteamId}", "Running") == "1";
-        }
+        if (g.Store == Store.Steam) return g.SteamId is { } steam && Noted(new WindowsRegistry(), steam);
         try { if (process is { HasExited: false }) return true; } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
         // While the program seen last still runs, there is no need to go through every process on the PC.
         if (seen is { } s && ReferenceEquals(s.Game, g) && Program(s.Id) == s.Path) return true;

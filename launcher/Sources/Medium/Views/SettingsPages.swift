@@ -210,7 +210,7 @@ struct LookSettings: View {
 
     /// Without a picture of one's own that choice first asks for it.
     private var background: Binding<BackdropStyle> { Binding { backdrop } set: { if $0 == .own, picture.isEmpty { picking = true } else { backdrop = $0 } } }
-    private func isOn(_ t: LookTheme) -> Bool { t.design == Designs.shared.common && t.shelf == Designs.shared.shelf }
+    private func isOn(_ t: LookTheme) -> Bool { t.design == Designs.shared.common && t.shelf == Designs.shared.shelf && t.stickers == Designs.shared.commonStickers }
 
     private func theme(_ t: LookTheme) -> some View {
         let on = isOn(t), h: CGFloat = 124

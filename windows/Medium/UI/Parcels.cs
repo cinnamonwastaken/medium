@@ -41,7 +41,7 @@ public sealed class SendDialog : Dialog
         mail.PointerPressed += (_, e) => { board.Choose(null); e.Handled = true; };
         board.Set(paper.Stickers, false); board.Wheel(this);
         var decoration = Kit.Col(14); decoration.IsVisible = false; decoration.VerticalAlignment = VerticalAlignment.Center;
-        var tray = new WrapPanel { Width = 9 * 46, Margin = new(-4, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }; foreach (var k in StickerBook.All) tray.Children.Add(StickerDialog.Tile(k.Id, 42, () => board.Stick(k.Id)));
+        var tray = new WrapPanel { Width = 9 * 46, Margin = new(-4, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }; foreach (var k in StickerBook.All) tray.Children.Add(StickerFaces.Tile(k.Id, 42, () => board.Stick(k.Id)));
         var colors = Kit.Row(2).Margin(-5, 0); var patterns = Kit.Row(2).Margin(-5, 0); var ribbon = new Panel();
         decoration.Children.Add(Kit.Col(6, Kit.T(L("Sticker", "Stickers"), 15, FontWeight.SemiBold), tray, Kit.Row(2, [.. board.Tools]).Margin(-10, 0)));
         decoration.Children.Add(Kit.Col(4, Kit.T(L("Papier", "Paper"), 15, FontWeight.SemiBold), colors, patterns));
@@ -67,7 +67,7 @@ public sealed class SendDialog : Dialog
             }
             if (!copied) say.Text = fits ? "" : L("Zu groß für einen Link. Als Datei passt es in jeden Chat.", "Too big for a link. As a file it fits any chat.");
             below.Children.Add(say.Margin(0, 0, 8, 0));
-            if (copied) { Answer(L("Fertig", "Done"), true, () => { Close(); done?.Invoke(); }); return; }
+            if (copied) { Answer(L("Fertig", "Done"), true, () => { Leave(); done?.Invoke(); }); return; }
             Answer(L("Als Datei …", "As File…"), !fits, Save); if (fits) Answer(L("Link kopieren", "Copy Link"), true, Copy);
         }
         void Turn(bool on)
@@ -112,6 +112,7 @@ public sealed class SendDialog : Dialog
             try { await using (var to = await f.OpenWriteAsync()) { to.SetLength(0); await to.WriteAsync(System.Text.Encoding.UTF8.GetBytes(now.FileText)); } Seal(L("Gespeichert. Schick die Datei deinem Freund.", "Saved. Send the file to your friend.")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { say.Text = L("Dort ließ sich nichts speichern.", "Could not save there."); }
         }
+        Loses = () => copied ? null : (L("Teilen abbrechen?", "Stop sharing?"), L("Dein Paket geht verloren.", "Your package will be lost."));
         decorate.Press = () => Turn(true); Paint();
         foreach (var f in new[] { note, from }) f.TextChanged += (_, _) => { copied = false; Paint(); };
     }
@@ -240,7 +241,7 @@ public static class ParcelPicture
         }
         var g = p.Games.Count > 0 ? Parcel.Game(p.Games[0]) : MainWindow.Now.Home.Flow.Current ?? new Game { Id = "none", Name = "Medium" };
         var d = p.Design ?? CaseDesign.Of(g); var disc = (p.Shelf?.Disc ?? Settings.Now.ShelfDisc) && d.HasDisc; const double w = High * 2 / 3;
-        return (Case(g, d, High, disc, p.Stickers ?? (p.Kind == ParcelKind.Game ? Sticker.Of(g) : null)), disc ? w * 0.94 : 0, w * (0.5 + Handover.PageSlide - 0.68));
+        return (Case(g, d, High, disc, p.Stickers ?? (p.Kind == ParcelKind.Game ? Sticker.On(g) : null)), disc ? w * 0.94 : 0, w * (0.5 + Handover.PageSlide - 0.68));
     }
     public static DesignStage Case(Game g, CaseDesign d, double high, bool disc, IReadOnlyList<Sticker>? stickers = null)
     {

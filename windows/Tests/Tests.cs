@@ -519,6 +519,22 @@ public class PictureTests
     }
     [Fact] public void Names_of_looks_stay_free() { Assert.Equal("A", LookTheme.Free("A", _ => false)); Assert.Equal("A 3", LookTheme.Free("A", n => n is "A" or "A 2")); }
     [Fact] public void Every_sticker_has_its_picture() => Assert.All(Enum.GetValues<CaseSticker>().Where(s => s != CaseSticker.None), s => Assert.True(Icon.Exists(CaseDesign.Look(s)!.Value.Icon)));
+    [Fact] public void Stickers_for_all_games_show_where_a_case_has_none()
+    {
+        var s = Settings.Now; var g = new Game { Id = "test:stickers", Name = "A" }; var was = (s.CommonStickers, s.Stickers, s.Designs);
+        try
+        {
+            s.CommonStickers = "star:0,500,300,0"; Assert.Equal(0, Sticker.On(g)!.Single().X);
+            s.Stickers = new() { [g.Id] = "" }; Assert.Empty(Sticker.On(g)!);   // peeled off on purpose
+            s.Stickers = []; s.Designs = new() { [g.Id] = "M1-metal-17181C-gloss-nospine-star-new-gold" }; Assert.Null(Sticker.On(g));   // its design brings one along
+        }
+        finally { (s.CommonStickers, s.Stickers, s.Designs) = was; }
+    }
+    [Fact] public void Games_started_in_Steam_are_seen()
+    {
+        var r = new FakeRegistry(); r.All[@"HKCU\Software\Valve\Steam"] = new() { ["RunningAppID"] = "10" }; r.All[@"HKCU\Software\Valve\Steam\Apps\20"] = new() { ["Running"] = "1" }; r.All[@"HKCU\Software\Valve\Steam\Apps\30"] = new() { ["Running"] = "0" };
+        Assert.Equal([10, 20], Launcher.Open(r, [10, 20, 30, 40]).Order());
+    }
     [Fact] public void Designs_travel_as_text()
     {
         const string code = "M1-metal-17181C-gloss-nospine-star-new-gold";   // the same one as in the Mac's tests

@@ -152,11 +152,13 @@ public static class Updater
 
 /// <summary>Asked once. Leaving without an answer is a no.</summary>
 public sealed class ReportQuestion() : Dialog(L("Hilfst du mit, Abstürze zu beheben?", "Help fix crashes?"),
-    Kit.Col(12, Kit.T(L("Wenn Medium abstürzt, kann es einen Bericht schicken: wo im Programm es passiert ist, welche Version von Medium und welches System läuft.", "When Medium crashes, it can send a report: where in the program it happened, and which version of Medium and which system you use."), 14, FontWeight.Normal, 0.9, true),
-        Kit.T(L("Nicht dabei sind dein Name, deine Spiele, dein Steam-Konto oder Bilder. Die Berichte liegen bei Sentry in der EU. Ändern kannst du das jederzeit in den Einstellungen.", "Your name, your games, your Steam account and pictures are never in it. The reports are kept by Sentry in the EU. You can change this in Settings at any time."), 14, FontWeight.Normal, 0.62, true)),
+    Kit.Col(12, Kit.T(What, 14, FontWeight.Normal, 0.9, true),
+        Kit.T(Not, 14, FontWeight.Normal, 0.62, true)),
     (L("Berichte senden", "Send Reports"), () => Answer(true)), (L("Nein, danke", "No, Thanks"), () => Answer(false)))
 {
-    private static void Answer(bool yes) { Settings.Now.CrashReports = yes; Settings.Save(false); Reports.Follow(yes); }
+    internal static string What => L("Wenn Medium abstürzt, kann es einen Bericht schicken: wo im Programm es passiert ist, welche Version von Medium und welches System läuft.", "When Medium crashes, it can send a report: where in the program it happened, and which version of Medium and which system you use.");
+    internal static string Not => L("Nicht dabei sind dein Name, deine Spiele, dein Steam-Konto oder Bilder. Die Berichte liegen bei Sentry in der EU. Ändern kannst du das jederzeit in den Einstellungen.", "Your name, your games, your Steam account and pictures are never in it. The reports are kept by Sentry in the EU. You can change this in Settings at any time.");
+    internal static void Answer(bool yes) { Settings.Now.CrashReports = yes; Settings.Save(false); Reports.Follow(yes); }
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);

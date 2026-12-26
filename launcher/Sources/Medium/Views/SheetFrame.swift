@@ -3,6 +3,8 @@ import SwiftUI
 extension EnvironmentValues {
     /// A sheet with steps: Esc and the controller's B go one step back instead of closing it. The cross always closes.
     @Entry var sheetBack: (() -> Void)?
+    /// A sheet with something to lose: the cross and Esc ask before it closes (`asksBeforeLeaving`).
+    @Entry var sheetLeave: (() -> Void)?
 }
 
 /// Every sheet's frame: title and a close button on top, plain content, the buttons at the bottom.
@@ -10,6 +12,7 @@ extension EnvironmentValues {
 struct SheetFrame<Content: View, Footer: View>: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.sheetBack) private var back
+    @Environment(\.sheetLeave) private var leave
     var title: String
     var subtitle: String?
     var width: CGFloat
@@ -37,7 +40,7 @@ struct SheetFrame<Content: View, Footer: View>: View {
                     }
                 }
                 Spacer(minLength: 0)
-                SheetCloseButton(back: back) { dismiss() }
+                SheetCloseButton(back: back) { if let leave { leave() } else { dismiss() } }
             }
             .padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 20)
             if height == nil {
@@ -113,7 +116,7 @@ extension SheetFrame where Footer == EmptyView {
     }
 }
 
-private struct SheetCloseButton: View {
+struct SheetCloseButton: View {
     var back: (() -> Void)?
     var action: () -> Void
     @State private var hovering = false

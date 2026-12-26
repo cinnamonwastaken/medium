@@ -49,6 +49,14 @@ public readonly record struct Sticker
 
     /// <summary>What the user has put on this case. null: nothing of its own; an empty list: not even the sticker all others have.</summary>
     public static IReadOnlyList<Sticker>? Of(Game g) => Settings.Now.Stickers.TryGetValue(g.Id, out var t) ? Read(t) : null;
+    /// <summary>What is seen on this case: its own, else those for all games. As text, null: only what the design brings along.</summary>
+    public static string? Shown(Game g)
+    {
+        var s = Settings.Now;
+        if (s.Stickers.TryGetValue(g.Id, out var mine)) return mine;
+        return CaseDesign.HasOwn(g) && CaseDesign.Of(g).Sticker != CaseSticker.None ? null : s.CommonStickers;
+    }
+    public static IReadOnlyList<Sticker>? On(Game g) => Shown(g) is { } t ? Read(t) : null;
     public static void Set(Game g, IReadOnlyList<Sticker>? all)
     {
         // A new table instead of a changed one: pictures are drawn on other threads and look in here meanwhile.
@@ -60,7 +68,10 @@ public readonly record struct Sticker
     public static void Peel(string kind)
     {
         var s = Settings.Now;
-        s.Stickers = s.Stickers.ToDictionary(p => p.Key, p => Text(Read(p.Value).Where(t => t.Kind != kind))); Settings.Save();
+        string Less(string text) => Text(Read(text).Where(t => t.Kind != kind));
+        s.Stickers = s.Stickers.ToDictionary(p => p.Key, p => Less(p.Value)); s.LookStickers = s.LookStickers.ToDictionary(p => p.Key, p => Less(p.Value));
+        if (s.CommonStickers is { } c) s.CommonStickers = Less(c);
+        Settings.Save();
     }
 }
 

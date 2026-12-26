@@ -129,6 +129,8 @@ struct LookTheme: Identifiable, Equatable {
     var title: String
     var design: CaseDesign
     var shelf: Shelf
+    /// What sticks on every case with it; nil: only what the design brings along.
+    var stickers: [Sticker]?
 
     /// One saved by hand, as it is kept: design, shelf, name.
     var line: String { "\(design.code)|\(shelf.code)|\(title)" }
@@ -163,6 +165,8 @@ final class Designs {
     private(set) var own: [String: CaseDesign]
     /// What the user has put on single cases. An empty list: there is nothing on this one, not even the sticker all others have.
     private(set) var stickers: [String: [Sticker]]
+    /// What sticks on all cases without stickers of their own. nil: only what the design brings along.
+    private(set) var commonStickers: [Sticker]?
     private(set) var shelf: Shelf
     /// Themes the user has saved.
     private(set) var saved: [LookTheme]
@@ -178,7 +182,9 @@ final class Designs {
         }
         own = (store.dictionary(forKey: "caseDesigns") as? [String: String] ?? [:]).compactMapValues(CaseDesign.init(code:))
         stickers = (store.dictionary(forKey: "caseStickers") as? [String: String] ?? [:]).mapValues { Sticker.read($0) }
-        saved = (store.stringArray(forKey: "lookThemes") ?? []).compactMap(LookTheme.init(line:))
+        commonStickers = store.string(forKey: "commonStickers").map { Sticker.read($0) }
+        let on = store.dictionary(forKey: "lookStickers") as? [String: String] ?? [:]
+        saved = (store.stringArray(forKey: "lookThemes") ?? []).compactMap(LookTheme.init(line:)).map { var t = $0; t.stickers = on[t.title].map { Sticker.read($0) }; return t }
         base = store.string(forKey: "lookBase")
         func read<T: RawRepresentable>(_ k: String, _ other: T) -> T where T.RawValue == String { store.string(forKey: k).flatMap(T.init) ?? other }
         let s = Shelf()
@@ -190,6 +196,16 @@ final class Designs {
 
     /// nil: none of its own.
     func stickers(of e: CatalogEntry) -> [Sticker]? { stickers[Self.key(e.appID, e.name)] }
+    /// What is seen on this case: its own, else those for all games.
+    func shown(on e: CatalogEntry) -> [Sticker]? {
+        let key = Self.key(e.appID, e.name)
+        if let mine = stickers[key] { return mine }
+        return own[key].map { $0.sticker != .none } == true ? nil : commonStickers
+    }
+    func set(common all: [Sticker]?) {
+        guard commonStickers != all else { return }
+        commonStickers = all; store.set(all.map(Sticker.text), forKey: "commonStickers"); CoverPictures.shared.clear()
+    }
     func set(stickers all: [Sticker]?, for key: String) {
         guard stickers[key] != all else { return }
         stickers[key] = all; store.set(stickers.mapValues(Sticker.text), forKey: "caseStickers"); CoverPictures.shared.clear()
@@ -198,6 +214,9 @@ final class Designs {
     func peel(_ kind: String) {
         stickers = stickers.mapValues { $0.filter { $0.kind != kind } }
         store.set(stickers.mapValues(Sticker.text), forKey: "caseStickers"); CoverPictures.shared.clear()
+        if let all = commonStickers { set(common: all.filter { $0.kind != kind }) }
+        for i in saved.indices { saved[i].stickers?.removeAll { $0.kind == kind } }
+        keep()
     }
 
     func set(_ d: CaseDesign) { guard d != common else { return }; common = d; store.set(d.code, forKey: "caseDesign"); CoverPictures.shared.clear() }
@@ -215,25 +234,30 @@ final class Designs {
     }
     /// Saves what stands on the shelf now. The same name replaces the older one.
     func save(as name: String) {
-        guard let t = LookTheme(line: LookTheme(id: "", title: name, design: common, shelf: shelf).line) else { return }
+        guard var t = LookTheme(line: LookTheme(id: "", title: name, design: common, shelf: shelf).line) else { return }
+        t.stickers = commonStickers
         saved.removeAll { $0.title == name }; saved.append(t); keep(); stand(on: t)
     }
     /// Puts what stands on the shelf now into a saved theme, or gives it another name. It keeps its place.
     func change(_ t: LookTheme, to name: String? = nil) {
         guard let i = saved.firstIndex(where: { $0.id == t.id }) else { return }
         let free = LookTheme.free(name ?? t.title) { n in saved.contains { $0.id != t.id && $0.title == n } }
-        guard let new = LookTheme(line: LookTheme(id: "", title: free, design: common, shelf: shelf).line) else { return }
+        guard var new = LookTheme(line: LookTheme(id: "", title: free, design: common, shelf: shelf).line) else { return }
+        new.stickers = commonStickers
         saved[i] = new; keep(); stand(on: new)
     }
     /// One from somebody else. It never replaces an own one.
     @discardableResult func add(_ name: String, _ design: CaseDesign, _ s: Shelf) -> LookTheme? {
-        if let t = (LookTheme.all + saved).first(where: { $0.design == design && $0.shelf == s }) { return t }
+        if let t = (LookTheme.all + saved).first(where: { $0.design == design && $0.shelf == s && $0.stickers == nil }) { return t }
         guard let t = LookTheme(line: LookTheme(id: "", title: LookTheme.free(name) { n in (LookTheme.all + saved).contains { $0.title == n } }, design: design, shelf: s).line) else { return nil }
         saved.append(t); keep()
         return t
     }
     func drop(_ t: LookTheme) { saved.removeAll { $0.id == t.id }; keep(); if base == t.title { stand(on: nil) } }
     private func stand(on t: LookTheme?) { base = t.flatMap { t in saved.contains { $0.id == t.id } ? t.title : nil }; store.set(base, forKey: "lookBase") }
-    private func keep() { store.set(saved.map(\.line), forKey: "lookThemes") }
-    func use(_ t: LookTheme) { set(t.design); set(t.shelf); stand(on: t) }
+    private func keep() {
+        store.set(saved.map(\.line), forKey: "lookThemes")
+        store.set(Dictionary(saved.compactMap { t in t.stickers.map { (t.title, Sticker.text($0)) } }) { a, _ in a }, forKey: "lookStickers")
+    }
+    func use(_ t: LookTheme) { set(t.design); set(common: t.stickers); set(t.shelf); stand(on: t) }
 }

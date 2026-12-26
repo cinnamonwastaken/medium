@@ -81,6 +81,7 @@ struct SendSheet: View {
                 }
             }
         }
+        .asksBeforeLeaving(!copied, L("Teilen abbrechen?"), L("Dein Paket geht verloren."))
         .onAppear { if parcel.from.isEmpty { parcel.from = store.taste.name } }
         .onChange(of: parcel.note) { if parcel.note.count > Parcel.longNote { parcel.note = String(parcel.note.prefix(Parcel.longNote)) } }
         .onChange(of: ready) { copied = false }
@@ -338,7 +339,7 @@ private struct ParcelShow: View {
             .accessibilityHidden(true)
         } else {
             let e = parcel.games.first.map { store.entry($0) } ?? store.homeGames.first
-            CaseShow(entry: e, design: parcel.design ?? e.map { Designs.shared.of($0) } ?? CaseDesign(), stickers: parcel.stickers ?? (parcel.kind == .game ? e.flatMap { Designs.shared.stickers(of: $0) } : nil), shelf: parcel.shelf, height: Self.high)
+            CaseShow(entry: e, design: parcel.design ?? e.map { Designs.shared.of($0) } ?? CaseDesign(), stickers: parcel.stickers ?? (parcel.kind == .game ? e.flatMap { Designs.shared.shown(on: $0) } : nil), shelf: parcel.shelf, height: Self.high)
         }
     }
 }

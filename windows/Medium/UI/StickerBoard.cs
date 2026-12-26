@@ -129,7 +129,7 @@ internal sealed class Stuck : Tap, ICustomHitTest
     private Stuck(Sticker s, double wide, double high, Image face) : base(face, Look.Picture, null)
     {
         this.wide = wide; this.high = high; this.face = face;
-        face.Source = StickerDialog.Face(s.Kind, 384); face.RenderTransformOrigin = RelativePoint.Center; face.Effect = shadow; RenderOptions.SetBitmapInterpolationMode(face, BitmapInterpolationMode.HighQuality);
+        face.Source = StickerFaces.Face(s.Kind, 384); face.RenderTransformOrigin = RelativePoint.Center; face.Effect = shadow; RenderOptions.SetBitmapInterpolationMode(face, BitmapInterpolationMode.HighQuality);
         Avalonia.Automation.AutomationProperties.SetName(this, StickerBook.Title(s.Kind));
         Now = s; Lift(0, false);
     }

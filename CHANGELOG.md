@@ -2,6 +2,13 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.5.0 (2026-12-26)
+
+- **A studio for your cases**: Designing a case now fills the whole window: a large case on one side, its parts and stickers on the other.
+- **Stickers anywhere**: Put them where you like, also on the spine and the edges. That works for one game and now also for all of them at once, and your saved looks keep them.
+- **Medium sees what is running**: A game you started in Steam itself now says “Running”. Click it and the game comes to the front.
+- **Nothing lost by accident**: Sharing and designing ask before they close. The introduction now also asks about crash reports.
+
 ## 1.4.0 (2026-12-26)
 
 - **Help fix crashes**: If you like, Medium sends a report when it crashes: only where in the program it happened, the version and your system. It asks first, and the switch is in Settings.

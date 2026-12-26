@@ -22,46 +22,150 @@ struct DesignSheet: View {
     @State private var note: String?
 
     @State private var sending: Parcel?
-    /// Only of a single game.
-    @State private var stickers: [Sticker]?
-    @State private var sticking = false
+    private enum Side: Hashable { case shape, stickers }
+    @State private var side: Side
+    @State private var board: StickerBoard
+    /// The case without stickers, for the time they are being moved on it.
+    @State private var bare: CGImage?
+    @State private var own: [String] = []
+    @State private var picking = false
+    @State private var dropping = false
+    @State private var removing: String?
+    @AppStorage("stickerCutOut") private var cutOut = true
+    private let begin: [Sticker], first: CaseDesign
+    /// These cases have stickers of their own already, not only what the design brings along.
+    private let hadOwn: Bool
 
-    init(game: CatalogEntry?) {
-        self.game = game
-        _draft = State(initialValue: game.map { Designs.shared.of($0) } ?? Designs.shared.common)
-        _stickers = State(initialValue: game.flatMap { Designs.shared.stickers(of: $0) })
+    init(game: CatalogEntry?, sticks: Bool = false) {
+        self.init(game, design: game.map { Designs.shared.of($0) } ?? Designs.shared.common, stickers: game.map { Designs.shared.shown(on: $0) } ?? Designs.shared.commonStickers,
+                  hadOwn: game.map { Designs.shared.stickers(of: $0) != nil } ?? (Designs.shared.commonStickers != nil), sticks: sticks)
     }
-    init(look: LookTheme) { self.look = look; _draft = State(initialValue: look.design) }
-    init(gift: CatalogEntry) { game = gift; isGift = true; _draft = State(initialValue: Designs.shared.of(gift)); _stickers = State(initialValue: Designs.shared.stickers(of: gift)) }
+    init(look: LookTheme) { self.init(nil, design: look.design, stickers: look.stickers, hadOwn: look.stickers != nil); self.look = look }
+    init(gift: CatalogEntry) { self.init(gift, design: Designs.shared.of(gift), stickers: Designs.shared.shown(on: gift), hadOwn: true); isGift = true }
+    private init(_ game: CatalogEntry?, design: CaseDesign, stickers: [Sticker]?, hadOwn: Bool, sticks: Bool = false) {
+        self.game = game; self.hadOwn = hadOwn; first = design
+        begin = stickers ?? Sticker(design.sticker).map { [$0] } ?? []
+        _draft = State(initialValue: design); _side = State(initialValue: sticks ? .stickers : .shape); _board = State(initialValue: StickerBoard(begin))
+    }
 
     private var shown: CatalogEntry? { game ?? store.homeGames.first }
     private var hasOwn: Bool { !isGift && game.map { Designs.shared.own[Designs.key($0.appID, $0.name)] != nil || Designs.shared.stickers(of: $0) != nil } ?? false }
-    private let high: CGFloat = 324
 
     var body: some View {
-        SheetFrame(isGift ? L("Hülle verschenken") : look != nil ? L("Look bearbeiten") : game == nil ? L("Hüllen gestalten") : L("Hülle gestalten"), subtitle: look?.title ?? game?.name ?? L("Für alle Spiele, die keine eigene haben."), width: 880) {
-            HStack(alignment: .top, spacing: 40) {
-                DesignStage(picture: picture, print: draft.style.hasDisc && Designs.shared.shelf.showsDisc ? print : nil, design: draft, height: high)
-                    .frame(width: high * 2 / 3 * 1.36, height: high + 48, alignment: .topLeading)
-                VStack(alignment: .leading, spacing: 18) { parts }.frame(maxWidth: .infinity, alignment: .leading)
+        WindowFrame(title: isGift ? L("Hülle verschenken") : look != nil ? L("Look bearbeiten") : game == nil ? L("Hüllen gestalten") : L("Hülle gestalten"), subtitle: look?.title ?? game?.name ?? L("Für alle Spiele, die keine eigene haben.")) { room in
+            let high = min((room.height - 10) / 1.17, (room.width - 520) / 0.907)   // its reflection stays above the buttons
+            HStack(alignment: .center, spacing: 40) {
+                stage(high).frame(maxWidth: .infinity, maxHeight: .infinity)
+                VStack(alignment: .leading, spacing: 22) {
+                    ChoiceChips(selection: $side, choices: [(.shape, L("Hülle")), (.stickers, L("Sticker"))]).padding(.leading, -4)
+                    ZStack(alignment: .topLeading) {
+                        if side == .shape { VStack(alignment: .leading, spacing: 18) { parts }.transition(.opacity) } else { tray.transition(.opacity) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+                .frame(width: 480, height: min(room.height, 540), alignment: .topLeading)
             }
         } footer: {
-            Button("Überrasch mich", icon: "dice") { Haptics.snap(); withAnimation(.smooth(duration: 0.3)) { draft = .surprise(other: draft) } }.buttonStyle(SoftButtonStyle())
-            Button("Code kopieren") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(draft.code, forType: .string); say(L("Kopiert. Schick ihn jemandem mit Medium.")) }.buttonStyle(SoftButtonStyle())
-            Button("Code einfügen") {
-                if let d = CaseDesign(code: NSPasteboard.general.string(forType: .string) ?? "") { withAnimation(.smooth(duration: 0.3)) { draft = d }; note = nil } else { say(L("In der Zwischenablage ist kein Code für eine Hülle.")) }
-            }.buttonStyle(SoftButtonStyle())
+            if side == .shape {
+                Button("Überrasch mich", icon: "dice") { Haptics.snap(); take(.surprise(other: draft)) }.buttonStyle(SoftButtonStyle())
+                Button("Code kopieren") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(draft.code, forType: .string); say(L("Kopiert. Schick ihn jemandem mit Medium.")) }.buttonStyle(SoftButtonStyle())
+                Button("Code einfügen") {
+                    if let d = CaseDesign(code: NSPasteboard.general.string(forType: .string) ?? "") { take(d) } else { say(L("In der Zwischenablage ist kein Code für eine Hülle.")) }
+                }.buttonStyle(SoftButtonStyle())
+            } else if !board.on.isEmpty { Button("Alle abziehen") { board.clear() }.buttonStyle(SoftButtonStyle()) }
             if let note { Text(note).font(.ui(13)).foregroundStyle(QuietStyle()).lineLimit(2).transition(.opacity) }
             Spacer(minLength: 0)
             if hasOwn, let game { Button("Wie alle anderen") { let key = Designs.key(game.appID, game.name); Designs.shared.set(nil, for: key); Designs.shared.set(stickers: nil, for: key); dismiss() }.buttonStyle(SoftButtonStyle()) }
-            if isGift { Button("Einpacken") { sending = Parcel(kind: .gift, games: shown.map { [$0.parcelItem] } ?? [], design: draft, stickers: stickers) }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction) }
+            if isGift { Button("Einpacken") { board.letGo(); sending = Parcel(kind: .gift, games: shown.map { [$0.parcelItem] } ?? [], design: draft, stickers: board.stickers) }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction) }
             else { Button("Fertig") { save(); dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction) }
         }
-        .sheet(isPresented: $sticking) { if let game { StickerSheet(entry: game, design: draft, stickers: stickers) { stickers = $0 } } }
+        .asksBeforeLeaving(draft != first || board.stickers != begin, L("Änderungen verwerfen?"), L("Deine Hülle bleibt dann, wie sie war."))
         .sheet(item: $sending) { SendSheet($0) { dismiss() } }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { items in
+            for i in items { _ = i.loadObject(ofClass: URL.self) { u, _ in if let u { Task { @MainActor in add(u) } } } }
+            return !items.isEmpty
+        }
+        .picksFile(isPresented: $picking, kinds: ["png", "jpg", "jpeg", "heic", "webp", "gif", "tiff"], title: L("Eigenes Bild")) { add($0) }
+        .confirmationDialog("Dieses Bild wegwerfen?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }) {
+            Button("Wegwerfen", role: .destructive) { if let r = removing { throwAway(r) } }
+        } message: { Text("Es verschwindet auch von den Hüllen, auf denen es klebt. Dein eigenes Bild bleibt, wo es ist.") }
+        .onChange(of: side) { board.letGo(); note = nil }
         .task { await fetch() }
-        .task(id: "\(draft.code) \(ready) \(stickers.map(Sticker.text) ?? "-")") { await draw() }
+        .task { own = await Task.detached { StickerBook.own() }.value }
+        .task(id: "\(draft.code) \(ready) \(side == .shape ? Sticker.text(board.stickers) : "-")") { await draw() }
     }
+
+    // MARK: The case
+
+    private func stage(_ high: CGFloat) -> some View {
+        let wide = high * 2 / 3, print = draft.style.hasDisc && Designs.shared.shelf.showsDisc ? print : nil
+        return ZStack(alignment: .topLeading) {
+            DesignStage(picture: side == .shape ? picture : bare, print: print, design: draft, height: high, still: side == .stickers)
+                .simultaneousGesture(TapGesture().onEnded { board.letGo() })
+            if side == .stickers { StickerLayer(board: board, wide: wide, high: high) }
+        }
+        .frame(width: wide * (print == nil ? 1 : 1.36), height: high + 40, alignment: .topLeading)
+        .scaleEffect(dropping ? 1.02 : 1).animation(.smooth(duration: 0.2), value: dropping)
+    }
+
+    // MARK: Stickers
+
+    private var tray: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(50), spacing: 3), count: 9), alignment: .leading, spacing: 6) {
+                ForEach(StickerBook.all, id: \.id) { k in tile(k.id, k.title) }
+            }
+            .padding(.leading, -5)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 14) {
+                    Text("Eigene Bilder").font(.ui(15, .semibold))
+                    Spacer(minLength: 0)
+                    WordSwitch(title: L("Motiv freistellen"), isOn: $cutOut)
+                }
+                .frame(height: 30)
+                ScrollView(.horizontal) {
+                    HStack(spacing: 6) {
+                        Button { picking = true } label: {
+                            Icon("plus").font(.system(size: 17)).frame(width: 50, height: 50).background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous)).contentShape(Rectangle()).keyStop(corner: 12)
+                        }
+                        .buttonStyle(.plain).help(L("Eigenes Bild …")).accessibilityLabel(L("Eigenes Bild …"))
+                        if own.isEmpty { Text("Wähle ein Bild, oder zieh es hierher.").font(.ui(14)).foregroundStyle(QuietStyle()).padding(.leading, 8) }
+                        ForEach(own, id: \.self) { tile($0, L("Eigenes Bild")) }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                StickerTools(board: board).padding(.leading, -8)
+                Text(board.hint).font(.ui(14)).foregroundStyle(QuietStyle())
+            }
+        }
+    }
+    private func tile(_ kind: String, _ title: String) -> some View {
+        StickerTile(kind: kind, title: title, remove: StickerBook.isOwn(kind) ? { removing = kind } : nil) { stick(kind) }
+    }
+    private func stick(_ kind: String) {
+        guard board.on.count < Sticker.most else { say(L("Mehr als \(Sticker.most) Sticker passen nicht auf eine Hülle.")); return }
+        board.stick(kind); note = nil
+    }
+    private func add(_ u: URL) {
+        let cut = cutOut
+        Task {
+            do {
+                let kind = try await Task.detached(priority: .userInitiated) { try StickerBook.add(u, cutOut: cut) }.value
+                withAnimation(.smooth(duration: 0.25)) { own.removeAll { $0 == kind }; own.insert(kind, at: 0); side = .stickers }
+                try? await Task.sleep(for: .milliseconds(50))   // changing sides lets go of what was chosen
+                stick(kind)
+            } catch { say(L("Das Bild konnte nicht gelesen werden.")) }
+        }
+    }
+    private func throwAway(_ kind: String) {
+        withAnimation(.smooth(duration: 0.25)) { board.remove(kind); own.removeAll { $0 == kind } }
+        StickerBook.remove(kind); Designs.shared.peel(kind)
+    }
+
+    // MARK: Its parts
 
     @ViewBuilder private var parts: some View {
         part(L("Hülle"), draft.style.title) {
@@ -83,18 +187,6 @@ struct DesignSheet: View {
         }
         .disabled(!usesColor).opacity(usesColor ? 1 : 0.4)
         row(L("Oberfläche")) { ChoiceChips(selection: $draft.finish, choices: CaseFinish.allCases.map { ($0, $0.title) }) }
-        row(L("Sticker")) {
-            if game != nil {
-                let n = stickers?.count ?? (draft.sticker == .none ? 0 : 1)
-                Button(n == 0 ? L("Aussuchen …") : L("\(n) auf der Hülle …")) { sticking = true }.buttonStyle(SoftButtonStyle())
-            } else { HStack(spacing: 2) {
-                ForEach(CaseSticker.allCases) { s in
-                    pick(s.title, s == draft.sticker, inset: 4) { draft.sticker = s } label: {
-                        Icon(s.look?.icon ?? "xmark").font(.system(size: 15)).foregroundStyle(s.look.map { Color(cgColor: CoverPictures.color($0.color)).mix(with: .white, by: 0.2) } ?? .white).frame(width: 26, height: 26)
-                    }
-                }
-            } }
-        }
         HStack(spacing: 28) {
             // What a cartridge does not have stays in its place, quiet: the window keeps its size.
             WordSwitch(title: L("Rücken mit Namen"), isOn: $draft.spine).disabled(draft.style == .cartridge).opacity(draft.style == .cartridge ? 0.4 : 1)
@@ -137,8 +229,20 @@ struct DesignSheet: View {
     }
 
     private func say(_ text: String) { withAnimation(.smooth(duration: 0.2)) { note = text } }
+    /// A design brings one sticker along: it only goes on where nothing sticks yet.
+    private func take(_ d: CaseDesign) {
+        let s = Sticker(d.sticker)
+        withAnimation(.smooth(duration: 0.3)) { draft = d; draft.sticker = first.sticker }
+        if board.on.isEmpty, let s { board.set([s]) }
+        note = nil
+    }
     private func save() {
-        if let game { Designs.shared.set(draft == Designs.shared.common ? nil : draft, for: Designs.key(game.appID, game.name)); Designs.shared.set(stickers: stickers, for: Designs.key(game.appID, game.name)) } else { Designs.shared.set(draft) }
+        let on = board.stickers, own = hadOwn || on != begin ? on : nil
+        if let game {
+            let key = Designs.key(game.appID, game.name)
+            if draft != first { Designs.shared.set(draft == Designs.shared.common ? nil : draft, for: key) }
+            Designs.shared.set(stickers: own, for: key)
+        } else { Designs.shared.set(draft); Designs.shared.set(common: own) }
         if let look { Designs.shared.change(look) }
     }
 
@@ -158,12 +262,13 @@ struct DesignSheet: View {
     }
     private func draw() async {
         guard ready else { return }
-        let picture = art, name = shown?.name ?? "Medium", d = draft, on = game == nil ? nil : stickers
+        let picture = art, name = shown?.name ?? "Medium", d = draft, on = board.stickers
         async let round = disc(d)
-        let made = await Task.detached(priority: .userInitiated) { CoverPictures.draw(picture, wide: false, name: name, height: 360, design: d, stickers: on) }.value?.cg
+        let made = await Task.detached(priority: .userInitiated) { CoverPictures.draw(picture, wide: false, name: name, height: 640, design: d, stickers: on) }.value?.cg
+        let plain = await Task.detached(priority: .userInitiated) { CoverPictures.draw(picture, wide: false, name: name, height: 640, design: d, stickers: []) }.value?.cg
         let p = await round
         guard !Task.isCancelled else { return }
-        self.picture = made; print = p
+        self.picture = made; bare = plain; print = p
     }
 }
 
@@ -173,11 +278,13 @@ struct DesignStage: View {
     var print: CGImage?
     var design: CaseDesign
     var height: CGFloat
+    /// Stands straight: something is being moved on it.
+    var still = false
     @State private var at = CGPoint.zero
     @Environment(\.lessMotion) private var lessMotion
 
     var body: some View {
-        let w = height * 2 / 3, lean = lessMotion ? .zero : at
+        let w = height * 2 / 3, lean = lessMotion || still ? .zero : at
         ZStack(alignment: .topLeading) {
             CaseFace(image: picture, height: height)
                 .background {

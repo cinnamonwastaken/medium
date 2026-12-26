@@ -271,7 +271,7 @@ struct GameCaption: View {
                     Button(d.title, icon: "tray.and.arrow.down") { nav.go(.downloads) }.buttonStyle(PrimaryCapsuleButtonStyle())
                 } else if let lock = store.lock(entry) {
                     AskParentsButton(entry: entry, lock: lock)
-                } else if entry.gameID != nil || entry.installed {
+                } else if entry.gameID != nil || entry.installed || entry.runsOnMac {
                     PlayButton(entry: entry)
                 } else if large {
                     if entry.owned { InstallButton(entry: entry) } else { BuyButton(entry: entry) }
@@ -471,6 +471,10 @@ struct PlayButton: View {
             Button("Beenden", icon: "stop.fill") { store.stop(id) }
                 .buttonStyle(PrimaryCapsuleButtonStyle())
                 .help("Spiel beenden (⌘.)")
+        } else if let id = entry.appID, entry.runsOnMac {
+            Button("Läuft", icon: "play.fill") { MacGames.shared.bringForward(id) }
+                .buttonStyle(PrimaryCapsuleButtonStyle())
+                .help("Spiel nach vorn holen")
         } else {
             let starting = entry.gameID.map(store.launching.contains) == true
             Button {

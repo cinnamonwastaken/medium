@@ -735,7 +735,7 @@ final class CoverPictures {
 /// Rises with every change: what was looked up before is out of date.
     private(set) var version = 0
 
-    static func key(_ e: CatalogEntry, _ height: Int) -> String { "\(Designs.shared.of(e).code) \(Designs.shared.stickers(of: e).map { "(\(Sticker.text($0)))" } ?? "") \(height) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" }
+    static func key(_ e: CatalogEntry, _ height: Int) -> String { "\(Designs.shared.of(e).code) \(Designs.shared.shown(on: e).map { "(\(Sticker.text($0)))" } ?? "") \(height) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" }
     subscript(key: String) -> CGImage? { cache.object(forKey: key as NSString) }
 
     func load(_ e: CatalogEntry, _ height: Int) async {
@@ -747,7 +747,7 @@ final class CoverPictures {
         guard !Task.isCancelled else { return }
         let source = found?.image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(DecodedImage.init)
         let wide = found.map { art.header.contains($0.url) } ?? false
-        let name = e.name, design = Designs.shared.of(e), on = Designs.shared.stickers(of: e)
+        let name = e.name, design = Designs.shared.of(e), on = Designs.shared.shown(on: e)
         let drawn = await Task.detached(priority: .medium) { Self.draw(source, wide: wide, name: name, height: CGFloat(height), design: design, stickers: on) }.value
         guard let cg = drawn?.cg else { return }
         cache.setObject(cg, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
@@ -772,7 +772,7 @@ final class CoverPictures {
         let art = await SteamArt.assets(e.art)
         guard !Task.isCancelled, let found = await ArtworkCache.shared.first(of: art.portrait + art.header, .row, keep: false),
               let cg = found.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        let source = DecodedImage(cg: cg), wide = art.header.contains(found.url), design = Designs.shared.of(e), on = Designs.shared.stickers(of: e), now = version
+        let source = DecodedImage(cg: cg), wide = art.header.contains(found.url), design = Designs.shared.of(e), on = Designs.shared.shown(on: e), now = version
         let made = await Task.detached(priority: .utility) { Self.draw(source, wide: wide, name: nil, height: 90, design: design, stickers: on) }.value?.cg
         if now == version { small[e.art] = made }
     }

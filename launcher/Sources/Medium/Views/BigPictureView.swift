@@ -140,6 +140,7 @@ struct BigPictureView: View {
     }
 
     private func confirm(_ e: CatalogEntry) {
+        if let id = e.appID, e.runsOnMac { MacGames.shared.bringForward(id); return }
         if let id = e.gameID, store.isRunning(id) || store.launching.contains(id) { return }
         if e.gameID != nil || e.installed { store.play(e); return }
         // Installing starts on the game's page.
@@ -173,7 +174,7 @@ private struct BigShowcase: View {
     }
 
     private func state(_ e: CatalogEntry) -> String {
-        if let id = e.gameID, store.isRunning(id) { return L("Läuft") }
+        if e.runsOnMac || e.gameID.map(store.isRunning) == true { return L("Läuft") }
         if let id = e.gameID, store.launching.contains(id) { return L("Startet …") }
         if let d = store.download(for: e.appID), !d.isUpdate { return d.title }
         return e.gameID != nil || e.installed || !e.owned ? e.detail : e.detail + " · " + L("Nicht installiert")

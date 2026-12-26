@@ -1,6 +1,56 @@
 {
  "versions": [
   {
+   "version": "1.5.0",
+   "date": "2026-12-26",
+   "items": [
+    {
+     "icon": "wand.and.stars",
+     "en": [
+      "A studio for your cases",
+      "Designing a case now fills the whole window: a large case on one side, its parts and stickers on the other."
+     ],
+     "de": [
+      "Ein Studio für deine Hüllen",
+      "Hüllen gestaltest du jetzt im ganzen Fenster: links die große Hülle, rechts ihre Teile und Sticker."
+     ]
+    },
+    {
+     "icon": "sticker",
+     "en": [
+      "Stickers anywhere",
+      "Put them where you like, also on the spine and the edges. That works for one game and now also for all of them at once, and your saved looks keep them."
+     ],
+     "de": [
+      "Sticker, wo du willst",
+      "Kleb sie hin, wo du magst, auch auf den Rücken und den Rand. Das geht für ein Spiel und jetzt auch für alle zugleich, und deine gespeicherten Looks behalten sie."
+     ]
+    },
+    {
+     "icon": "play.fill",
+     "en": [
+      "Medium sees what is running",
+      "A game you started in Steam itself now says “Running”. Click it and the game comes to the front."
+     ],
+     "de": [
+      "Medium sieht, was läuft",
+      "Ein Spiel, das du direkt in Steam gestartet hast, zeigt jetzt „Läuft“. Ein Klick darauf holt es nach vorn."
+     ]
+    },
+    {
+     "icon": "checkmark.shield",
+     "en": [
+      "Nothing lost by accident",
+      "Sharing and designing ask before they close. The introduction now also asks about crash reports."
+     ],
+     "de": [
+      "Nichts geht aus Versehen verloren",
+      "Teilen und Gestalten fragen nach, bevor sie sich schließen. Die Einführung fragt jetzt auch nach Absturzberichten."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.4.0",
    "date": "2026-12-26",
    "items": [
