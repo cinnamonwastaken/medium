@@ -72,7 +72,10 @@ struct RuntimePackageStatus: View {
         let phase = store.runtimeInstall
         VStack(spacing: 12) {
             switch phase {
-            case .checking, .downloading, .verifying, .installing:
+            case .installing:   // a matter of seconds, and whole or not at all
+                SetupRow(title: L("Laufzeit wird installiert"), text: phase.title, centered: centered) {}
+                ProgressLine(fraction: phase.fraction)
+            case .checking, .downloading, .verifying:
                 SetupRow(title: L("Laufzeit wird installiert"), text: phase.title, centered: centered) {
                     if !centered { cancel }
                 }
@@ -124,7 +127,8 @@ struct RuntimePackageStatus: View {
 extension LibraryStore {
     /// True when a "Laden"/"Aktualisieren" button makes sense right now.
     var canDownloadRuntime: Bool {
-        runtimeSourceConfigured && !runtimeInstall.isBusy && (runtimeUpdateAvailable || (!runtimeReady && runtimeOffer != nil))
+        if case .failed = runtimeInstall, runtimeSourceConfigured { return true }   // once more
+        return runtimeSourceConfigured && !runtimeInstall.isBusy && (runtimeUpdateAvailable || (!runtimeReady && runtimeOffer != nil))
     }
 
     var downloadButtonTitle: String {

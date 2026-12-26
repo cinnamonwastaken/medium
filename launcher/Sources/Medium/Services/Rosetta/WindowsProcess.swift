@@ -55,10 +55,16 @@ struct WindowsProcess: Hashable, Sendable {
         return (String(decoding: parts[parts.startIndex + 1], as: UTF8.self), String(decoding: p.dropFirst(11), as: UTF8.self))
     }
 
-    /// Programs of a game: anything started from its folder.
-    static func belonging(to folder: URL, exe: String, in list: [WindowsProcess]) -> [WindowsProcess] {
-        var place = folder.standardizedFileURL.path.lowercased()
-        if let r = place.range(of: "/drive_c") { place = String(place[r.upperBound...]) }
+    private static func place(_ folder: URL) -> String {
+        let p = folder.standardizedFileURL.path.lowercased()
+        return p.range(of: "/drive_c").map { String(p[$0.upperBound...]) } ?? p
+    }
+
+    /// Programs of a game: anything started from its folder, but nothing of another game (`others`) that lies in there too.
+    static func belonging(to folder: URL, exe: String, others: [URL] = [], in list: [WindowsProcess]) -> [WindowsProcess] {
+        let place = place(folder)
+        let inner = others.map { (folder: Self.place($0.deletingLastPathComponent()), exe: $0.lastPathComponent.lowercased()) }.filter { $0.folder.hasPrefix(place) }
+        let list = list.filter { p in !inner.contains { $0.folder == place ? p.exeName == $0.exe && $0.exe != exe.lowercased() : $0.folder.hasPrefix(place + "/") && p.path.contains($0.folder + "/") } }
         // A game right on the drive's root shares that folder with everything else.
         guard place.count > 1 else { return list.filter { $0.exeName == exe.lowercased() } }
         return list.filter { $0.path.contains(place + "/") }
@@ -90,9 +96,9 @@ extension RosettaRuntime {
     }
 
     /// Ends one game and leaves the rest of the bottle alone.
-    nonisolated static func stop(_ game: Game, folder: URL?, in bottle: Bottle) async {
+    nonisolated static func stop(_ game: Game, folder: URL?, others: [URL] = [], in bottle: Bottle) async {
         let dir = folder ?? URL(filePath: game.exePath).deletingLastPathComponent()
-        let find = { WindowsProcess.belonging(to: dir, exe: game.exeName, in: WindowsProcess.all(in: bottle)) }
+        let find = { WindowsProcess.belonging(to: dir, exe: game.exeName, others: others, in: WindowsProcess.all(in: bottle)) }
         let first = find()
         first.forEach { kill($0.pid, SIGTERM) }
         for _ in 0..<10 {

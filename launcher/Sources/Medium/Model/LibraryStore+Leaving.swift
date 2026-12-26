@@ -100,6 +100,7 @@ extension Preferences { static var closesSteam: Bool { UserDefaults.standard.obj
     /// `silent`: macOS logs out or restarts, so there is no time and nobody to ask.
     func reply(_ store: LibraryStore, silent: Bool) -> NSApplication.TerminateReply {
         store.saveNow()
+        if silent { Updater.shared.stayed() }   // logging out: an update must not open Medium again
         if isDone { return .terminateNow }
         if isLeaving { return silent ? .terminateLater : .terminateCancel }   // already on its way out
         waiting?.cancel(); waiting = nil
@@ -109,7 +110,7 @@ extension Preferences { static var closesSteam: Bool { UserDefaults.standard.obj
             switch ask(playing: plays) {
             case .alertFirstButtonReturn: afterwards(store); return .terminateCancel
             case .alertSecondButtonReturn: return .terminateNow
-            default: return .terminateCancel
+            default: Updater.shared.stayed(); return .terminateCancel
             }
         }
         guard Preferences.closesSteam, store.usesRosetta,

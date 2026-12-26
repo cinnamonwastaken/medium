@@ -171,7 +171,8 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
         if (ending) return;
         ending = true;
         String id = getIntent().getStringExtra( EXTRA_ID );
-        long minutes = (System.currentTimeMillis() - began + 30000) / 60000;
+        long stoodStill = stood + (frozen ? System.currentTimeMillis() - frozenAt : 0);
+        long minutes = (System.currentTimeMillis() - began - stoodStill + 30000) / 60000;
         if (id != null && minutes > 0)
             try ( java.io.FileWriter w = new java.io.FileWriter( new File( getFilesDir(), "played" ), true )) { w.write( id + " " + minutes + "\n" ); }
             catch ( IOException e ) { Log.w( LOGTAG, "playing time not noted", e ); }
@@ -212,17 +213,19 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
 
     /** Out of sight the game stands still, as with Pause on the computer: it neither goes on without its player nor empties the battery. */
     private boolean frozen, playing;
+    /** Since when, and how long before: that is not playing time. */
+    private long frozenAt, stood;
     @Override
     protected void onStop()
     {
         super.onStop();
-        if (playing && !ending) { frozen = true; signal( android.system.OsConstants.SIGSTOP ); }
+        if (playing && !ending) { frozen = true; frozenAt = System.currentTimeMillis(); signal( android.system.OsConstants.SIGSTOP ); }
     }
     @Override
     protected void onStart()
     {
         super.onStart();
-        if (frozen) { frozen = false; signal( android.system.OsConstants.SIGCONT ); }
+        if (frozen) { frozen = false; stood += System.currentTimeMillis() - frozenAt; signal( android.system.OsConstants.SIGCONT ); }
     }
     @Override
     protected void onDestroy()

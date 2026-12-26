@@ -90,6 +90,7 @@ public sealed class MainWindow : Window
     {
         Now = this;
         Title = "Medium";
+        Clock.AskWindows();
         using (var icon = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("medium.ico")) if (icon is not null && OperatingSystem.IsWindows()) Icon = new WindowIcon(icon);
         // The last size may come from a larger screen.
         var most = Screens.Primary is { } main ? main.WorkingArea.Size.ToSize(main.Scaling) : new Size(4000, 3000);
@@ -115,7 +116,8 @@ public sealed class MainWindow : Window
         KeyCursor.Nowhere = w => { if (!over.Children.OfType<Dialog>().Any()) page?.Edge(w); };
         AddHandler(KeyDownEvent, (s, e) =>
         {
-            if (once.Contains(e.Key) && FocusManager?.GetFocusedElement() is not TextBox && !down.Add(e.Key)) { e.Handled = true; return; }
+            // In a text field too: there Enter goes on to the next page, where it would still be held.
+            if (once.Contains(e.Key) && !down.Add(e.Key) && (e.Key is Key.Enter or Key.Escape || FocusManager?.GetFocusedElement() is not TextBox)) { e.Handled = true; return; }
             Keys(s, e);
         }, RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, (_, e) => down.Remove(e.Key), RoutingStrategies.Tunnel, true);
@@ -142,14 +144,15 @@ public sealed class MainWindow : Window
         }, RoutingStrategies.Tunnel);
 
         Pad.Pressed += PadPressed;
-        Pad.Moved += w => { padUsed = true; shield.IsVisible = true; KeyCursor.Move(w); };
+        Pad.Moved += w => { padUsed = true; shield.IsVisible = true; KeyCursor.Move(w); Coded(CodeOf(w)); };
         Pad.Scrolled += y => { if (Visuals().OfType<Scroller>().FirstOrDefault(s => !s.Sideways) is { } s) s.Go(s.Aim + y * 26); };
         Pad.Changed += () => { PaintBar(); PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !declined && !BigPicture && IsActive && !over.Children.Any(c => c is Opening or Introduction)) SetBigPicture(true); };
 
         Library.Now.Changed += () => PaintBar();
+        Library.Now.NotSaved += () => Avalonia.Threading.Dispatcher.UIThread.Post(() => Say(L("Nicht gespeichert", "Not saved"), L("Medium kann seine Datei mit Favoriten, Wünschen und Sammlungen gerade nicht schreiben. Prüf, ob auf dem Laufwerk noch Platz ist.", "Medium cannot write its file with favourites, wishes and collections right now. Check whether the drive has space left.")));
         global::Medium.Launcher.Now.Changed += GameChanged;
         Settings.Changed += Rebuild;
-        Activated += (_, _) => { Pad.Front(true); page?.WindowActive(true); if (Library.Now.Loaded) _ = Library.Now.Refresh(); };
+        Activated += (_, _) => { Clock.AskWindows(); Pad.Front(true); page?.WindowActive(true); if (Library.Now.Loaded) _ = Library.Now.Refresh(); };
         Deactivated += (_, _) => { down.Clear(); Pad.Front(false); page?.WindowActive(false); };
         // A download is only seen by looking.
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -189,6 +192,7 @@ public sealed class MainWindow : Window
         if (open is HomePage or null) way.Clear(); else { way.RemoveAll(p => p is HomePage); way.Insert(0, home); }
         if (open is SettingsPage s) { Turn(new SettingsPage(s.Topic), false); Dispatcher.UIThread.Post(() => page?.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(x => !x.Sideways)?.Jump(scroll), DispatcherPriority.Loaded); if (chosen >= 0) Dispatcher.UIThread.Post(() => { if (page?.GetVisualDescendants().OfType<Tap>().ElementAtOrDefault(chosen) is { } same) KeyCursor.Choose(same, false); }, DispatcherPriority.Loaded); }
         else if (open is HomePage or null) Turn(home, false);
+        else if (open.Tab is not null) Turn(Anew(open), false);
         PaintBar(); PaintHints(); _ = Prepare(1500);
     }
 
@@ -196,25 +200,45 @@ public sealed class MainWindow : Window
     {
         base.OnOpened(e);
         Pad.Start(); PhoneLink.Now.Start();
-        var opening = new Opening();
+        var s = Settings.Now;
+        var style = Openings.Next(s.Opening, s.LastOpening, Clock.Moves);
+        if (s.Opening == OpeningStyle.Changing && style != OpeningStyle.Fade) { s.LastOpening = style; Settings.Save(false); }
+        var opening = new Opening(style);
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
-        await opening.Play();
-        await Task.WhenAny(ready, Task.Delay(1500));
-        if (!over.Children.Remove(opening)) return;
-        caption.IsVisible = !BigPicture;
-        if (!Settings.Now.Introduced) Introduce(); else { PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !BigPicture) SetBigPicture(true); }
+        await opening.Play(ready);
+        if (!s.Introduced) await opening.Stand();
+        if (!over.Children.Contains(opening)) return;
+        Open(opening);
         Boost.Recover();
         if (Settings.Now.SteamHead == SteamHead.Start) Boost.WarmSteam();
-        _ = Prepare(250);
+        // Skipped, the games may still be on their way: without them there is nothing to prepare.
+        await Task.WhenAny(ready, Task.Delay(1500));
+        _ = Prepare(700);
         _ = Task.Run(async () => { await Task.Delay(30000); Pictures.Tidy(); });
+        Updater.Watch();
+    }
+    /// <summary>The opening makes way: for the introduction, which takes over its word, or for Home. From now on everything can be used.</summary>
+    private void Open(Opening opening)
+    {
+        over.Children.Remove(opening);
+        caption.IsVisible = !BigPicture;
+        if (!Settings.Now.Introduced) { Introduce(true); return; }
+        ghosts.Children.Add(opening); opening.Leave(() => ghosts.Children.Remove(opening));
+        if (page == home) home.Flow.Gather();
+        PaintHints(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !BigPicture) SetBigPicture(true);
     }
 #if DEBUG
+    /// <summary>For pictures: the opening in one of its ways, and what follows it.</summary>
+    public Opening ShowOpening(OpeningStyle style) { var o = new Opening(style); over.Children.Add(o); caption.IsVisible = false; return o; }
+    public void EndOpening() { if (over.Children.OfType<Opening>().FirstOrDefault() is { } o) Open(o); }
+    public Dialog? Front => over.Children.OfType<Dialog>().LastOrDefault();
     public void SkipOpening() { over.Children.Clear(); caption.IsVisible = !BigPicture; _ = Prepare(250); }
 #endif
 
     /// <summary>The questions of the first start; Settings can show them again.</summary>
-    public void Introduce() { if (!over.Children.OfType<Introduction>().Any()) Show(new Introduction()); }
+    public void Introduce() => Introduce(false);
+    private void Introduce(bool opened) { if (!over.Children.OfType<Introduction>().Any()) Show(new Introduction(opened)); }
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
@@ -415,7 +439,14 @@ public sealed class MainWindow : Window
     /// <summary>The page's game has changed: its colours follow.</summary>
     public void Behind() { if (page is not null) backdrop.Show(page.Subject ?? home.Subject, page.SceneStrength); }
 
-    public void Show(Dialog d) { d.Before = KeyCursor.Current; over.Children.Add(d); KeyCursor.Choose(KeyCursor.Active ? d.FirstTap : null, false); PaintHints(); }
+    public void Show(Dialog d)
+    {
+        d.Before = KeyCursor.Current;
+        // Keys belong to what lies in front, not to a text field behind it.
+        if (FocusManager?.GetFocusedElement() is TextBox) FocusManager.ClearFocus();
+        if (Tap.Latest is ({ } from, var at) && Environment.TickCount64 - at < 400 && from.IsAttachedToVisualTree() && from.TranslatePoint(new(from.Bounds.Width / 2, from.Bounds.Height / 2), stage) is { } p) d.From = p - new Point(stage.Bounds.Width / 2, stage.Bounds.Height / 2);
+        over.Children.Add(d); KeyCursor.Choose(KeyCursor.Active ? d.FirstTap : null, false); PaintHints();
+    }
     public void Gone(Dialog d)
     {
         over.Children.Remove(d);
@@ -427,24 +458,34 @@ public sealed class MainWindow : Window
         Clock.Glide(0.2, t => d.Fade(1 - t), () => ghosts.Children.Remove(d));
     }
     /// <summary>After the introduction: what waited for it.</summary>
-    public void Say() { Rebuild(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !declined) SetBigPicture(true); }
-    public void Say(string title, string text) => Show(new Dialog(title, Kit.T(text, 14, FontWeight.Normal, 0.85, true), (L("Verstanden", "Got it"), null)));
+    public void Say() { Rebuild(); if (page == home) home.Flow.Gather(); if (Pad.Connected && Settings.Now.BigPictureOnPad && !declined) SetBigPicture(true); }
+    public void Say(string title, string text) => Show(new Dialog(title, Kit.T(text, 14, FontWeight.Normal, 0.85, true), (L("Verstanden", "Got It"), null)));
 
     // MARK: Playing
 
     private bool starts;
+    /// <summary>A game was asked for and is not on its way yet.</summary>
+    public bool Launching => starts;
+    /// <summary>Nothing is in the way of a pop-up that nobody asked for.</summary>
+    public bool Quiet => !BigPicture && IsActive && WindowState != WindowState.Minimized && !over.Children.Any() && FocusManager?.GetFocusedElement() is not TextBox;
     public async void Play(Game g)
     {
         if (starts) return;
-        if (!g.Installed && g.Link is not null) { global::Medium.Launcher.Install(g); return; }
+        if (!g.Installed && g.Link is not null) { if (!global::Medium.Launcher.Install(g)) Say(L("Das hat nicht geklappt", "That did not work"), L("Der Store dieses Spiels ist auf diesem PC nicht installiert.", "This game's store is not installed on this PC.")); return; }
         var runs = global::Medium.Launcher.Now is { Running: { } now, Starting: false } && now.Id == g.Id;
         string? wrong;
         starts = true;
         try { wrong = await global::Medium.Launcher.Now.Play(g); } finally { starts = false; }
         if (wrong is not null) { if (wrong != "") Say(L("Das hat nicht geklappt", "That did not work"), wrong); return; }
         if (runs) return;
+        var chosen = KeyCursor.Current;
         KeyCursor.Choose(null);
-        over.Children.Add(new LaunchView(g, v => { over.Children.Remove(v); PaintHints(); })); PaintHints();
+        over.Children.Add(new LaunchView(g, v =>
+        {
+            over.Children.Remove(v); PaintHints();
+            // The keys go on where they were, not at the page's first game.
+            if (KeyCursor.Active && KeyCursor.Current is null && chosen is { IsEffectivelyVisible: true } && chosen.GetVisualRoot() is not null) KeyCursor.Choose(chosen, false);
+        })); PaintHints();
     }
     private void GameChanged()
     {
@@ -452,7 +493,7 @@ public sealed class MainWindow : Window
         var l = global::Medium.Launcher.Now;
         if (l.Running is not null && !l.Starting)
         {
-            if (Settings.Now.Minimize) { Drop(); Pictures.MakeRoom(); WindowState = WindowState.Minimized; }
+            if (Settings.Now.Minimize) { Drop(); Pictures.MakeRoom(); Backdrop.Forget(); WindowState = WindowState.Minimized; }
         }
         else if (l.Running is null && WindowState == WindowState.Minimized && Settings.Now.Minimize) { ComeForward(); _ = Prepare(2500); }
     }
@@ -460,6 +501,7 @@ public sealed class MainWindow : Window
     // MARK: The bar
 
     private double? marked;
+    private bool geared;
     private static string Word(Tap t) => Avalonia.Automation.AutomationProperties.GetName(t) ?? t.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text ?? "";
     private void PaintBar()
     {
@@ -467,7 +509,7 @@ public sealed class MainWindow : Window
         var g = new Bar();
         Border? line = null;
         var tabs = Kit.Row(4);
-        foreach (var (id, name) in new[] { ("home", L("Start", "Home")), ("library", L("Bibliothek", "Library")), ("shop", "Shop"), ("wishes", L("Wunschliste", "Wishlist")) })
+        foreach (var (id, name) in new[] { ("home", L("Übersicht", "Home")), ("library", L("Mediathek", "Library")), ("shop", "Shop"), ("wishes", L("Wunschliste", "Wishlist")) })
         {
             var here = page?.Tab == id;
             var word = Kit.T(name, 14, FontWeight.SemiBold, here ? 1 : 0.72);
@@ -481,15 +523,17 @@ public sealed class MainWindow : Window
         }
         tabs.VerticalAlignment = VerticalAlignment.Center;
         var icons = Kit.Row(2);
-        void Add(string icon, string tip, Action press) => icons.Children.Add(Kit.IconButton(icon, tip, press, Look.Bare, 36));
+        Tap Add(string icon, string tip, Action press) { var t = Kit.IconButton(icon, tip, press, Look.Bare, 36); icons.Children.Add(t); return t; }
         if (page is not null && page != home)
         {
             icons.Children.Add(Kit.Button(L("Zurück", "Back"), "chevron.left", Look.Bare, () => GoBack(), 13.5));
-            Add("house", L("Start", "Home"), () => Place("home"));
+            Add("house", L("Übersicht", "Home"), () => Place("home"));
         }
         if (page is not SearchPage) Add("magnifyingglass", L("Suchen", "Search"), () => Go(new SearchPage()));
         Add(BigPicture ? "arrow.down.right.and.arrow.up.left" : "gamecontroller", BigPicture ? L("Big Picture schließen", "Close Big Picture") : L("Big Picture", "Big Picture"), () => SetBigPicture(!BigPicture));
-        if (page is not SettingsPage) Add("gearshape", L("Einstellungen", "Settings"), () => Go(new SettingsPage()));
+        // The gear stays where it is in Settings, moved on by a tooth.
+        var gear = Add("gearshape", L("Einstellungen", "Settings"), () => { if (page is SettingsPage) page.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(s => !s.Sideways)?.Go(0); else Go(new SettingsPage()); });
+        if (page is SettingsPage != geared) { geared = !geared; if (geared) gear.Sign()?.Notch(); }
         icons.HorizontalAlignment = HorizontalAlignment.Right; icons.VerticalAlignment = VerticalAlignment.Center;
         var right = Kit.Row(6, icons);
         if (BigPicture)
@@ -504,7 +548,7 @@ public sealed class MainWindow : Window
         caption.Children.Clear(); caption.IsVisible = !BigPicture && !over.Children.OfType<Opening>().Any();
         if (!BigPicture) caption.Children.Add(Caption());
         right.HorizontalAlignment = HorizontalAlignment.Right;
-        var left = global::Medium.Launcher.Now.Running is { } run ? Kit.Row(9, new Icon("play.fill", 13), Kit.T((global::Medium.Launcher.Now.Starting ? L("Startet: ", "Starting: ") : L("Läuft: ", "Playing: ")) + run.Name, 13, FontWeight.SemiBold).With(t => t.MaxWidth = 220)) : null;
+        var left = global::Medium.Launcher.Now.Running is { } run ? Kit.Row(9, new Icon("play.fill", 13), Kit.T((global::Medium.Launcher.Now.Starting ? L("Startet: ", "Starting: ") : L("Läuft: ", "Running: ")) + run.Name, 13, FontWeight.SemiBold).With(t => t.MaxWidth = 220)) : null;
         if (left is not null) { left.Margin = new(24, 0, 0, 0); left.VerticalAlignment = VerticalAlignment.Center; g.Children.Add(left); }
         g.Children.Insert(0, tabs); g.Children.Insert(1, right);
         g.Background = Brushes.Transparent;
@@ -596,11 +640,11 @@ public sealed class MainWindow : Window
 
     private void Enter()
     {
-        if (KeyCursor.Current is { } t) { t.Press?.Invoke(); return; }
-        if (over.Children.OfType<Dialog>().LastOrDefault() is { } d) { d.FirstTap?.Press?.Invoke(); return; }
+        if (KeyCursor.Current is { } t) { t.Push(); return; }
+        if (over.Children.OfType<Dialog>().LastOrDefault() is { } d) { d.FirstTap?.Push(); return; }
         if (page?.FirstTap is not { } first) return;
         // What was chosen is gone, or nothing was yet: show what Enter would press before it presses.
-        if (KeyCursor.Active || page is not HomePage && first.Look != Look.White) KeyCursor.Choose(first, false); else first.Press?.Invoke();
+        if (KeyCursor.Active || page is not HomePage && first.Look != Look.White) KeyCursor.Choose(first, false); else first.Push();
     }
     private void Heart() { if (page?.Pointed is { } g) { if (g.Owned) Library.Now.Favorite(g); else if (g.SteamId is { } id) Library.Now.Wish(id); PaintHints(); } }
     private void NextTab(int by)
@@ -609,6 +653,15 @@ public sealed class MainWindow : Window
         var i = Array.IndexOf(all, page?.Tab ?? "home");
         Place(all[(i + by + all.Length) % all.Length]);
     }
+    private readonly OldCode code = new();
+    /// <summary>Ten keys in an old order, with Home in front. They keep what they do.</summary>
+    private bool Coded(CodeKey k)
+    {
+        if (page != home || over.Children.Count > 0) { code.Forget(); return false; }
+        if (!code.Take(k)) return false;
+        home.Lives(); return true;
+    }
+    private static CodeKey CodeOf(Way w) => w switch { Way.Left => CodeKey.Left, Way.Right => CodeKey.Right, Way.Up => CodeKey.Up, _ => CodeKey.Down };
     /// <summary>The opening and a starting game cover everything: any key puts them away.</summary>
     private bool Covered()
     {
@@ -620,6 +673,8 @@ public sealed class MainWindow : Window
     {
         padUsed = true;
         if (Covered()) return;
+        // The last button would start the game and hide what it has just called: here it only does the one thing.
+        if (Coded(b switch { PadButton.A => CodeKey.A, PadButton.B => CodeKey.B, _ => CodeKey.Other })) return;
         var dialog = over.Children.OfType<Dialog>().Any();
         switch (b)
         {
@@ -656,6 +711,13 @@ public sealed class MainWindow : Window
         if (typing) { e.Handled = false; return; }
         if (alt && e.Key == Key.Left) { GoBack(); return; }
         if (ctrl || alt) { e.Handled = false; return; }
+        var coded = e.Key switch { Key.Up => CodeKey.Up, Key.Down => CodeKey.Down, Key.Left => CodeKey.Left, Key.Right => CodeKey.Right, Key.A => CodeKey.A, Key.B => CodeKey.B, _ => CodeKey.Other };
+        Press(e);
+        Coded(coded);
+    }
+    private void Press(KeyEventArgs e)
+    {
+        var dialog = over.Children.OfType<Dialog>().Any();
         switch (e.Key)
         {
             case Key.Left or Key.A: KeyCursor.Move(Way.Left); break;

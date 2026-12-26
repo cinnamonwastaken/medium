@@ -3,7 +3,7 @@
 ← [Medium for Windows](../README.md)
 
 C# on .NET 10 with [Avalonia](https://avaloniaui.net) for the window and SkiaSharp for the covers. No XAML: pages are
-ordinary classes. About 5,900 lines, 110 tests.
+ordinary classes. About 8,000 lines, 153 tests.
 
 ## The parts
 
@@ -24,6 +24,8 @@ flowchart TB
         SHOP["SteamShop, Offers<br/>store pages, free games"]
         WEB["Web<br/>every request"]
         SEC["Secrets<br/>Windows DPAPI"]
+        UPD["Updates<br/>asks GitHub, checks,<br/>swaps the exe"]
+        PHO["Phones<br/>the Android app"]
     end
     PAD --> MW --> PG --> CF
     PG --> LIB & LAU & SHOP & ACC
@@ -31,6 +33,8 @@ flowchart TB
     LAU --> LIB
     PG --> TAS --> SHOP
     ACC --> SEC & WEB
+    PG --> UPD
+    MW --> PHO
     SHOP --> WEB
     CF --> PIC["Pictures<br/>download, disk, memory"] --> WEB
 ```
@@ -47,6 +51,9 @@ flowchart TB
 | `Core/Boost.cs` | priority, power plan and Steam's head start while a game runs |
 | `Core/Ages.cs` | age ratings from Steam, by the rules of Medium Mini |
 | `Core/Taste.cs` | answers of the introduction, suggestions, lowest price, play time per day |
+| `Core/Region.cs` | the country prices are shown for, exchange rates |
+| `Core/Updates.cs`, `UI/UpdateViews.cs` | look, check, unpack, swap; the pop-up |
+| `Core/Phones.cs`, `UI/PhoneLink.cs` | talking to the Android app ([protocol](../../android/PROTOCOL.md)) |
 | `UI/Introduction.cs` | the introduction, "What fits today?", collections |
 | `UI/Kit.cs` | the building blocks: text, buttons, `Tap`, `KeyCursor`, `Shelf`, the clock of all animation |
 | `UI/Turning.cs` | the words below the covers that turn over, the age's seal |
@@ -122,6 +129,8 @@ All of it runs beside the window's thread. While pictures load, a small one or a
 | `ages.json` | age ratings, kept for a month |
 | `Covers\` | covers you chose |
 | `steam-*.secret` | the sign-in, encrypted by Windows |
+| `phones.secret` | keys of paired phones, encrypted by Windows |
+| `update.json`, `updates\` | what the last look found; a download while it is checked |
 | `medium.log` | errors; starts anew at 512 KB |
 
 Files are written beside the old one first and then swapped, so a crash leaves no half file.

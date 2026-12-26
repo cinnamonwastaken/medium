@@ -24,7 +24,7 @@ class App : Application() {
         super.onCreate(); now = this
         // Windows games run in a process of their own; the rest of the app is not needed there.
         if (getProcessName().endsWith(":windows")) return
-        Shelf.load(); Here.load(); Link.load()
+        Shelf.load(); Here.load(); Link.load(); Me.load()
         Thread { Art.tidy(); Here.tidy() }.start()
     }
     companion object { lateinit var now: App; private set }

@@ -12,13 +12,14 @@ extension LibraryStore {
         await collectSessions()
         if Preferences.Care.screens.isOn { modify(game.id) { $0.fit(screen: PlayCare.screen) } }
         let game = games.first { $0.id == game.id } ?? game   // the last round or the screen may have changed its limit
-        let about = SessionStore.About(build: build(of: game), screen: PlayCare.screen, game: game.id)
         let power = PowerState.current
+        let about = SessionStore.About(build: build(of: game), screen: PlayCare.screen, game: game.id, saving: power.saveEnergy)
         let settings = SessionSettings(fpsLimit: ProfileEnvironment.frameCap(game.profile, power: power),
                                        metalFX: game.profile.metalFXUpscaling, retina: game.profile.retina && !power.saveEnergy)
-        let enabled = Preferences.measuresSmoothness, steam = game.steamAppID != nil
+        let enabled = Preferences.measuresSmoothness, steam = game.steamAppID != nil, alone = !anyGameRunning
         await Task.detached {
             let running = steam && RosettaRuntime.steamStart(in: bottle) != nil
+            guard enabled || alone else { return }   // another game is still being measured
             SessionStore.prepare(game, bottle: bottle, enabled: enabled, settings: settings, steamRunning: running)
             if enabled { SessionStore.note(about, for: game, bottle: bottle) }
         }.value
@@ -140,6 +141,8 @@ extension LibraryStore {
                 diagnoses[id] = nil
                 await validateSteamGame(app)
             case .restartWindows:
+                // This ends everything in the bottle.
+                guard !games.contains(where: { $0.id != id && $0.bottleID == bottle.id && isRunning($0.id) }) else { throw RosettaError.inUse }
                 if usesRosetta, await !Task.detached(operation: { await RosettaRuntime.stopAllAndWait(in: bottle) }).value {
                     throw RosettaError.inUse
                 }

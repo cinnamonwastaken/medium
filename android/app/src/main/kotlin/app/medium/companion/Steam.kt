@@ -23,15 +23,16 @@ data class Gift(val shop: String, val name: String, val picture: String?, val li
 /** Steam's public shop answers and CheapShark's list of giveaways: no account, no key. The Mac and the Windows edition ask the same. */
 object Steam {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val lang get() = if (Locale.getDefault().language == "de") "german" else "english"
+    val lang get() = if (Locale.getDefault().language == "de") "german" else "english"
     private val land get() = Locale.getDefault().country.takeIf { it.length == 2 } ?: "US"
     private val kept = ConcurrentHashMap<String, Pair<Long, Any>>()
 
     private suspend fun <T : Any> kept(key: String, minutes: Int = 30, ask: suspend () -> T?): T? {
         @Suppress("UNCHECKED_CAST") val old = kept["$key $lang $land"] as Pair<Long, T>?
         if (old != null && System.currentTimeMillis() - old.first < minutes * 60_000) return old.second
-        val new = ask()
+        val new = withContext(Dispatchers.Default) { ask() }   // reading the answers takes frames on the main thread
         if (new != null) kept["$key $lang $land"] = System.currentTimeMillis() to new
+        if (kept.size > 40) kept.entries.minByOrNull { it.value.first }?.let { kept.remove(it.key) }
         return new ?: old?.second
     }
 
@@ -47,16 +48,17 @@ object Steam {
     private val number = Regex("data-ds-appid=\"(\\d{1,9})\"")
     fun ids(page: String?): List<Int>? = page?.let { runCatching { JSONObject(it).getString("results_html") }.getOrNull() }?.let { h -> number.findAll(h).map { it.groupValues[1].toInt() }.distinct().toList() }
 
-    suspend fun items(ids: List<Int>): List<Item>? {
+    suspend fun items(ids: List<Int>): List<Item>? = withContext(Dispatchers.Default) {
         val all = mutableListOf<Item>()
         for (part in ids.chunked(50)) {
             val input = JSONObject().put("ids", JSONArray(part.map { JSONObject().put("appid", it) })).put("context", JSONObject().put("language", lang).put("country_code", land).put("steam_realm", 1))
                 .put("data_request", JSONObject().put("include_basic_info", true).put("include_reviews", true).put("include_platforms", true).put("include_release", true).put("include_assets", true).put("include_all_purchase_options", true))
-            val a = ask("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + q(input.toString())) ?: return all.ifEmpty { null }
+            val a = ask("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + q(input.toString())) ?: return@withContext all.ifEmpty { null }
             all += parse(a)
         }
-        all.forEach { known[it.app] = it }; Places.keep(all)
-        return all.sortedBy { ids.indexOf(it.app) }
+        if (known.size > 3000) known.clear()   // their pictures' places stay in Places
+        all.forEach { known[it.app] = it }; withContext(Dispatchers.IO) { Places.keep(all) }
+        all.sortedBy { ids.indexOf(it.app) }
     }
 
     fun parse(answer: String): List<Item> {
@@ -83,15 +85,20 @@ object Steam {
     /** Every lookup of the next moment goes into one request. */
     val known = ConcurrentHashMap<Int, Item>()
     private val waiting = mutableMapOf<Int, CompletableDeferred<Item?>>()
+    /** Apps without an answer, and until when they are not asked for again. */
+    private val missed = ConcurrentHashMap<Int, Long>()
     suspend fun one(app: Int): Item? {
         known[app]?.let { return it }
+        if ((missed[app] ?: 0) > System.currentTimeMillis()) return null
         val d = synchronized(waiting) {
             waiting[app] ?: CompletableDeferred<Item?>().also { d ->
                 if (waiting.isEmpty()) scope.launch {
                     delay(30)
                     val all = synchronized(waiting) { waiting.toMap().also { waiting.clear() } }
-                    val got = runCatching { items(all.keys.toList()) }.getOrNull().orEmpty().associateBy { it.app }
-                    all.forEach { (a, w) -> w.complete(got[a]) }
+                    val answer = runCatching { items(all.keys.toList()) }.getOrNull()
+                    val got = answer.orEmpty().associateBy { it.app }
+                    // Steam does not have it: long. No answer, or perhaps only half of one: soon again.
+                    all.forEach { (a, w) -> if (got[a] == null) missed[a] = System.currentTimeMillis() + (if (answer == null || all.size > 50) 1 else 30) * 60_000L; w.complete(got[a]) }
                 }
                 waiting[app] = d
             }

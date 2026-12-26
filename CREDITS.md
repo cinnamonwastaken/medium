@@ -83,13 +83,14 @@ Inside `Medium.exe`, unchanged from nuget.org. The full licence texts are in `Li
 ## Medium for Android
 
 Inside `Medium-Android.apk`. The first two are unchanged from Google's and JetBrains' own packages, the others are built from their sources by
-`ci/build-android-engine.sh` and make Windows games run on the phone. The licence texts are in the app under "Controller → Licences".
+`ci/build-android-engine.sh` and make Windows games run on the phone. The licence texts are in the app under "Settings → Licences". The app's connection to Steam, its downloads and its unpacking
+(LZMA, Zstandard) are Medium's own code, without a library.
 
 | Work | By | Used for | License |
 |---|---|---|---|
 | [AndroidX and Jetpack Compose](https://github.com/androidx/androidx) | The Android Open Source Project | window, controls, drawing | Apache-2.0 |
 | [Kotlin](https://github.com/JetBrains/kotlin), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | JetBrains s.r.o. and contributors | language and its library | Apache-2.0 |
-| [Wine](https://gitlab.winehq.org/wine/wine) 12.0-rc3 | the Wine project authors, © 1993-2026 | Windows itself on the phone; Medium's changes are in `patches/wine/0002-…`, among them a sound driver made from Wine's OSS driver | LGPL-2.1-or-later |
+| [Wine](https://gitlab.winehq.org/wine/wine) 12.0-rc3 | the Wine project authors, © 1993-2026 | Windows itself on the phone; Medium's changes are in `patches/wine/0002-…`, among them a sound driver made from Wine's OSS driver, and Medium's own way of waiting between threads (first tried in [`research/v8-fast-sync`](research/v8-fast-sync)) | LGPL-2.1-or-later |
 | [FEX-Emu](https://github.com/FEX-Emu/FEX) 2612.1 | Ryan Houdek and contributors | x86 programs on the phone's ARM processor | MIT, its parts under their own |
 | [DXVK](https://github.com/doitsujin/dxvk) 3.2.1 | Philip Rebohle, Joshua Ashton, Robin Kertels and contributors | Direct3D 8 to 11 on Vulkan | Zlib |
 | [FreeType](https://freetype.org) 2.14.1 | David Turner, Robert Wilhelm, Werner Lemberg and others | Wine's writing. Portions of this software are copyright © 2025 The FreeType Project (www.freetype.org). All rights reserved. | FTL |
@@ -106,6 +107,7 @@ No code of these projects is in Medium. Their public work explained how somethin
 | [Unofficial GOG API documentation](https://github.com/Yepoleb/gogapidocs) | Yepoleb and contributors | the addresses and answers of GOG's service | CC-BY-SA-4.0 |
 | [ViGEmClient](https://github.com/nefarius/ViGEmClient) | Nefarius Software Solutions e.U. and contributors, © 2016-2019 | how a program talks to the ViGEmBus driver. Medium neither contains nor downloads the driver; it uses it if the user has installed it | MIT |
 | [Steam protobufs](https://github.com/SteamTracking/Protobufs) | SteamDatabase | the form of Steam's answers about friends and achievements | Unlicense |
+| [SteamKit](https://github.com/SteamRE/SteamKit) | SteamRE | the numbers of the fields in Steam's messages, for the Android app's own connection to Steam; no code taken | LGPL-2.1 |
 
 ## Data and pictures
 
@@ -115,6 +117,7 @@ Medium shows prices, texts and pictures it loads from the stores while it runs. 
 |---|---|
 | Steam, © Valve Corporation | store pages, pictures, news, achievements, friends |
 | [CheapShark](https://www.cheapshark.com) | free games and prices of Epic Games and GOG, lowest price so far. Offers open through its links, which is its condition |
+| [European Central Bank](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) | daily exchange rates, to show CheapShark's dollar prices in your own currency (marked with ≈) |
 
 Names and pictures of games belong to their developers and publishers.
 

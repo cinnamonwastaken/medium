@@ -175,13 +175,20 @@ enum PEReader {
             let size = ((try? u.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) / 1_000_000
             return size + (n.count > 2 && key.contains(n) ? 5_000 : 0) + (u.path.contains("/Engine/") ? -20_000 : 0)
         }
-        return all.filter { u in !skip.contains { u.lastPathComponent.lowercased().contains($0) } }
+        let own = key.replacing(/^(setup|installer|install)/, with: "")   // "setup_game.exe" installs "game.exe"
+        return all.filter { u in named(u, own) || !skip.contains { u.lastPathComponent.lowercased().contains($0) } }
             .map { ($0, points($0)) }.sorted { ($0.1, $1.0.path) > ($1.1, $0.0.path) }.map(\.0)
+    }
+
+    /// "Crashlands.exe" is no crash reporter when the game is called that. `game`: its name, letters only.
+    private static func named(_ exe: URL, _ game: String) -> Bool {
+        let n = exe.deletingPathExtension().lastPathComponent.lowercased().filter(\.isLetter)
+        return n.count > 5 && game.hasPrefix(n) && n != "installer"
     }
 
     static func mainExecutable(in root: URL, gameName: String) -> URL? {
         let skip = ["unins", "crash", "redist", "setup", "vc_redist", "dxsetup", "dotnet", "ue4prereq", "ueprereq",
-                    "cleanup", "report", "helper", "eac", "easyanticheat", "beservice", "touchup", "installer"]
+                    "cleanup", "report", "helper", "easyanticheat", "beservice", "touchup", "installer"]
         let fm = FileManager.default
         var best: (URL, Int)?
         let key = gameName.lowercased().filter(\.isLetter)
@@ -190,7 +197,8 @@ enum PEReader {
             if e.level > 5 { e.skipDescendants(); continue }
             guard url.pathExtension.lowercased() == "exe" else { continue }
             let n = url.deletingPathExtension().lastPathComponent.lowercased()
-            if skip.contains(where: n.contains) { continue }
+            // "eac" only as a word of its own: Peacemaker and Beach are games.
+            if !named(url, key), skip.contains(where: n.contains) || n.split(whereSeparator: { !$0.isLetter }).contains("eac") { continue }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             var score = size / 1_000_000
             if n.hasSuffix("-shipping") { score += 10_000 }

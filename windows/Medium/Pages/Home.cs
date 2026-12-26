@@ -19,7 +19,7 @@ public static class Tiles
     public static Tap Wide(ShopItem i, double width = 268)
     {
         var g = Library.Now.Steam(i.Id) ?? i.Game with { Wide = i.Header };
-        var price = Kit.Row(8, Kit.T(g.Owned ? L("In deiner Bibliothek", "In your library") : i.PriceText, 12.5, FontWeight.SemiBold, 0.75));
+        var price = Kit.Row(8, Kit.T(g.Owned ? L("In deiner Mediathek", "In your library") : i.PriceText, 12.5, FontWeight.SemiBold, 0.75));
         if (!g.Owned && i.Price is { Discount: > 0 } p) { price.Children.Insert(0, Percent(p.Discount)); if (p.Before is not null) price.Children.Add(Old(p.Before)); }
         var body = Kit.Col(7, Kit.Art(g, true, width, width * 215 / 460, 12), Kit.T(i.Name, 13.5, FontWeight.SemiBold).With(t => t.Width = width), price);
         body.Spacing = 5; price.Height = 20;
@@ -51,6 +51,8 @@ public sealed class HomePage : Page
     public override string Tab => "home";
     public override Game? Subject => Flow.Current;
     public override double SceneStrength => 0.55;
+    /// <summary>The download that the chosen game's button shows, and the game whose download has just ended.</summary>
+    private Ring? ring; private string? loads, done;
     public override Tap? FirstTap => Flow.Games.Count > 0 ? covers : white;
     public override Game? Pointed => KeyCursor.Current is null || KeyCursor.Current == covers || KeyCursor.Current.Game is null ? Flow.Current : KeyCursor.Current.Game;
     /// <summary>What the white button does right now.</summary>
@@ -59,7 +61,7 @@ public sealed class HomePage : Page
     public HomePage(string? keep = null)
     {
         this.keep = keep;
-        covers = new Tap(Flow, Look.Picture, () => white?.Press?.Invoke())
+        covers = new Tap(Flow, Look.Picture, () => white?.Push())
         {
             LeavesWhite = true, Cursor = Avalonia.Input.Cursor.Default,
             Steers = w => { if (w == Way.Left) { Flow.Step(-1); return true; } if (w == Way.Right) { Flow.Step(1); return true; } return false; }
@@ -69,7 +71,7 @@ public sealed class HomePage : Page
         Flow.Chose = _ => { Words(); MainWindow.Now.Behind(); };
         age = new Tap(seal, Look.Bare, () => { if (Flow.Current is { } g && Ages.Of(g) is { } r) Window.Show(Why(g, r)); }) { Corner = 100, Inset = new(4), KeepsColors = true, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetShowDelay(age, 600);
-        dice = Kit.IconButton("dice", L("Was passt heute?", "What fits today?"), () => Window.Show(new Tonight()), Look.Soft, 42).Margin(4, 0, 4, 0);   // as wide as the age on the other side
+        dice = Kit.IconButton("dice", L("Was passt heute?", "What Fits Today?"), () => { dice!.Sign()?.Tumble(); Window.Show(new Tonight()); }, Look.Soft, 42).Margin(4, 0, 4, 0);   // as wide as the age on the other side
         hero.Children.Add(covers);
         hero.Children.Add(Kit.Col(5, name, line, buttons.Margin(0, 14, 0, 0)).With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(40, 0, 40, 46); words = c; }));
         foreach (var (icon, side, by) in new[] { ("chevron.left", HorizontalAlignment.Left, -1), ("chevron.right", HorizontalAlignment.Right, 1) })
@@ -84,6 +86,17 @@ public sealed class HomePage : Page
     }
     /// <summary>A setting made this page anew.</summary>
     public void Retire() { Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Ages.Changed -= Words; Flow.Active = false; }
+    /// <summary>Two seconds of an old joke.</summary>
+    public void Lives()
+    {
+        if (Flow.Current is null) return;
+        joke = true; name.Show(L("30 Extraleben", "30 extra lives"), 1); Flow.Whirl(); double t = 0;
+        Clock.Run(dt => { if (!joke) return false; if ((t += dt) < 2) return true; Enough(); return false; });
+    }
+    private bool joke;
+    private void Enough() { joke = false; if (Flow.Current is { } g) name.Show(g.Name, 1); }
+    public override bool Back() { if (!joke) return false; Enough(); return true; }
+
     public override void Came() { Flow.Active = true; Flow.Again(); Words(); }
 
     public override void WindowActive(bool yes) { Flow.WindowActive = yes; if (yes) Flow.Again(); }
@@ -116,13 +129,13 @@ public sealed class HomePage : Page
         if (Flow.Current is not { } g)
         {
             covers.KeyStop = false; Flow.InvalidateVisual();
-            name.Show(Library.Now.Loaded ? L("Noch keine Spiele", "No games yet") : "", 0);
+            name.Show(Library.Now.Loaded ? L("Noch keine Spiele", "No Games Yet") : "", 0);
             line.Show(Library.Now.Loaded ? L("Medium findet Spiele von Steam, Epic Games, GOG und itch.io von selbst.", "Medium finds games from Steam, Epic Games, GOG and itch.io by itself.") : "", 0);
             buttons.Children.Clear(); buttons.Main = null; whiteSays = null;
             if (Library.Now.Loaded)
             {
                 buttons.Children.Add(white = Kit.Button(L("Programm hinzufügen", "Add a Program"), "plus", Look.White, Pick.Program, 15));
-                if (!SteamAccount.SignedIn) buttons.Children.Add(Kit.Button(L("Mit Steam verbinden", "Connect Steam"), "person", Look.Soft, () => Window.Show(new SteamSignIn())));
+                if (!SteamAccount.SignedIn) buttons.Children.Add(Kit.Button(L("Mit Steam verbinden", "Connect to Steam"), "person", Look.Soft, () => Window.Show(new SteamSignIn())));
             }
             foreach (var a in arrows) a.IsVisible = false;
             Verb = Library.Now.Loaded ? L("Programm hinzufügen", "Add a Program") : "";
@@ -131,13 +144,20 @@ public sealed class HomePage : Page
         covers.KeyStop = true;
         foreach (var a in arrows) a.IsVisible = Flow.Games.Count > 1;
         // The same game with news changes its words in place.
-        name.Show(g.Name, way); line.Show(Subline(g), way);
+        if (way != 0) { joke = false; done = null; }
+        if (!joke) name.Show(g.Name, way);
+        line.Show(Subline(g), way);
         Verb = PlayWord(g).Name;
+        var ended = loads == g.Id && g is { Installed: true, Progress: null };
+        loads = g is { Installed: false, Progress: not null } ? g.Id : null;
+        if (ended && ring is not null) Finish(g, ring);
+        else if (loads is not null && ring is not null) ring.Part = g.Progress ?? 0;
         // The button stays the same one while it says the same: nothing is built for a step.
-        if (whiteSays != Verb)
+        if (whiteSays != Verb && done is null)
         {
             var chosen = white is not null && KeyCursor.Current == white;
-            var fresh = PlayButton(() => Flow.Current, g, 16);
+            ring = null;
+            var fresh = PlayButton(() => Flow.Current, g, 16, r => ring = r);
             buttons.Children.Clear(); buttons.Children.Add(age); buttons.Children.Add(fresh); buttons.Children.Add(dice);
             buttons.Main = white = fresh; whiteSays = Verb;
             if (chosen) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null) KeyCursor.Choose(white, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
@@ -151,6 +171,12 @@ public sealed class HomePage : Page
         Hints();
         static void Hints() => Avalonia.Threading.Dispatcher.UIThread.Post(() => MainWindow.Now.PaintHints());
     }
+    /// <summary>The ring closes and becomes a tick, and a moment later the button says "Play". Pressed before, it already plays.</summary>
+    private void Finish(Game g, Ring shown)
+    {
+        done = g.Id; shown.Finish(); double t = 0;
+        Clock.Run(dt => { if (done != g.Id) return false; if ((t += dt) < 1.5) return true; done = null; Words(); return false; });
+    }
     /// <summary>How a game got its age, and why.</summary>
     private static Dialog Why(Game g, AgeRating r)
     {
@@ -161,7 +187,7 @@ public sealed class HomePage : Page
         col.Children.Add(Kit.T(L("Warum dieses Alter?", "Why This Age?"), 16, FontWeight.Bold).Margin(0, 6, 0, 0));
         if (why.Count == 0) col.Children.Add(Kit.T(r.Age == 0 ? L("Es kommt nichts vor, was für jüngere Kinder ein Problem wäre.", "Nothing in it would be a problem for younger children.") : L("Steam gibt für dieses Spiel keine Gründe weiter.", "Steam passes on no reasons for this game."), 14, FontWeight.Normal, 0.85, true));
         foreach (var (title, text) in why.Take(6)) col.Children.Add(Kit.Col(1, Kit.T(title, 14.5, FontWeight.SemiBold), Kit.T(text, 13, FontWeight.Normal, 0.7, true)));
-        return new Dialog(r.Title, col, 500, (L("Verstanden", "Got it"), null));
+        return new Dialog(r.Title, col, 500, (L("Verstanden", "Got It"), null));
     }
     /// <summary>Only somebody with a mouse needs them.</summary>
     private void Arrows(bool show) { foreach (var a in arrows) a.Opacity = show ? 1 : 0; }
@@ -174,13 +200,17 @@ public sealed class HomePage : Page
         if (g.Minutes > 0) parts.Add(Played(g.Minutes));
         return parts.Count > 0 ? string.Join(" · ", parts) : g.Installed ? L("Noch nicht gespielt", "Not played yet") : L("Nicht installiert", "Not installed");
     }
-    public static (string Name, string Icon) PlayWord(Game g) => Launcher.Now.Running?.Id == g.Id ? (Launcher.Now.Starting ? L("Startet …", "Starting…") : L("Läuft", "Playing"), "play.fill")
-        : g.Installed || g.Link is null ? (L("Spielen", "Play"), "play.fill") : g is { Progress: not null, Store: Store.Steam } ? (L("Bei Steam ansehen", "View in Steam"), "arrow.down.circle") : (L("Installieren", "Install"), "tray.and.arrow.down");
+    public static (string Name, string Icon) PlayWord(Game g) => Launcher.Now.Running?.Id == g.Id ? (Launcher.Now.Starting ? L("Startet …", "Starting…") : L("Läuft", "Running"), "play.fill")
+        : g.Installed || g.Link is null ? (L("Spielen", "Play"), "play.fill") : g is { Progress: not null, Store: Store.Steam } ? (L("Download ansehen", "View Download"), "arrow.down.circle") : (L("Installieren", "Install"), "tray.and.arrow.down");
     public static Tap PlayButton(Game g, double size) => PlayButton(() => g, g, size);
     /// <summary>`which`: the game that counts when it is pressed.</summary>
-    private static Tap PlayButton(Func<Game?> which, Game now, double size)
+    private static Tap PlayButton(Func<Game?> which, Game now, double size, Action<Ring>? loads = null)
     {
         var (word, icon) = PlayWord(now);
-        return Kit.Button(word, icon, Look.White, () => { if (which() is not { } g) return; if (g is { Installed: false, Progress: not null, Store: Store.Steam }) Opener.Open("steam://open/downloads"); else MainWindow.Now.Play(g); }, size);
+        Tap? t = null;
+        t = Kit.Button(word, icon, Look.White, () => { if (which() is not { } g) return; if (g is { Installed: false, Progress: not null, Store: Store.Steam }) Opener.Open("steam://open/downloads"); else { if (g.Installed) t?.Sign()?.Nudge(); MainWindow.Now.Play(g); } }, size);
+        // A download shows how far it is where its icon stood.
+        if (loads is not null && now is { Installed: false, Progress: { } part } && t.Content is StackPanel row && row.Children[0] is Icon) { var ring = new Ring(size * 1.3, part); row.Children[0] = ring; loads(ring); }
+        return t;
     }
 }

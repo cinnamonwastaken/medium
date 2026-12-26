@@ -22,6 +22,12 @@ public static partial class Program
 #if DEBUG
         if (Shots.Wanted(args)) return Shots.Run(args);
 #endif
+        // Started by an update: the old Medium closes first, or this one would only call it to the front.
+        if (args is ["--after", var before] && int.TryParse(before, out var id))
+        {
+            try { using var old = System.Diagnostics.Process.GetProcessById(id); old.WaitForExit(60_000); }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        }
         // One Medium at a time: a second start brings the first one to the front.
         Mutex? one = null; bool first;
         try { one = new Mutex(true, "Local\\MediumLauncher", out first); } catch (UnauthorizedAccessException) { first = false; }   // started as administrator before
@@ -62,7 +68,8 @@ public static partial class Program
                 await p.WaitForConnectionAsync();
                 Dispatcher.UIThread.Post(show);
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { await Task.Delay(5000); }
+            // Whatever goes wrong: a second start must still be able to call this one.
+            catch (Exception e) { Log.Write("pipe", e.Message); await Task.Delay(5000); }
         }
     }
 }
@@ -85,6 +92,8 @@ public sealed class App : Application
             Dispatcher.UIThread.UnhandledException += (_, e) => { Log.Write("window", e.Exception.ToString()); e.Handled = true; };
             var w = new MainWindow();
             d.MainWindow = w;
+            // Windows shuts down or signs off: the power plan goes back before Medium is ended.
+            d.ShutdownRequested += (_, _) => Boost.End();
             if (OperatingSystem.IsWindows()) Program.Listen(w.ComeForward);
         }
         base.OnFrameworkInitializationCompleted();

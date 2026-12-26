@@ -45,6 +45,7 @@ fun words(s: String) = when (s) {
     "driver" -> t("Games on Windows need the ViGEmBus driver for this. Medium's settings show how.", "Spiele unter Windows brauchen dafür den Treiber ViGEmBus. Medium zeigt in den Einstellungen, wie.")
     "files" -> t("Medium does not find this game's files on the computer.", "Medium findet die Dateien dieses Spiels am Computer nicht.")
     "steamonly" -> t("This game needs Steam running next to it. That does not work on the phone yet.", "Dieses Spiel braucht ein laufendes Steam daneben. Das geht auf dem Handy noch nicht.")
+    "nostore" -> t("This game's store is not installed on the computer.", "Der Store dieses Spiels ist am Computer nicht installiert.")
     "confirm" -> t("Confirm it on the computer: the store asks there.", "Bestätige es am Computer: Der Store fragt dort nach.")
     else -> s
 }
@@ -62,6 +63,9 @@ object Shelf {
 
     fun load() { runCatching { games(JSONObject(file.readText())) }; wishes = Keep.wishes() }
     fun clear() = ui { games = emptyList(); friends = emptyList(); wishes = emptyList(); trophies.clear(); loading = emptyList(); running = null; file.delete(); Keep.wishes(emptyList()) }
+
+    fun wishes(w: List<Int>) { Keep.wishes(w); wishes = w }
+    fun friends(f: List<Friend>) { friends = f; friendsNote = "" }
 
     /** Without the computer nobody knows what runs or loads there. */
     fun away() { loading = emptyList(); running = null }
@@ -86,7 +90,8 @@ object Shelf {
             "achievements" -> {
                 val a = m.getJSONArray("list").objects().map { Trophy(it.getString("name"), it.optString("detail"), it.text("icon"), it.optDouble("share", 0.0), it.optBoolean("done"), it.optDouble("at", 0.0).toLong()) }
                     .sortedWith(compareByDescending<Trophy> { it.done }.thenByDescending { it.at }.thenByDescending { it.share })
-                ui { trophies[m.getInt("app")] = a }
+                val app = m.getInt("app")
+                ui { trophies[app] = a }
             }
             "state" -> {
                 val d = m.optJSONArray("downloads")?.objects().orEmpty().map { Loading(it.optInt("app"), it.optString("name"), it.optString("title"), it.optDouble("part", -1.0).toFloat(), it.optDouble("speed", 0.0), it.optBoolean("paused")) }
@@ -112,15 +117,18 @@ object Keep {
             init(KeyGenParameterSpec.Builder("medium", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
         }.generateKey()
     }
-    fun home(h: Host) {
+    fun secret(name: String, text: String?) {
+        if (text == null) { p.edit().remove(name).apply(); return }
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, master()) }
-        p.edit().putString("home", Wire.b64(c.iv + c.doFinal(h.json().toString().toByteArray()))).apply()
+        p.edit().putString(name, Wire.b64(c.iv + c.doFinal(text.toByteArray()))).apply()
     }
-    fun home(): Host? = runCatching {
-        val d = Wire.unb64(p.getString("home", null) ?: return null)!!
+    fun secret(name: String): String? = runCatching {
+        val d = Wire.unb64(p.getString(name, null) ?: return null)!!
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, master(), GCMParameterSpec(128, d, 0, 12)) }
-        Host.of(JSONObject(String(c.doFinal(d, 12, d.size - 12))))
+        String(c.doFinal(d, 12, d.size - 12))
     }.getOrNull()
+    fun home(h: Host) = secret("home", h.json().toString())
+    fun home(): Host? = secret("home")?.let { runCatching { Host.of(JSONObject(it)) }.getOrNull() }
     fun forget() = p.edit().remove("home").apply()
 
     fun wishes(w: List<Int>) = p.edit().putString("wishes", w.joinToString(",")).apply()

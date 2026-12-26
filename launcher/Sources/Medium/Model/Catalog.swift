@@ -69,9 +69,12 @@ extension LibraryStore {
         var extra: [Int: String] = [:]
         for a in steamInstalled.values where !known.contains(a.appID) { extra[a.appID] = a.name }
         for d in steamDownloads where !known.contains(d.appID) { extra[d.appID] = d.name }
-        steamCatalog = extra.map { SteamApp(appID: $0.key, name: $0.value) }.sorted { $0.name < $1.name } + steamOwned
+        let all = extra.map { SteamApp(appID: $0.key, name: $0.value) }.sorted { $0.name < $1.name } + steamOwned
+        // Only what is really new: while Steam updates a game, its record changes every two seconds, and all pages would be built again.
+        if steamCatalog != all { steamCatalog = all }
         let mine = Dictionary(games.compactMap { g in g.steamAppID.map { ($0, g) } }) { a, _ in a }
-        steamEntries = steamCatalog.map { entry($0, mine: mine[$0.appID]) }
+        let entries = all.map { entry($0, mine: mine[$0.appID]) }
+        if steamEntries != entries { steamEntries = entries }
         refreshJunior()
     }
 

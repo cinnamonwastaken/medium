@@ -17,7 +17,7 @@ using Avalonia.VisualTree;
 namespace Medium;
 
 /// <summary>One beat for everything that moves. It rests when nothing does, so a still window costs nothing.</summary>
-public static class Clock
+public static partial class Clock
 {
     private static readonly List<Func<double, bool>> live = [];
     private static bool asked;
@@ -28,7 +28,12 @@ public static class Clock
     public static double? Held { get; set; }
 #endif
     /// <summary>Movement the user wants to see.</summary>
-    public static bool Moves => Settings.Now.Motion;
+    public static bool Moves => Settings.Now.Motion && !Still;
+    /// <summary>"Animation effects" is off in Windows.</summary>
+    public static bool Still { get; private set; }
+    public static void AskWindows() { if (OperatingSystem.IsWindows() && SystemParametersInfo(0x1042, 0, out var on, 0)) Still = on == 0; }
+    [System.Runtime.InteropServices.LibraryImport("user32.dll", EntryPoint = "SystemParametersInfoW")] [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static partial bool SystemParametersInfo(uint what, uint number, out int value, uint change);
 
     /// <summary>Calls `step` with the seconds since the last picture until it answers false.</summary>
     public static void Run(Func<double, bool> step)
@@ -168,7 +173,7 @@ public static class Kit
     public static TextBox Field(string hint, double size)
     {
         var f = new TextBox { Watermark = hint, FontSize = size, FontWeight = FontWeight.SemiBold, FontFamily = Body, BorderThickness = new(0), Background = Brushes.Transparent, Foreground = Brushes.White, CaretBrush = Brushes.White, VerticalContentAlignment = VerticalAlignment.Center, Padding = new(0), MinHeight = size * 1.7 };
-        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver" }) f.Resources[key] = Brushes.Transparent;
+        foreach (var key in new[] { "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled", "TextControlBorderBrushDisabled", "TextControlBorderBrushFocused", "TextControlBorderBrushPointerOver" }) f.Resources[key] = Brushes.Transparent;
         f.Resources["TextControlForegroundFocused"] = f.Resources["TextControlForegroundPointerOver"] = Brushes.White;
         f.Resources["TextControlPlaceholderForegroundFocused"] = f.Resources["TextControlPlaceholderForegroundPointerOver"] = f.Resources["TextControlPlaceholderForeground"] = White(0.45);
         return f;
@@ -271,6 +276,19 @@ public class Tap : Panel
     public bool LeavesWhite { get; set; }
     public bool KeyStop { get; set; } = true;
     public bool KeepsColors { get; set; }
+    /// <summary>Asked before a click is taken, with how many clicks it is in a row.</summary>
+    public Func<int, bool>? May { get; set; }
+    /// <summary>What was pressed last: a pop-up comes from there.</summary>
+    public static (Tap? Tap, long At) Latest { get; private set; }
+    /// <summary>A short press-in, also for keys.</summary>
+    public void Dip()
+    {
+        if (!Clock.Moves) return;
+        dips = true; Paint(); double t = 0;
+        Clock.Run(dt => { if ((t += dt) < 0.09) return true; dips = false; Paint(); return false; });
+    }
+    private bool dips;
+    public void Push() { Latest = (this, Environment.TickCount64); Press?.Invoke(); }
     public Game? Game { get; set; }
     /// <summary>The part that counts for the arrow keys, if it is not the whole control.</summary>
     public Func<Rect>? Spot { get; set; }
@@ -302,7 +320,7 @@ public class Tap : Panel
         protected override bool IsControlElementCore() => true;
         protected override bool IsContentElementCore() => true;
         protected override string? GetNameCore() => Avalonia.Automation.AutomationProperties.GetName(t) ?? t.Game?.Name ?? string.Join(", ", t.GetVisualDescendants().OfType<TextBlock>().Select(b => b.Text));
-        public void Invoke() => t.Press?.Invoke();
+        public void Invoke() => t.Push();
     }
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); KeyCursor.Changed += Paint; Paint(); }
@@ -313,6 +331,7 @@ public class Tap : Panel
     {
         base.OnPointerPressed(e);
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Press is null) return;
+        if (May?.Invoke(e.ClickCount) == false) { e.Handled = true; return; }
         down = true; e.Handled = true; Paint();
     }
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
@@ -320,7 +339,7 @@ public class Tap : Panel
         base.OnPointerReleased(e);
         if (!down) return;
         down = false; Paint(); e.Handled = true;
-        if (new Rect(Bounds.Size).Contains(e.GetPosition(this))) Press?.Invoke();
+        if (new Rect(Bounds.Size).Contains(e.GetPosition(this))) Push();
     }
 
     public void Paint()
@@ -336,15 +355,24 @@ public class Tap : Panel
             Look.Soft => (down ? 0.3 : bright ? 0.22 : on ? 0.28 : 0.13, false),
             _ => (down ? 0.2 : on ? 0.2 : bright ? 0.11 : 0, false)
         };
-        plate.Background = Kit.White(KeepsColors && chosen ? 0.28 : fill);
+        // Every step of the arrow keys paints all buttons, hidden pages too: a new brush or size starts a transition, so only a real change sets one.
+        var next = KeepsColors && chosen ? 0.28 : fill;
+        if (next != shade) plate.Background = Kit.White(shade = next);
         TextElement.SetForeground(this, ink && !KeepsColors ? Brushes.Black : Brushes.White);
-        if (Look is Look.Picture && Steers is null) RenderTransform = Scale(chosen ? 1.07 : bright ? 1.03 : 1);
-        if (Look is Look.White or Look.Pill) RenderTransform = Scale(chosen ? 1.06 : 1);
+        if (Look is Look.Picture && Steers is null) Grow(chosen ? 1.07 : bright ? 1.03 : 1);
+        if (Look is Look.White or Look.Pill) Grow((chosen ? 1.06 : 1) * (Look is Look.Pill && (down || dips) ? 0.965 : 1));
         if (Look is Look.Pill) ZIndex = chosen ? 1 : 0;
         // Not the covers of Home: they fill the page, and in front they would take every click meant for the buttons below them.
         if (Look is Look.Picture && Steers is null) ZIndex = chosen || bright ? 1 : 0;
     }
-    private static Avalonia.Media.Transformation.TransformOperations Scale(double s) => Avalonia.Media.Transformation.TransformOperations.Parse(FormattableString.Invariant($"scale({s})"));
+    private double shade = double.NaN, size;
+    private ITransform? sized;
+    private void Grow(double s)
+    {
+        if (s == size && RenderTransform == sized) return;
+        size = s;
+        RenderTransform = sized = Avalonia.Media.Transformation.TransformOperations.Parse(FormattableString.Invariant($"scale({s})"));
+    }
 
     /// <summary>The panel comes over from the control chosen before.</summary>
     public void SlideFrom(Tap other)

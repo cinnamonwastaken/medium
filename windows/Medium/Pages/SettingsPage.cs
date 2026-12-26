@@ -26,9 +26,10 @@ public sealed class SettingsPage : Page
         Fill();
     }
     public override Page Fresh() => new SettingsPage(Topic);
-    public override void Came() { Library.Now.Changed += News; Window.Pad.Changed += Controller; PhoneLink.Now.Changed += Controller; }
-    public override void Left() { Library.Now.Changed -= News; Window.Pad.Changed -= Controller; PhoneLink.Now.Changed -= Controller; }
+    public override void Came() { Updater.Changed += Found; Library.Now.Changed += News; Window.Pad.Changed += Controller; PhoneLink.Now.Changed += Controller; }
+    public override void Left() { Updater.Changed -= Found; Library.Now.Changed -= News; Window.Pad.Changed -= Controller; PhoneLink.Now.Changed -= Controller; }
     private void News() { if (Topic is "stores" or "stats" or "storage") Show(false); }
+    private void Found() { if (Topic == "general") Show(false); }
     private void Controller() { if (Topic == "play") Show(false); }
     /// <summary>Right goes from the list into its topic, left back to the list.</summary>
     public override void Edge(Way way)
@@ -79,15 +80,17 @@ public sealed class SettingsPage : Page
         Add(Kit.T(L("Hüllen", "Cases"), 15, FontWeight.Bold), Choices(Enum.GetValues<CaseStyle>().Select(c => (new Preview(g, c, null) as Control, c switch { CaseStyle.Plain => L("Schlicht", "Plain"), CaseStyle.Console => L("Konsolenhülle", "Console case"), CaseStyle.Jewel => L("CD-Hülle", "CD case"), CaseStyle.Box => L("Pappschachtel", "Cardboard box"), _ => L("Steckmodul", "Cartridge") }, c == S.Case, (Action)(() => Set(() => S.Case = c))))));
         if (S.Case != CaseStyle.Cartridge) Add(Kit.T("Discs", 15, FontWeight.Bold), Choices(Enum.GetValues<DiscStyle>().Select(d => (new Preview(g, null, d) as Control, d switch { DiscStyle.Printed => L("Bedruckt", "Printed"), DiscStyle.Vinyl => "Vinyl", DiscStyle.Clear => L("Klar", "Clear"), _ => "Gold" }, d == S.Disc, (Action)(() => Set(() => S.Disc = d))))));
         Add(Kit.Line(L("Hintergrund", "Background"), null, Kit.Choice<BackdropStyle>([(BackdropStyle.Picture, L("Spielbild", "Game picture")), (BackdropStyle.Blurred, L("Verschwommen", "Blurred")), (BackdropStyle.Colors, L("Farben", "Colors")), (BackdropStyle.Black, L("Schwarz", "Black"))], S.Backdrop, b => Set(() => S.Backdrop = b))),
-            Kit.Line(L("Schriftgröße", "Text size"), null, Kit.Choice<double>([(1, L("Normal", "Normal")), (1.12, L("Groß", "Large")), (1.25, L("Sehr groß", "Larger"))], S.TextSize, t => Set(() => S.TextSize = t))),
-            Kit.Line(L("Bewegung", "Motion"), L("Drehende Discs, gleitende Seiten und fliegende Hüllen.", "Spinning discs, gliding pages and flying cases."), Kit.Switch(S.Motion, on => { S.Motion = on; Settings.Save(false); })),
+            Kit.Line(L("Textgröße", "Text size"), null, Kit.Choice<double>([(1, L("Normal", "Standard")), (1.12, L("Groß", "Large")), (1.25, L("Sehr groß", "Larger"))], S.TextSize, t => Set(() => S.TextSize = t))),
+            Kit.Line(L("Bewegung", "Motion"), Clock.Still ? L("In Windows sind die Animationseffekte aus, deshalb bewegt sich nichts.", "Animation effects are off in Windows, so nothing moves.") : L("Drehende Discs, gleitende Seiten und fliegende Hüllen.", "Spinning discs, gliding pages and flying cases."), Kit.Switch(S.Motion, on => { S.Motion = on; Settings.Save(false); })),
+            Kit.Line(L("Öffnen", "Opening"), null, Kit.Choice<OpeningStyle>([(OpeningStyle.Changing, L("Wechselnd", "Changing")), (OpeningStyle.Focus, L("Schärfe", "Focus")), (OpeningStyle.Turn, L("Drehen", "Turn")), (OpeningStyle.Rise, L("Aufsteigen", "Rise")), (OpeningStyle.Fade, L("Kurz einblenden", "Short fade"))], S.Opening, o => { S.Opening = o; Settings.Save(false); })),
             Kit.Line(L("Ton beim Öffnen", "Opening sound"), null, Kit.Switch(S.OpeningSound, on => { S.OpeningSound = on; Settings.Save(false); })));
     }
     private static Control Choices(IEnumerable<(Control Picture, string Name, bool On, Action Do)> all)
     {
-        var row = Kit.Row(22);
+        // A small window takes a second line; the margins take back the gap after the last one.
+        var row = new WrapPanel { Margin = new(0, 0, -22, -14) };
         foreach (var (p, name, on, act) in all)
-            row.Children.Add(new Tap(Kit.Col(9, p, Kit.T(name, 12.5, on ? FontWeight.Bold : FontWeight.Medium, on ? 1 : 0.65).With(t => t.HorizontalAlignment = HorizontalAlignment.Center)).With(c => c.Opacity = on ? 1 : 0.75), Look.Picture, act) { Game = null });
+            row.Children.Add(new Tap(Kit.Col(9, p, Kit.T(name, 12.5, on ? FontWeight.Bold : FontWeight.Medium, on ? 1 : 0.65).With(t => t.HorizontalAlignment = HorizontalAlignment.Center)).With(c => c.Opacity = on ? 1 : 0.75), Look.Picture, act) { Game = null, Margin = new(0, 0, 22, 14) });
         return row;
     }
 
@@ -125,7 +128,7 @@ public sealed class SettingsPage : Page
             foreach (var n in t.Genres.Select(g => g.Title()).Concat(t.Tags.Select(x => all.GetValueOrDefault(x)).OfType<string>())) words.Children.Add(new Border { Background = Kit.White(0.12), CornerRadius = new(15), Padding = new(13, 6), Margin = new(0, 0, 8, 8), Child = Kit.T(n, 13, FontWeight.SemiBold) });
             Add(words);
         }
-        Add(Kit.Button(L("Einführung noch einmal ansehen", "Show the Introduction Again"), "arrow.counterclockwise", Look.Soft, Window.Introduce, 14));
+        Add(Kit.Button(L("Einführung noch einmal ansehen", "Show the Introduction Again"), "arrow.counterclockwise", Look.Soft, Window.Introduce, 13));
     }
 
     private void Stats()
@@ -134,14 +137,14 @@ public sealed class SettingsPage : Page
         Add(Kit.Title(L("Statistik", "Statistics")));
         if (minutes == 0) { Add(Kit.T(L("Noch keine Spielzeit. Spiel eine Runde, dann siehst du hier, wohin deine Stunden gehen.", "No play time yet. Play a round, then you will see here where your hours go."), 14.5, FontWeight.Normal, 0.75, true)); return; }
         var days = minutes / 1440;
-        Add(Kit.Col(0, Kit.T(L("Du hast bisher", "So far you have spent"), 16, FontWeight.Normal, 0.7), Kit.Title(hours == 0 ? L($"{minutes} Minuten", $"{minutes} minutes") : hours == 1 ? L("1 Stunde", "1 hour") : L($"{hours.ToString("N0", Culture)} Stunden", $"{hours.ToString("N0", Culture)} hours"), 54),
-            Kit.T((played.Count == 1 ? L("mit einem Spiel verbracht.", "with one game.") : L($"mit {played.Count} Spielen verbracht.", $"with {played.Count} games.")) + (days < 2 ? "" : L($" Das sind {days.ToString("N0", Culture)} ganze Tage.", $" That is {days.ToString("N0", Culture)} whole days.")), 16, FontWeight.Normal, 0.7)));
+        Add(Kit.Col(0, Kit.T(L("Du hast bisher", "So far you have spent"), 16, FontWeight.Normal, 0.7), Kit.Title(minutes == 1 ? L("1 Minute", "1 minute") : hours == 0 ? L($"{minutes} Minuten", $"{minutes} minutes") : hours == 1 ? L("1 Stunde", "1 hour") : L($"{hours.ToString("N0", Culture)} Stunden", $"{hours.ToString("N0", Culture)} hours"), 54),
+            Kit.T((played.Count == 1 ? L("mit einem Spiel verbracht.", "in one game.") : L($"mit {played.Count} Spielen verbracht.", $"in {played.Count} games.")) + (days < 2 ? "" : L($" Das sind {days.ToString("N0", Culture)} ganze Tage.", $" That is {days.ToString("N0", Culture)} whole days.")), 16, FontWeight.Normal, 0.7)));
         var week = PlayLog.Now.Week(DateTime.Now); var most = Math.Max(1, week.Max(d => d.Minutes));
         if (week.Any(d => d.Minutes > 0))
         {
             var row = Kit.Row(14);
             foreach (var (day, m) in week)
-                row.Children.Add(Kit.Col(6, new Panel { Height = 96, Width = 44, Children = { new Border { Height = Math.Max(4, 92.0 * m / most), CornerRadius = new(8), Background = Kit.White(m > 0 ? 0.85 : 0.14), VerticalAlignment = VerticalAlignment.Bottom } } }, Kit.T(day.ToString("ddd", Culture), 12, FontWeight.SemiBold, 0.65).With(x => x.HorizontalAlignment = HorizontalAlignment.Center), Kit.T(m == 0 ? "" : m < 60 ? L($"{m} Min.", $"{m} min") : L($"{m / 60.0:0.#} Std.", $"{m / 60.0:0.#} h"), 11.5, FontWeight.Medium, 0.55).With(x => x.HorizontalAlignment = HorizontalAlignment.Center)));
+                row.Children.Add(Kit.Col(6, new Panel { Height = 96, Width = 44, Children = { new Border { Height = Math.Max(4, 92.0 * m / most), CornerRadius = new(8), Background = Kit.White(m > 0 ? 0.85 : 0.14), VerticalAlignment = VerticalAlignment.Bottom } } }, Kit.T(day.ToString("ddd", Culture), 12, FontWeight.SemiBold, 0.65).With(x => x.HorizontalAlignment = HorizontalAlignment.Center), Kit.T(m == 0 ? "" : m < 60 ? L($"{m} Min.", $"{m} min") : L($"{(m / 60.0).ToString("0.#", Culture)} Std.", $"{(m / 60.0).ToString("0.#", Culture)} h"), 11.5, FontWeight.Medium, 0.55).With(x => x.HorizontalAlignment = HorizontalAlignment.Center)));
             Add(Kit.T(L("Diese Woche, mit Medium gespielt", "This Week, Played Through Medium"), 17, FontWeight.Bold).Margin(0, 10, 0, 0), row);
         }
         Add(Kit.T(L("Meistgespielt", "Most Played"), 17, FontWeight.Bold).Margin(0, 10, 0, 0));
@@ -149,7 +152,7 @@ public sealed class SettingsPage : Page
         foreach (var g in played.Take(8)) col.Children.Add(Line(g, Played(g.Minutes).Replace(L(" gespielt", " played"), ""), g.Minutes / (double)played[0].Minutes));
         Add(col);
         var never = games.Count(g => g is { Minutes: 0, LastPlayed: null });
-        if (never > 0) Add(Kit.Line(never == 1 ? L("Ein Spiel hast du noch nie gestartet", "One game you have never started") : L($"{never} Spiele hast du noch nie gestartet", $"{never} games you have never started"), null, Kit.Button(L("Such mir was aus", "Pick for Me"), "dice", Look.Soft, () => Window.Show(new Tonight()), 13)));
+        if (never > 0) Add(Kit.Line(never == 1 ? L("Ein Spiel hast du noch nie gestartet", "You have never started one of your games") : L($"{never} Spiele hast du noch nie gestartet", $"You have never started {never} of your games"), null, Kit.Button(L("Such mir was aus", "Pick for Me"), "dice", Look.Soft, () => Window.Show(new Tonight()), 13)));
         Add(Kit.T(L("Die Zeiten kommen von Steam. Bei anderen Spielen zählt Medium selbst mit.", "The times come from Steam. For other games Medium counts itself."), 12.5, FontWeight.Normal, 0.55, true));
     }
     private static Tap Line(Game g, string right, double part)
@@ -176,7 +179,7 @@ public sealed class SettingsPage : Page
             foreach (var g in some) col.Children.Add(Line(g, Size(g.Size), g.Size / (double)some[0].Size));
             Add(Kit.T(title, 17, FontWeight.Bold).Margin(0, 10, 0, 0), col);
         }
-        List(L("Lange nicht gespielt", "Not Played for a While"), old);
+        List(L("Lange nicht angerührt", "Not Played in a While"), old);
         List(L("Am größten", "Largest"), [.. all.Except(old).OrderByDescending(g => g.Size).Take(6)]);
         if (all.Count > 0) Add(Kit.T(L("Auf der Seite eines Steam-Spiels steht unter „Mehr“ das Deinstallieren.", "On a Steam game’s page, uninstalling is under “More”."), 12.5, FontWeight.Normal, 0.55, true));
     }
@@ -194,7 +197,7 @@ public sealed class SettingsPage : Page
         if (PhoneLink.Now.Phones.Count > 0)
             Add(Kit.Line(L("Handy in Spielen", "Phone in games"), VirtualPad.Present ? L("Der Treiber ViGEmBus ist da: Spiele sehen das Handy als Xbox-Controller. Manche Anti-Cheat-Programme mögen das nicht.", "The ViGEmBus driver is installed: games see the phone as an Xbox controller. Some anti-cheat programs object to that.")
                 : L("Dafür braucht Windows den kostenlosen Treiber ViGEmBus. Er wird nicht mehr weiterentwickelt, und manche Anti-Cheat-Programme mögen ihn nicht. Ohne ihn steuert das Handy nur Medium.", "Windows needs the free ViGEmBus driver for this. It is no longer developed, and some anti-cheat programs object to it. Without it the phone controls Medium only."),
-                VirtualPad.Present ? new Panel() : Kit.Button(L("Ansehen", "Have a look"), null, Look.Soft, () => Opener.Open("https://github.com/nefarius/ViGEmBus/releases"), 13)));
+                VirtualPad.Present ? new Panel() : Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Opener.Open("https://github.com/nefarius/ViGEmBus/releases"), 13)));
         Add(Kit.T(L("Tasten", "Keys"), 15, FontWeight.Bold).Margin(0, 10, 0, 0));
         foreach (var (k, what) in new[] { (L("Pfeile, WASD", "Arrows, WASD"), L("Bewegen", "Move")), (L("Eingabe", "Enter"), L("Auswählen oder spielen", "Select or play")), ("Esc", L("Zurück", "Back")), ("Tab", L("Seite wechseln", "Switch page")), ("Y", L("Zur Spielseite", "Go to game page")), ("X", L("Favorit", "Favorite")), (L("Strg F", "Ctrl F"), L("Suchen", "Search")), ("F11", "Big Picture") })
             Add(new Grid { ColumnDefinitions = new("170,*"), Children = { Kit.T(k, 14, FontWeight.SemiBold), Kit.T(what, 14, FontWeight.Normal, 0.7).With(t => Grid.SetColumn(t, 1)) } });
@@ -209,8 +212,37 @@ public sealed class SettingsPage : Page
         Count();
         Add(Kit.Title(L("Allgemein", "General")),
             Kit.Line(L("Sprache", "Language"), null, Kit.Choice<string>([("", L("Wie Windows", "Same as Windows")), ("de", "Deutsch"), ("en", "English")], S.Language, l => Set(() => { S.Language = l; Text.Use(l); SteamShop.Forget(); Offers.Forget(); }))),
-            Kit.LineOf(L("Spielbilder", "Game pictures"), used, Kit.Button(L("Löschen", "Delete"), "trash", Look.Soft, async () => { used.Text = L("Wird gelöscht …", "Deleting…"); await Pictures.Empty(); Backdrop.Forget(); Count(); }, 13)),
+            Kit.Line(L("Preise", "Prices"), L("Für welches Land der Shop Preise zeigt. Kaufen kannst du nur im Land deines Steam-Kontos.", "Which country’s prices the shop shows. You can only buy in the country of your Steam account."),
+                Kit.Button(S.PriceCountry == "" ? L($"Wie Windows ({PriceRegion.Name(Web.Country)})", $"Same as Windows ({PriceRegion.Name(Web.Country)})") : PriceRegion.Name(S.PriceCountry), "globe", Look.Soft, Countries, 13)),
+            Kit.LineOf(L("Spielbilder", "Game art"), used, Kit.Button(L("Löschen", "Delete"), "trash", Look.Soft, async () => { used.Text = L("Wird gelöscht …", "Deleting…"); await Pictures.Empty(); Backdrop.Forget(); Count(); }, 13)),
             Kit.Line(L("Daten von Medium", "Medium’s data"), Paths.Home, Kit.Button(L("Öffnen", "Open"), "folder", Look.Soft, () => Opener.Folder(Paths.Home), 13)));
+        Versions();
+    }
+
+    /// <summary>The answer of the last press on "Look Now".</summary>
+    private string looked = "";
+    private bool looking;
+    private void Versions()
+    {
+        var state = Kit.T(looked, 12.5, FontWeight.Normal, 0.62, true);
+        Add(Kit.Line(L("Nach Updates suchen", "Look for updates"), L("Einmal am Tag fragt Medium bei GitHub nach. Über dich oder diesen PC geht nichts mit.", "Once a day Medium asks GitHub. Nothing about you or this PC goes along."), Kit.Switch(S.LookForUpdates, on => { S.LookForUpdates = on; Settings.Save(false); })),
+            Kit.LineOf($"Version {Updates.Current}", state, Kit.Button(L("Jetzt suchen", "Look Now"), "arrow.clockwise", Look.Soft, async () =>
+            {
+                if (looking) return;
+                looking = true; looked = state.Text = L("Wird gesucht …", "Looking…");
+                var answered = await Updater.Look();
+                looking = false;
+                looked = !answered ? L("Gerade ließ sich nicht nach Updates suchen.", "Could not look for updates right now.") : Updater.Found is null ? L("Du hast die neueste Version.", "You have the latest version.") : "";
+                if (Topic == "general") Show(false);
+                if (answered && Updater.Found is { } r && Window.Page == this) Window.Show(new UpdateOffer(r));
+            }, 13)));
+        if (Updater.Found is { } found) Add(Kit.Line(L($"Medium {found.Version} ist da", $"Medium {found.Version} is here"), Size(found.Size), Kit.Button(L("Aktualisieren", "Update"), "arrow.down.circle", Look.Soft, () => Updater.Install(found), 13)));
+    }
+
+    private void Countries()
+    {
+        (string, string, Action) Row(string country, string name) => (S.PriceCountry == country ? "checkmark" : "", name, () => { Set(() => { S.PriceCountry = country; SteamShop.Forget(); Offers.Forget(); }); Show(false); });
+        Window.Show(Dialog.Menu(L("Preise für", "Prices for"), PriceRegion.Choices.Select(c => Row(c, PriceRegion.Name(c))).Prepend(Row("", L("Wie Windows", "Same as Windows")))));
     }
 
     private const string Project = "https://github.com/cinnamonwastaken/medium";

@@ -82,7 +82,7 @@ struct DriftingImage: NSViewRepresentable {
             fade.type = .fade; fade.duration = 0.7
             layer?.add(fade, forKey: "fade")
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            picture.contents = image?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            picture.contents = SharedPixels.contents(image)
             CATransaction.commit()
         }
 
@@ -182,7 +182,7 @@ struct HomeScene: NSViewRepresentable {
             cross.type = .fade; cross.duration = 0.6
             art.add(cross, forKey: "cross")
             CATransaction.begin(); CATransaction.setDisableActions(true)
-            picture.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            picture.contents = SharedPixels.contents(image)
             CATransaction.commit()
         }
 

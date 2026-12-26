@@ -25,7 +25,7 @@ flowchart LR
 | Epic Games | installed games, no add-ons | counted by Medium | no |
 | GOG | installed games, no add-ons | counted by Medium | no |
 | itch.io | installed through the itch app, in its standard folder | counted by Medium | no |
-| Own programs | the `.exe` you choose | counted by Medium | |
+| Own programs | the `.exe` you choose; a shortcut is followed to its `.exe` | counted by Medium | |
 
 One damaged file only costs that one game, one broken store never the others.
 
@@ -62,13 +62,13 @@ How Medium notices that a game runs:
 
 | | What | Default |
 |---|---|---|
-| Games go first | the game's programs get the priority "above normal", Medium itself "below normal" | on |
+| Games go first | the game's programs get the priority "above normal", Medium itself "below normal". While Medium starts a program it stands at normal, so the lowered priority does not pass on | on |
 | Keep Steam ready | starts Steam without its window (`steam.exe -silent`) when the page of an installed Steam game stays open for a second; or with Medium; or never | on the page |
 | Fastest power plan | Windows' "High performance" while a game runs, only when plugged in | off, because it changes something in Windows |
 | Windows Game Mode | Windows does it itself; Medium shows whether it is on and opens the page | |
 
-- A game that chose its own priority keeps it. Games with Easy Anti-Cheat, BattlEye or similar in their folder are not touched.
-- The user's own power plan is written down first and given back when the game ends, when Medium closes, or at the next start after a crash.
+- A game that chose its own priority keeps it. Games with Easy Anti-Cheat, BattlEye, GameGuard, XIGNCODE or similar in their folder are not touched.
+- The user's own power plan is written down first and given back when the game ends, when Medium closes, when Windows shuts down or signs off, or at the next start after a crash.
 - Medium does not slow down Steam or games started without Medium.
 
 > [!NOTE]
@@ -115,6 +115,7 @@ use *Manage devices* in the Steam app.
 |---|---|---|
 | Discover, search, game pages | Steam's public store data | official shop, unofficial interface |
 | Currently free | Steam; Epic Games and GOG through CheapShark | kept for an hour; for a minute if a store did not answer |
+| Country for prices | Settings → General, otherwise Windows' own region | Steam answers with its real price there; CheapShark only knows dollars, so those are converted at the European Central Bank's daily rate and carry a ≈ |
 | Wishlist | Steam's with a connected account, otherwise Medium's own | |
 | Buying and claiming | the store's page in your browser | Medium never handles payments |
 

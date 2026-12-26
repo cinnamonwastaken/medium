@@ -9,7 +9,9 @@ struct TrackpadSettings: View {
 
     var body: some View {
         if !store.usesRosetta {
-            Text("Das geht bisher nur, wenn Spiele über Rosetta laufen.").font(.ui(14)).foregroundStyle(QuietStyle())
+            // Without any Windows support, Rosetta is not what is missing.
+            Text(!store.rosetta.isReady && !store.vm.isSetUp ? L("Zum Spielen fehlt noch die Windows-Unterstützung. Du installierst sie in den Einstellungen unter „Windows“.")
+                 : L("Das geht bisher nur, wenn Spiele über Rosetta laufen.")).font(.ui(14)).foregroundStyle(QuietStyle())
         } else {
             SettingsCard {
                 SettingsToggle(title: L("Trackpad an Spiele anpassen"), text: L("Medium wählt für jedes Spiel Gesten, die dazu passen. Gilt für neue Spiele."),
@@ -131,8 +133,7 @@ private struct TrackpadGameRows: View {
             SettingsRow(title: L("Belegung"), text: (mode.preset == .auto ? suggested : mode.preset).text) {}
             ViewThatFits(in: .horizontal) {
                 ChoiceChips(selection: choice, choices: choices)
-                Picker("Belegung", selection: choice) { ForEach(choices, id: \.value) { Text($0.title).tag($0.value) } }
-                    .labelsHidden().fixedSize().menuStop()
+                MenuChoice(title: L("Belegung"), selection: choice, choices: choices)
             }
         }
     }
@@ -224,21 +225,13 @@ private struct TrackpadGameRows: View {
 
     @ViewBuilder private func more(_ l: TrackpadLayout) -> some View {
         SettingsRow(title: L("Zwei Finger ziehen"), text: L("Die rechte Maustaste hält Medium nur, solange das Spiel einen Zeiger zeigt.")) {
-            Picker("Zwei Finger ziehen", selection: Binding { l.look } set: { v in change { $0.look = v } }) {
-                Text("Mausrad").tag(TrackpadMode.Look.off)
-                Text("Kamera").tag(TrackpadMode.Look.move)
-                Text("Kamera mit rechter Maustaste").tag(TrackpadMode.Look.hold)
-            }
-            .labelsHidden().fixedSize().menuStop()
+            MenuChoice(title: L("Zwei Finger ziehen"), selection: Binding { l.look } set: { v in change { $0.look = v } },
+                       choices: [(.off, L("Mausrad")), (.move, L("Kamera")), (.hold, L("Kamera mit rechter Maustaste"))])
         }
         if l.look == .off {
             SettingsRow(title: L("Mausrad"), text: L("In Schritten springt das Spiel nicht über mehrere Waffen oder Einträge.")) {
-                Picker("Mausrad", selection: Binding { l.wheel } set: { v in change { $0.wheel = v } }) {
-                    Text("Ein Schritt pro Wisch").tag(TrackpadMode.Wheel.steps)
-                    Text("Wie immer").tag(TrackpadMode.Wheel.normal)
-                    Text("Aus").tag(TrackpadMode.Wheel.off)
-                }
-                .labelsHidden().fixedSize().menuStop()
+                MenuChoice(title: L("Mausrad"), selection: Binding { l.wheel } set: { v in change { $0.wheel = v } },
+                           choices: [(.steps, L("Ein Schritt pro Wisch")), (.normal, L("Wie immer")), (.off, L("Aus"))])
             }
         }
         SettingsToggle(title: L("Mit zwei Fingern zoomen"), text: L("Finger auseinander und zusammen dreht das Mausrad."),

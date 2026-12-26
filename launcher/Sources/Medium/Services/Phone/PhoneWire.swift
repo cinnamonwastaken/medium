@@ -45,9 +45,9 @@ enum PhoneWire {
     /// This Mac's addresses in the local network, Wi-Fi and cable.
     static var addresses: [String] {
         var out: [String] = [], first: UnsafeMutablePointer<ifaddrs>?
-        guard getifaddrs(&first) == 0 else { return [] }
+        guard getifaddrs(&first) == 0, let head = first else { return [] }
         defer { freeifaddrs(first) }
-        for p in sequence(first: first!, next: { $0.pointee.ifa_next }) {
+        for p in sequence(first: head, next: { $0.pointee.ifa_next }) {
             let i = p.pointee
             guard let a = i.ifa_addr, a.pointee.sa_family == UInt8(AF_INET), i.ifa_flags & UInt32(IFF_UP) != 0, i.ifa_flags & UInt32(IFF_LOOPBACK) == 0,
                   String(cString: i.ifa_name).hasPrefix("en") else { continue }

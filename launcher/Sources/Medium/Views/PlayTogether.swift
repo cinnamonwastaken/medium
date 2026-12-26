@@ -40,7 +40,7 @@ extension LibraryStore {
     }
 
     private func steamBottle(for app: Int) -> Bottle? {
-        games.first { $0.steamAppID == app }.flatMap { bottle($0.bottleID) } ?? bottles.first { SteamLocal.hasSteam($0) }
+        steamInstalled[app].flatMap { bottle($0.bottleID) } ?? games.first { $0.steamAppID == app }.flatMap { bottle($0.bottleID) } ?? bottles.first { SteamLocal.hasSteam($0) }
     }
 }
 

@@ -96,7 +96,7 @@ enum SteamStoreSearch {
         return URLSession(configuration: c)
     }()
 
-    static func url(_ text: String, language: String = Preferences.steamLanguage, region: String? = Locale.current.region?.identifier) -> URL? {
+    static func url(_ text: String, language: String = Preferences.steamLanguage, region: String? = PriceRegion.country) -> URL? {
         var c = URLComponents(string: "https://store.steampowered.com/api/storesearch/")
         // Regions like "150" (Europe) are no countries.
         let country = region.flatMap { $0.count == 2 ? $0 : nil } ?? "US"

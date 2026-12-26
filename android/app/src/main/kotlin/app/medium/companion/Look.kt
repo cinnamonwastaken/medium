@@ -113,9 +113,13 @@ private fun shape(name: String) = shapes.getOrPut(name) {
 }
 
 /** The one white button of a page. */
-@Composable fun Main(text: String, icon: String?, modifier: Modifier = Modifier, act: () -> Unit) = Row(modifier.tap(act = act).height(52.dp).clip(CircleShape).background(Color.White).padding(horizontal = 26.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
-    if (icon != null) Icon(icon, 20.dp, Color.Black)
-    Words(text, 16.sp, 600, Color.Black, lines = 1)
+@Composable fun Main(text: String, icon: String?, modifier: Modifier = Modifier, act: () -> Unit) {
+    // As a game starts, the play sign steps forward once.
+    val step = remember { Animatable(0f) }; val scope = rememberCoroutineScope()
+    Row(modifier.tap { if (icon == "play.fill") scope.launch { step.animateTo(1f, tween(110)); step.animateTo(0f, tween(190)) }; act() }.height(52.dp).clip(CircleShape).background(Color.White).padding(horizontal = 26.dp), Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
+        if (icon != null) Icon(icon, 20.dp, Color.Black, Modifier.graphicsLayer { translationX = step.value * 3.dp.toPx() })
+        if (text.endsWith("%")) Rolling(text, 16.sp, 600, Color.Black) else Words(text, 16.sp, 600, Color.Black, lines = 1)
+    }
 }
 @Composable fun Second(text: String, icon: String? = null, modifier: Modifier = Modifier, act: () -> Unit) = Row(modifier.tap(act = act).height(46.dp).clip(CircleShape).background(Soft).padding(horizontal = 20.dp), Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
     if (icon != null) Icon(icon, 18.dp)

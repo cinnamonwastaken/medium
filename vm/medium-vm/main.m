@@ -264,13 +264,23 @@ static int g_shutdown_fd = -1;
 @end
 
 @implementation VMView {
-    NSEventModifierFlags _mods;
+    BOOL _down[128];
+}
+// Keys that are held while another window comes in front are let go there: the guest would keep them down.
+- (void)releaseKeys {
+    for (int i = 0; i < 128; i++) {
+        if (!_down[i]) continue;
+        _down[i] = NO;
+        input_push(&g_keyboard, EV_KEY, mac_to_linux_key[i], 0);
+    }
+    input_sync(&g_keyboard);
 }
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)wantsUpdateLayer { return YES; }
 
 - (void)key:(NSEvent *)e down:(BOOL)down {
     if (e.keyCode >= 128 || !mac_to_linux_key[e.keyCode]) return;
+    _down[e.keyCode] = down;
     input_push(&g_keyboard, EV_KEY, mac_to_linux_key[e.keyCode], down ? (e.isARepeat ? 2 : 1) : 0);
     input_sync(&g_keyboard);
 }
@@ -305,7 +315,9 @@ static int g_shutdown_fd = -1;
 - (void)pointer:(NSEvent *)e {
     NSPoint p = [self convertPoint:e.locationInWindow fromView:nil];
     NSRect b = self.bounds;
-    double gw = g_scanout.width ? g_scanout.width : 16, gh = g_scanout.height ? g_scanout.height : 10;
+    pthread_mutex_lock(&g_frame_lock);
+    double gw = g_pending_w ? g_pending_w : 16, gh = g_pending_h ? g_pending_h : 10;
+    pthread_mutex_unlock(&g_frame_lock);
     double scale = MIN(b.size.width / gw, b.size.height / gh);
     double iw = gw * scale, ih = gh * scale;
     double x = (p.x - (b.size.width - iw) / 2) / iw;
@@ -347,6 +359,7 @@ static int g_shutdown_fd = -1;
 @end
 
 @implementation AppDelegate
+- (void)windowDidResignKey:(NSNotification *)n { [(VMView *)self.window.contentView releaseKeys]; }
 - (BOOL)applicationShouldTerminateAfterLastWindowClosed:(NSApplication *)app { return YES; }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)app {
     // Ask the guest to power off; krun_start_enter's thread exits the process when it has.

@@ -61,10 +61,7 @@ enum SteamShop {
         }
     }
 
-    static var country: String {
-        // Regions like "150" (Europe) are no countries.
-        Locale.current.region.map(\.identifier).flatMap { $0.count == 2 ? $0 : nil } ?? "US"
-    }
+    static var country: String { PriceRegion.country }
 
     /// App numbers of a list, best first. nil = no answer.
     static func ids(_ list: List) async -> [Int]? {
@@ -91,12 +88,13 @@ enum SteamShop {
         return html.matches(of: /data-ds-appid="(\d+)"/).compactMap { Int($0.1) }.filter { seen.insert($0).inserted }
     }
 
-    static func items(_ ids: [Int]) async -> [ShopItem]? {
+    /// `whole`: a part of the answer is none, for lists that are kept.
+    static func items(_ ids: [Int], whole: Bool = false) async -> [ShopItem]? {
         var out: [ShopItem] = []
         for start in stride(from: 0, to: ids.count, by: 50) {
             let part = ids[start..<min(start + 50, ids.count)]
             let list = part.map { #"{"appid":\#($0)}"# }.joined(separator: ",")
-            guard let found = await ask("IStoreBrowseService/GetItems", #"{"ids":[\#(list)],\#(common)}"#) else { return out.isEmpty ? nil : out }
+            guard let found = await ask("IStoreBrowseService/GetItems", #"{"ids":[\#(list)],\#(common)}"#) else { return whole || out.isEmpty ? nil : out }
             out += found
         }
         let place = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: min)

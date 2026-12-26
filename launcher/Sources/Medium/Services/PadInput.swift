@@ -122,7 +122,7 @@ final class PadInput {
     /// Big Picture gets the keyboard's keys like a controller's buttons, whatever has the focus: covers that come in
     /// take it, and the keys then moved them instead of the row on top.
     func takes(_ e: NSEvent) -> Bool {
-        guard let handler, overlay == nil, probe == nil, e.type == .keyDown, let w = e.window, w.sheetParent == nil, w.attachedSheet == nil,
+        guard let handler, overlay == nil, probe == nil, !QuickMenu.shared.isOpen, e.type == .keyDown, let w = e.window, w.sheetParent == nil, w.attachedSheet == nil,
               e.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]) else { return false }
         let press: Press
         switch e.keyCode {
@@ -193,6 +193,7 @@ final class PadInput {
         guard down else { if handler == nil, press != .back { key(press, .keyUp) }; return }
         NSCursor.setHiddenUntilMouseMoves(true)
         KeyInput.shared.used()
+        if Eggs.shared.pad(press) { return }
         send(press)
         guard repeats else { return }
         held[press] = Task { [weak self] in

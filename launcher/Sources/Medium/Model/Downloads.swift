@@ -232,8 +232,12 @@ extension LibraryStore {
     @discardableResult
     func lookAtSteam() async -> Bool {
         let b = bottles
+        looks.asked += 1
+        let turn = looks.asked
         let look = await Task.detached(priority: .utility) { SteamLook.take(b) }.value
-        guard b == bottles else { return true }   // a bottle came or went meanwhile
+        // A bottle came or went meanwhile, or a later look was faster: an old answer would bring ended games back.
+        guard b == bottles, turn > looks.applied else { return true }
+        looks.applied = turn
         let now = Date.now
         var list = look.downloads
         for i in list.indices {
@@ -346,6 +350,7 @@ extension LibraryStore {
             try await RosettaRuntime.prepareBottle(b)
             try await fetchSteamClient(in: b)
             let args = try RosettaRuntime.steamArguments(preparing: b)
+            await care.freed()
             if let game { try await RosettaRuntime.applyRetina(game.profile.retina && !PowerState.current.saveEnergy, bottle: b) }
             guard launching.isEmpty, !closingSteam else { return false }   // a game was started meanwhile and brings Steam along
             steamRequest[b.id] = ["-silent"]

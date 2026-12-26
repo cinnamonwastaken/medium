@@ -43,7 +43,14 @@ struct ModsSheet: View {
                 .buttonStyle(SoftButtonStyle()).disabled(busy || running).help("Das Spiel ist danach wieder wie vorher")
         }
         .modifier(ModPick(isPresented: $choosing, add: add))
-        .task { mods = store.modFolder(game)?.read() ?? [] }
+        .task { if let f = found() { mods = f.read() } }
+    }
+
+    /// The game's folder, with a list that can be read; else says why not.
+    private func found() -> ModFolder? {
+        guard let f = store.modFolder(game) else { problem = L("Medium findet den Spielordner nicht."); return nil }
+        guard !f.isDamaged else { problem = L("Die Liste der Mods ist beschädigt. Medium ändert deshalb nichts."); return nil }
+        return f
     }
 
     private func row(_ m: GameMod) -> some View {
@@ -83,8 +90,8 @@ struct ModsSheet: View {
 
     /// One change at a time, away from the main thread; the list is saved even when something went wrong half way.
     private func change(_ work: @escaping @Sendable (ModFolder, inout [GameMod]) throws -> Void) {
-        guard let f = store.modFolder(game) else { problem = L("Medium findet den Spielordner nicht."); return }
-        let before = mods
+        guard let f = found() else { return }
+        let before = f.read()   // the folder may have been away when the sheet opened
         busy = true; problem = nil
         Task {
             let (list, error) = await Task.detached {

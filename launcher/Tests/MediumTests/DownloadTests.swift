@@ -57,6 +57,12 @@ private let log = """
         .map { WindowsProcess(pid: 1, program: $0, prefix: "/b/1", started: .now) }
     let found = WindowsProcess.belonging(to: URL(filePath: "/b/1/drive_c/Games/Foo"), exe: "foo.exe", in: list)
     #expect(found.map(\.exeName) == ["real.exe"])   // the neighbour with a similar name stays alive
+    // Another game inside the same folder is not touched, one right beside it neither.
+    let shared = [#"C:\Games\a.exe"#, #"C:\Games\Bar\bar.exe"#, #"C:\Games\b.exe"#, #"C:\Games\tools\help.exe"#]
+        .map { WindowsProcess(pid: 1, program: $0, prefix: "/b/1", started: .now) }
+    let mine = WindowsProcess.belonging(to: URL(filePath: "/b/1/drive_c/Games"), exe: "a.exe",
+                                        others: ["/b/1/drive_c/Games/Bar/bar.exe", "/b/1/drive_c/Games/b.exe"].map { URL(filePath: $0) }, in: shared)
+    #expect(mine.map(\.exeName) == ["a.exe", "help.exe"])
 }
 
 @Test func logsAppendAndStartOver() throws {

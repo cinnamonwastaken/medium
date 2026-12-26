@@ -97,8 +97,8 @@ struct CouchMode: View {
             known = Set(now)
             if let new { connected(new) }
         }
-        .task(id: ids.isEmpty) {
-            guard ids.isEmpty, couch.opened || couch.welcome != nil else { return }
+        .task(id: ControllerMonitor.hasPad) {   // a phone counts too
+            guard !ControllerMonitor.hasPad, couch.opened || couch.welcome != nil else { return }
             // An empty battery or a short dropout: the controller often comes back.
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
             withAnimation(.smooth(duration: 0.4)) { couch.welcome = nil }
@@ -281,7 +281,7 @@ struct CouchWelcome: View {
             try await Task.sleep(for: .milliseconds(step == .rest ? 900 : 200))   // the thumb leaves first
             var calm = 0
             while true {
-                let now = pad.sticks()
+                let now = (Couch.shared.welcome ?? pad).sticks()   // another one after a dropout
                 if now != at { at = now }
                 if step == .rest {
                     let l = left.resting(now.left), r = right.resting(now.right)

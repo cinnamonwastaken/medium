@@ -1,10 +1,16 @@
 package app.medium.companion
 
+import kotlinx.coroutines.flow.collectLatest
 import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
@@ -28,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
@@ -37,6 +44,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -59,25 +67,43 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
 // MARK: Home
 
 @Composable fun HomePage() {
-    val games = remember(Shelf.games, Here.games) { Here.all().let { all -> (all.filter { it.installed } + all.filter { !it.installed }).take(40) } }
+    val games = remember(Shelf.games, Here.games, Me.games) { Here.all().let { all -> (all.filter { it.installed } + all.filter { !it.installed }).take(40) } }
     if (games.isEmpty()) { Welcome(); return }
     // The game itself, not its place in the row: after playing, the order is another one.
     var at by rememberSaveable { mutableStateOf("") }; var way by remember { mutableIntStateOf(0) }
     val i = games.indexOfFirst { it.id == at }.coerceAtLeast(0); val g = games[i]
-    LaunchedEffect(g.app) { delay(220); Nav.art = g.app }
-    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) Here.add(it) }
-    Column(Modifier.fillMaxSize().padding(bottom = 124.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Again each time Home comes back: another game's page has put its art there meanwhile.
+    LaunchedEffect(g.app) { snapshotFlow { Nav.tab == Tab.Home && Nav.page == null }.collectLatest { if (it) { delay(220); Nav.art = g.app } } }
+    val jump = remember { mutableStateOf<Int?>(null) }
+    // The dice tumbles while the covers run to what it chose; a shake of the phone rolls it too.
+    var rolls by remember { mutableIntStateOf(0) }; val tumble = remember { Animatable(0f) }
+    LaunchedEffect(rolls) { if (rolls > 0) { tumble.snapTo(0f); tumble.animateTo(720f, tween(750, easing = FastOutSlowInEasing)) } }
+    val latest by rememberUpdatedState(games)
+    // Reads what is there now: the shake's listener may hold on to an older copy of this function.
+    fun roll() {
+        val games = latest; if (games.size <= 2) return
+        val i = games.indexOfFirst { it.id == at }.coerceAtLeast(0)
+        val ready = games.indices.filter { it != i && games[it].installed && !games[it].locked }
+        val n = ready.ifEmpty { games.indices.filter { it != i && !games[it].locked } }.randomOrNull() ?: return
+        rolls++; jump.value = n
+    }
+    OnShake({ Nav.resumed && Nav.tab == Tab.Home && Nav.layers.isEmpty() && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Update.show && !Nav.disc }) { roll() }
+    Column(Modifier.fillMaxSize().padding(bottom = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Head("Medium", { Reach() }) {
-            Round("folder.badge.plus", t("Add a game from this phone", "Spiel von diesem Handy hinzufügen"), ground = Dark) { folder.launch(null) }
-            Spacer(Modifier.width(10.dp))
             Round("magnifyingglass", t("Search your games", "In deinen Spielen suchen"), ground = Dark) { Nav.tab = Tab.Library }
+            Spacer(Modifier.width(10.dp))
+            Gear(Dark) { Nav.settings = true }
         }
-        Flow(games, i, Modifier.weight(1f).fillMaxWidth(), { n, w -> at = games[n].id; way = w }) { Nav.open(it) }
+        Flow(games, i, Modifier.weight(1f).fillMaxWidth(), { n, w -> at = games[n].id; way = w }, jump) { Nav.open(it) }
         Turning(g.name, way, 31.sp, modifier = Modifier.padding(horizontal = 24.dp))
         Turning(facts(g).ifEmpty { if (g.installed) t("Not played yet", "Noch nicht gespielt") else t("Not installed", "Nicht installiert") }, way, 14.sp, 400, Quiet, Modifier.padding(horizontal = 24.dp, vertical = 4.dp))
         Spacer(Modifier.height(14.dp))
-        Act(g, Modifier.widthIn(min = 168.dp))
-        Spacer(Modifier.height(if (Shelf.running != null || Shelf.loading.isNotEmpty()) 66.dp else 0.dp))
+        // The dice picks for those who cannot decide; the empty place on the left keeps the button in the middle.
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.width(52.dp)); Act(g, Modifier.widthIn(min = 168.dp))
+            if (games.size > 2) Turned("dice", t("Pick for me", "Such mir was aus"), 52.dp, Dark, { tumble.value }, ::roll) else Spacer(Modifier.width(52.dp))
+        }
+        Spacer(Modifier.height(if (Here.copying != null || Here.arrived != null) 78.dp else if (Shelf.running != null || Shelf.loading.isNotEmpty()) 66.dp else 0.dp))
     }
 }
 
@@ -96,11 +122,13 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
     when {
         r != null && r.starting -> Main(t("Starting …", "Startet …"), null, modifier) { }
         r != null -> Main("Controller", "gamecontroller.fill", modifier) { Nav.playing = true }
+        copy == null && own != null && own.unfinished && !g.locked -> Main(t("Finish the update", "Update abschließen"), "arrow.clockwise", modifier) { Here.steam(g) }
         copy == null && own != null && !g.locked -> Main(t("Play", "Spielen"), "play.fill", modifier) { Here.play(own) }
         d != null -> Main(if (d.part >= 0) "${(d.part * 100).toInt()} %" else d.title, "tray.and.arrow.down", modifier) { Nav.activity = true }
         g.locked -> Main(t("Locked", "Gesperrt"), "lock.fill", modifier) { Shelf.note = t("Only a parent can unlock this, in Medium on the computer.", "Das können nur deine Eltern freigeben, in Medium am Computer.") }
         copy != null -> Main("${(copy.part * 100).toInt()} %", "tray.and.arrow.down", modifier) { Nav.open(g) }
-        g.installed -> Main(t("Play", "Spielen"), "play.fill", modifier) { send("play") }
+        g.installed && (Link.state == Link.State.Connected || !Me.has(g.app)) -> Main(t("Play", "Spielen"), "play.fill", modifier) { send("play") }
+        Me.has(g.app) -> Main("Download", "tray.and.arrow.down", modifier) { Nav.fetching = g }
         else -> Main(t("Install", "Installieren"), "tray.and.arrow.down", modifier) { send("install") }
     }
 }
@@ -121,19 +149,23 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
             Spacer(Modifier.height(12.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (near && computer?.installed == true) Second(t("Play on ${Link.home?.name}", "Auf ${Link.home?.name}").take(26), "display") { Link.say("play") { put("id", g.id) } }
+                if (own.fromSteam) Round("arrow.clockwise", t("Look for an update", "Nach einem Update suchen")) { Here.steam(g) }
                 Round("slider.horizontal.3", t("Choose the program", "Programm wählen")) { if (choosing != null) choosing = null else scope.launch { choosing = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Here.programs(own) } } }
                 Round("trash", t("Remove from this phone", "Vom Handy löschen")) { asking = true }
             }
             choosing?.let { all -> Spacer(Modifier.height(12.dp)); Words(t("Which program is the game?", "Welches Programm ist das Spiel?"), 13.sp, color = Quiet)
-                for (e in all) Row(Modifier.tap(e) { Here.choose(own, e); choosing = null }.padding(horizontal = 24.dp, vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { if (e == own.exe) Icon("checkmark", 15.dp); Words(e, 14.sp, if (e == own.exe) 600 else 400, lines = 1) } }
+                for (e in all) Row(Modifier.tap(e) { Here.choose(own, e); choosing = null }.padding(horizontal = 24.dp, vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { if (e == own.exe) Icon("checkmark", 15.dp); Words(e, 14.sp, if (e == own.exe) 600 else 400, lines = 1) }
+                if (own.fromSteam) { Spacer(Modifier.height(8.dp)); Second(t("Check the files", "Dateien prüfen"), "checkmark.shield") { choosing = null; Here.steam(g, true) } } }
+            if (own.steam) { Spacer(Modifier.height(12.dp)); Words(t("This game talks to Steam. If it insists on Steam running beside it, it does not start on the phone.", "Dieses Spiel spricht mit Steam. Verlangt es ein laufendes Steam neben sich, startet es auf dem Handy nicht."), 13.sp, color = Quiet, modifier = Modifier.padding(horizontal = 32.dp), center = true) }
             if (asking) { Spacer(Modifier.height(12.dp)); Words(t("Delete it here, with saves that lie in its folder?", "Hier löschen, mit Spielständen in seinem Ordner?"), 14.sp, color = Quiet, center = true); Spacer(Modifier.height(8.dp)); Second(t("Delete", "Löschen"), "trash") { Here.remove(own); if (g.id.startsWith("here:")) Nav.page = null; asking = false } }
         } else if (near && computer?.installed == true) { Spacer(Modifier.height(10.dp)); Words(t("Runs on ${Link.home?.name}", "Läuft auf ${Link.home?.name}"), 13.sp, color = Quiet); Spacer(Modifier.height(12.dp)); Second(t("Put on this phone", "Aufs Handy holen"), "iphone.gen3.radiowaves.left.and.right") { Here.fetch(computer) } }
+        else if (near && computer != null && Me.has(g.app)) { Spacer(Modifier.height(12.dp)); Second(t("Install on ${Link.home?.name}", "Auf ${Link.home?.name} installieren").take(34), "display") { Link.say("install") { put("id", g.id) } } }
         if (half) { Spacer(Modifier.height(12.dp)); Words(t("Part of it is on this phone already.", "Ein Teil liegt schon auf diesem Handy."), 13.sp, color = Quiet); Spacer(Modifier.height(8.dp)); Second(t("Delete this part", "Diesen Teil löschen"), "trash") { Here.drop(g); gone = true } }
     }
 }
 
 /** Many camera apps open web links only and copy everything else. The clipboard is read only on this button. */
-private fun pasteCode() {
+fun pasteCode() {
     val board = App.now.getSystemService(android.content.ClipboardManager::class.java)
     val text = runCatching { board.primaryClip?.getItemAt(0)?.coerceToText(App.now)?.toString() }.getOrNull().orEmpty()
     // Keyboards and notes slip in spaces and line breaks; the code itself has none.
@@ -144,25 +176,36 @@ private fun pasteCode() {
     MainActivity.asked = offer
 }
 
-@Composable private fun Welcome() = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp).padding(top = 24.dp, bottom = 120.dp), Arrangement.Center) {
-    val busy = Link.pairing || Link.home != null
-    Icon(if (busy) "macwindow" else "qrcode", 54.dp)
-    Spacer(Modifier.height(24.dp))
-    Words(when { Link.pairing -> t("Connecting …", "Verbinde …"); Link.home != null -> t("Looking for ${Link.home?.name}", "Suche ${Link.home?.name}"); else -> t("Connect to Medium", "Mit Medium verbinden") }, 31.sp, 700)
-    Spacer(Modifier.height(12.dp))
-    Words(if (Link.pairing) t("If your computer asks whether Medium may accept connections, allow it there.", "Fragt dein Computer, ob Medium Verbindungen annehmen darf, erlaube es dort.")
-          else if (busy) t("Medium has to be open there, in the same Wi-Fi.", "Medium muss dort offen sein, im selben WLAN.") else t("On your Mac or PC, open Medium, then its settings: Controllers on the Mac, Playing on Windows. Show the code there and point your phone's camera at it. If the camera only copies the code, come back here and paste it.",
-        "Öffne Medium auf deinem Mac oder PC, dann die Einstellungen: Controller auf dem Mac, Spielen unter Windows, und zeig dort den Code an. Richte die Kamera deines Handys auf den Code. Wenn sie ihn nur kopiert, komm hierher zurück und füg ihn ein."), 16.sp, color = Quiet)
-    if (Link.pairFailed) { Spacer(Modifier.height(16.dp)); Words(t("That did not work. Show a new code and try again; both have to be in the same Wi-Fi.", "Das hat nicht geklappt. Zeig einen neuen Code an und versuch es noch einmal; beide müssen im selben WLAN sein."), 15.sp, 500) }
-    Spacer(Modifier.height(28.dp))
-    if (Link.pairing) Second(t("Cancel", "Abbrechen")) { Link.cancel() }
-    if (!busy) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Main(t("Paste code", "Code einfügen"), null) { pasteCode() }
-        Second(t("Open camera", "Kamera öffnen")) { runCatching { App.now.startActivity(android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+@Composable private fun Welcome() = Column(Modifier.fillMaxSize()) {
+    Head("Medium") { Gear(Dark) { Nav.settings = true } }
+    Ways(Modifier.weight(1f))
+}
+@Composable private fun Ways(modifier: Modifier) = Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 32.dp).padding(top = 24.dp, bottom = 120.dp), Arrangement.Center) {
+    val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) Here.add(it) }; val copy = Here.copying
+    val linking = Link.pairing || Link.home != null && !Me.signedIn
+    when {
+        linking -> {
+            Icon("macwindow", 54.dp, modifier = Modifier.sway()); Spacer(Modifier.height(24.dp))
+            Words(if (Link.pairing) t("Connecting …", "Verbinde …") else t("Looking for ${Link.home?.name}", "Suche ${Link.home?.name}"), 31.sp, 700); Spacer(Modifier.height(12.dp))
+            Words(if (Link.pairing) t("If your computer asks whether Medium may accept connections, allow it there.", "Fragt dein Computer, ob Medium Verbindungen annehmen darf, erlaube es dort.") else t("Medium has to be open there, in the same Wi-Fi.", "Medium muss dort offen sein, im selben WLAN."), 16.sp, color = Quiet)
+            Spacer(Modifier.height(28.dp))
+            if (Link.pairing) Second(t("Cancel", "Abbrechen")) { Link.cancel() } else Second(t("Sign in with Steam", "Mit Steam anmelden"), "person") { Nav.signing = true }
+        }
+        Me.signedIn -> {
+            Words(t("Fetching your games", "Hole deine Spiele"), 31.sp, 700); Spacer(Modifier.height(12.dp))
+            Words(if (Me.ended) t("Steam wants you to sign in again.", "Steam möchte, dass du dich neu anmeldest.") else t("They show here as soon as Steam answers.", "Sie stehen hier, sobald Steam antwortet."), 16.sp, color = Quiet); Spacer(Modifier.height(28.dp))
+            Second(t("Settings", "Einstellungen"), "gearshape") { Nav.settings = true }
+        }
+        else -> {
+            Words(t("Where are your games?", "Wo sind deine Spiele?"), 31.sp, 700); Spacer(Modifier.height(12.dp))
+            Words(t("Sign in with Steam to see your library here and to download your games onto this phone.", "Melde dich mit Steam an, um hier deine Bibliothek zu sehen und deine Spiele auf dieses Handy zu laden."), 16.sp, color = Quiet)
+            Spacer(Modifier.height(24.dp)); Main(t("Sign in with Steam", "Mit Steam anmelden"), "person") { Nav.signing = true }
+            if (Link.pairFailed) { Spacer(Modifier.height(24.dp)); Words(t("The computer did not answer. Show a new code and try again; both have to be in the same Wi-Fi.", "Der Computer hat nicht geantwortet. Zeig einen neuen Code an und versuch es noch einmal; beide müssen im selben WLAN sein."), 15.sp, 500) }
+            Spacer(Modifier.height(34.dp)); Words(t("Or:", "Oder:"), 15.sp, color = Quiet); Spacer(Modifier.height(12.dp))
+            Second(t("Connect a computer", "Computer verbinden"), "display") { Nav.connecting = true }; Spacer(Modifier.height(10.dp))
+            if (copy != null) Words("${copy.name}: ${(copy.part * 100).toInt()} %", 15.sp, color = Quiet) else Second(t("Choose a game's folder", "Ordner eines Spiels wählen"), "folder.badge.plus") { folder.launch(null) }
+        }
     }
-    if (!busy) { val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) Here.add(it) }; val c = Here.copying
-        Spacer(Modifier.height(26.dp)); Words(if (c != null) "${c.name}: ${(c.part * 100).toInt()} %" else t("Or play a Windows game right on this phone:", "Oder spiel ein Windows-Spiel direkt auf diesem Handy:"), 15.sp, color = Quiet); Spacer(Modifier.height(12.dp))
-        if (c == null) Second(t("Choose its folder", "Seinen Ordner wählen"), "folder.badge.plus") { folder.launch(null) } }
 }
 
 // MARK: Library
@@ -170,14 +213,14 @@ private fun pasteCode() {
 @Composable fun LibraryPage() {
     var word by rememberSaveable { mutableStateOf("") }; var only by rememberSaveable { mutableIntStateOf(0) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) Here.add(it) }
-    val games = remember(Shelf.games, Here.games, word, only) { Here.all().filter { (only == 0 || only == 1 && it.installed || only == 2 && Here.of(it) != null) && it.name.contains(word.trim(), true) } }
+    val games = remember(Shelf.games, Here.games, Me.games, word, only) { Here.all().filter { (only == 0 || only == 1 && it.installed || only == 2 && Here.of(it) != null) && it.name.contains(word.trim(), true) } }
     Column(Modifier.fillMaxSize()) {
         Head(t("Library", "Bibliothek")) { Round("folder.badge.plus", t("Add a game from this phone", "Spiel von diesem Handy hinzufügen")) { folder.launch(null) } }
         Field(word, t("Search your games", "In deinen Spielen suchen")) { word = it }
         Choice(listOf(0 to t("All", "Alle"), 1 to t("Installed", "Installiert"), 2 to t("On this phone", "Auf diesem Handy")), only, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), 15.sp) { only = it }
-        if (games.isEmpty()) Empty(if (only == 2 && word.isEmpty()) t("Windows games can run on this phone itself. Open a game that is installed on your computer and choose \"Put on this phone\", or add a game's folder with the button above.", "Windows-Spiele laufen auch auf diesem Handy selbst. Öffne ein Spiel, das auf deinem Computer installiert ist, und wähle „Aufs Handy holen“, oder füge oben den Ordner eines Spiels hinzu.") else if (Shelf.games.isEmpty()) t("Your games show here once the phone is connected to Medium.", "Deine Spiele stehen hier, sobald das Handy mit Medium verbunden ist.") else t("No game fits.", "Kein Spiel passt."))
+        if (games.isEmpty()) Empty(if (only == 2 && word.isEmpty()) t("Windows games can run on this phone itself. Download one of your Steam games, take one over from your computer, or add a game's folder with the button above.", "Windows-Spiele laufen auch auf diesem Handy selbst. Lade eins deiner Steam-Spiele, hol eins von deinem Computer herüber oder füge oben den Ordner eines Spiels hinzu.") else if (Here.all().isEmpty()) t("Your games show here once you sign in with Steam or connect a computer.", "Deine Spiele stehen hier, sobald du dich mit Steam anmeldest oder einen Computer verbindest.") else t("No game fits.", "Kein Spiel passt."))
         LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize().fade(), contentPadding = PaddingValues(20.dp, 14.dp, 20.dp, Bottom), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(games, { it.id }) { g -> Case(g.app, g.name, Modifier.animateItem().tap(g.name) { Nav.open(g) }.fillMaxWidth().aspectRatio(2 / 3f).graphicsLayer { alpha = if (g.installed) 1f else 0.62f }, 360) }
+            items(games, { it.id }) { g -> Case(g.app, g.name, Modifier.animateItem().tap(g.name) { Nav.open(g) }.fillMaxWidth().aspectRatio(2 / 3f).graphicsLayer { alpha = if (g.installed) 1f else 0.8f }, 360) }
         }
     }
 }
@@ -191,6 +234,8 @@ private fun pasteCode() {
     if (value.isNotEmpty()) Icon("xmark", 16.dp, modifier = Modifier.tap(t("Clear", "Leeren")) { change("") })
 }
 
+/** Without a bar below only the top fades, so that nothing slides under the clock. */
+fun Modifier.soft() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent { drawContent(); val top = 16.dp.toPx(); drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black), 0f, top), size = Size(size.width, top), blendMode = BlendMode.DstIn) }
 /** Rows fade out at the top and towards the bar instead of being cut off. */
 fun Modifier.fade() = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawWithContent {
     drawContent(); val top = 14.dp.toPx(); val from = size.height - 132.dp.toPx(); val to = size.height - 58.dp.toPx()
@@ -303,10 +348,15 @@ fun Modifier.fade() = graphicsLayer { compositingStrategy = CompositingStrategy.
 
 @Composable fun FriendsPage() {
     val here = Nav.tab == Tab.Friends
-    LaunchedEffect(Link.state, here) { while (here && Link.state == Link.State.Connected) { Link.say("friends"); delay(60_000) } }
+    LaunchedEffect(Link.state, here, Me.signedIn) { while (here) {
+        // The phone's own sign-in works everywhere, the computer only at home.
+        val own = if (Me.signedIn) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Me.friends() } else null
+        if (own != null) Shelf.friends(own) else if (Link.state == Link.State.Connected) Link.say("friends")
+        delay(60_000)
+    } }
     Column(Modifier.fillMaxSize()) {
         Head(t("Friends", "Freunde"))
-        if (Shelf.friends.isEmpty()) return Empty(Shelf.friendsNote.ifEmpty { if (Link.state == Link.State.Connected) t("Nobody here yet.", "Hier ist noch niemand.") else t("Your friends show here once Medium is reachable.", "Deine Freunde stehen hier, sobald Medium erreichbar ist.") })
+        if (Shelf.friends.isEmpty()) return Empty(Shelf.friendsNote.ifEmpty { if (Link.state == Link.State.Connected || Me.signedIn) t("Nobody here yet.", "Hier ist noch niemand.") else t("Sign in with Steam in the settings to see your friends.", "Melde dich in den Einstellungen mit Steam an, um deine Freunde zu sehen.") })
         LazyColumn(Modifier.fillMaxSize().fade(), contentPadding = PaddingValues(20.dp, 10.dp, 20.dp, Bottom), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             items(Shelf.friends, { it.id }) { f ->
                 Row(Modifier.animateItem().fillMaxWidth().tap { Nav.friend = f }, Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
@@ -321,15 +371,20 @@ fun Modifier.fade() = graphicsLayer { compositingStrategy = CompositingStrategy.
 private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spielt"); 1 -> "Online"; 2 -> t("Away", "Abwesend"); else -> if (f.seen > 0) t("Last online ${ago(f.seen)}", "Zuletzt ${ago(f.seen)} online") else "Offline" }
 @Composable private fun Face(f: Friend, size: Int) { val a by picture(f.avatar, 200); Box(Modifier.size(size.dp).clip(RoundedCornerShape((size * 0.3f).dp)).background(Soft).graphicsLayer { alpha = if (f.state == 3) 0.55f else 1f }, Alignment.Center) { a?.let { Image(it, null, Modifier.fillMaxSize()) } ?: Icon("person", (size * 0.45f).dp) } }
 
-@Composable fun FriendPage(f: Friend) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(20.dp), Arrangement.spacedBy(14.dp)) {
+@Composable fun FriendPage(f: Friend) = Column(Modifier.fillMaxSize().statusBarsPadding().soft().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(14.dp)) {
     Round("chevron.left", t("Back", "Zurück")) { Nav.friend = null }
     Spacer(Modifier.height(10.dp))
     Face(f, 112); Words(f.name, 31.sp, 700); Words(doing(f), 16.sp, color = Quiet)
     if (f.state == 0 && f.app != null) {
         val a by art(f.app, Kind.Header, 900)
         Box(Modifier.fillMaxWidth().aspectRatio(460 / 215f).tap(f.game) { Nav.open(f.app, f.game ?: "") }.clip(RoundedCornerShape(20.dp)).background(Soft)) { a?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
-        val mine = Shelf.games.firstOrNull { it.app == f.app }
+        val mine = Here.all().firstOrNull { it.app == f.app }
         if (mine != null) { Words(t("You have this game too.", "Du hast dieses Spiel auch."), 15.sp, color = Quiet); Act(mine) }
+    }
+    val both by produceState<List<Game>>(emptyList(), f.id) { val theirs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Me.gamesOf(f) }.orEmpty().associateBy { it.app }; value = Here.all().filter { it.app != null && it.app in theirs }.sortedByDescending { theirs[it.app]!!.min } }
+    if (both.isNotEmpty()) {
+        Words(if (both.size == 1) t("One game you both have", "Ein Spiel habt ihr beide") else t("${both.size} games you both have", "${both.size} Spiele habt ihr beide"), 20.sp, 700, modifier = Modifier.padding(top = 10.dp))
+        LazyRow(Modifier.layout { m, c -> val e = 20.dp.roundToPx(); val p = m.measure(c.copy(minWidth = 0, maxWidth = c.maxWidth + 2 * e)); layout(c.maxWidth, p.height) { p.place(-e, 0) } }, contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) { items(both.take(40), { it.id }) { g -> Case(g.app, g.name, Modifier.tap(g.name) { Nav.open(g) }.size(98.dp, 147.dp), 360) } }
     }
     Second(t("Profile on Steam", "Profil bei Steam"), "arrow.up.forward") { web("https://steamcommunity.com/profiles/${f.id}") }
 }
@@ -341,7 +396,8 @@ private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spi
     val item by produceState(p.app?.let { Steam.known[it] }, p.app) { p.app?.let { value = Steam.one(it) } }
     val g = Here.all().firstOrNull { it.id == p.game?.id } ?: p.game
     val hero by art(p.app, Kind.Hero, 1200)
-    LaunchedEffect(p.app, Link.state) { if (g != null && p.app != null && Link.state == Link.State.Connected) Link.say("achievements") { put("app", p.app) } }
+    LaunchedEffect(p.app, Link.state) { val own = if (g != null && Me.has(p.app)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Me.trophies(p.app!!) } else null
+        if (own != null) Shelf.trophies[p.app!!] = own else if (g != null && p.app != null && Link.state == Link.State.Connected) Link.say("achievements") { put("app", p.app) } }
     val trophies = p.app?.let { Shelf.trophies[it] }.orEmpty(); var all by remember(p) { mutableStateOf(false) }
     val i = item
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
@@ -355,7 +411,7 @@ private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spi
                     val out = remember(p) { androidx.compose.animation.core.Animatable(0f) }
                     LaunchedEffect(p) { delay(200); out.animateTo(1f, androidx.compose.animation.core.spring(0.75f, 130f)) }
                     Box(Modifier.height(288.dp).graphicsLayer { translationX = -out.value * 186.dp.toPx() * Aside }, Alignment.Center) {
-                        Disc(p.app, 178.dp, true, Modifier.graphicsLayer { translationX = out.value * 186.dp.toPx() * Out; rotationZ = (1 - out.value) * -150f; alpha = if (out.value < 0.02f) 0f else 1f })
+                        Disc(p.app, 178.dp, !Nav.playing, Modifier.graphicsLayer { translationX = out.value * 186.dp.toPx() * Out; rotationZ = (1 - out.value) * -150f; alpha = if (out.value < 0.02f) 0f else 1f })
                         Case(p.app, g?.name ?: p.name, Modifier.size(186.dp, 279.dp))
                     }
                     Spacer(Modifier.height(20.dp))
@@ -375,7 +431,7 @@ private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spi
             val done = trophies.count { it.done }
             item {
                 Column(Modifier.padding(horizontal = 24.dp).padding(top = 10.dp, bottom = 14.dp), Arrangement.spacedBy(10.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Words(t("Achievements", "Erfolge"), 20.sp, 700, modifier = Modifier.weight(1f)); Words(t("$done of ${trophies.size}", "$done von ${trophies.size}"), 14.sp, color = Quiet) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) { Words(t("Achievements", "Erfolge"), 20.sp, 700, modifier = Modifier.weight(1f)); Rolling(t("$done of ${trophies.size}", "$done von ${trophies.size}"), 14.sp, color = Quiet) }
                     Bar(done / trophies.size.toFloat())
                 }
             }
@@ -389,14 +445,19 @@ private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spi
             }
             if (!all && trophies.size > 6) item { Second(t("Show all", "Alle zeigen"), null, Modifier.padding(24.dp, 12.dp)) { all = true } }
         }
+        if (p.app != null) { if (g == null && i?.price != null) item { Lowest(p.app) }; item { NewsPart(p.app) } }
     }
 }
-@Composable fun Bar(part: Float) = Box(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color.White.copy(0.15f))) { Box(Modifier.fillMaxHeight().fillMaxWidth(part.coerceIn(0f, 1f)).clip(CircleShape).background(Color.White)) }
+/** A new value is glided to; only the drawing changes on the way. */
+@Composable fun Bar(part: Float) {
+    val p = animateFloatAsState(part.coerceIn(0f, 1f), tween(250), label = "bar")
+    Canvas(Modifier.fillMaxWidth().height(5.dp).clip(CircleShape).background(Color.White.copy(0.15f))) { if (p.value > 0f) drawRoundRect(Color.White, size = Size(size.width * p.value, size.height), cornerRadius = CornerRadius(size.height / 2)) }
+}
 
 /** Everything inside the app belongs to somebody; here it says to whom. */
 @Composable fun LicencePage() {
     val parts = remember { App.now.assets.open("Licenses.txt").use { String(it.readBytes()) }.split("\n\n") }
-    LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 60.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize().statusBarsPadding().soft(), contentPadding = PaddingValues(20.dp, 20.dp, 20.dp, 60.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Round("chevron.left", t("Back", "Zurück")) { Nav.licences = false } }
         item { Words(t("Licences", "Lizenzen"), 31.sp, 700, modifier = Modifier.padding(top = 10.dp)) }
         item { Words(t("Medium is not affiliated with Valve, Epic Games or GOG. Prices, texts and pictures come from Steam and CheapShark; names and pictures of games belong to their makers.", "Medium gehört nicht zu Valve, Epic Games oder GOG. Preise, Texte und Bilder kommen von Steam und CheapShark; Namen und Bilder der Spiele gehören ihren Herstellern."), 15.sp) }
@@ -418,7 +479,7 @@ val canPause get() = Link.home?.platform != "windows"
     }
 }
 
-@Composable fun ActivityPage() = Column(Modifier.fillMaxSize().statusBarsPadding().padding(20.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(18.dp)) {
+@Composable fun ActivityPage() = Column(Modifier.fillMaxSize().statusBarsPadding().soft().verticalScroll(rememberScrollState()).padding(20.dp), Arrangement.spacedBy(18.dp)) {
     Round("chevron.left", t("Back", "Zurück")) { Nav.activity = false }
     val r = Shelf.running
     if (r != null) {

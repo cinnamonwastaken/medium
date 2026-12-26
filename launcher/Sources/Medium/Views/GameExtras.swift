@@ -155,6 +155,7 @@ struct PartTitle: View {
 /// Trailer and screenshots: one large picture, the others below it. A click on the large one fills the window.
 struct MediaGallery: View {
     var media: ShopMedia
+    @Environment(\.lessMotion) private var reduceMotion
     @State private var at = 0
     @State private var playing = false
     @State private var full = false
@@ -173,7 +174,7 @@ struct MediaGallery: View {
         if items.indices.contains(at) {
             VStack(spacing: 12) {
                 stage(items[at], count: items.count)
-                    .scaleEffect(focused && KeyInput.shared.leads && !KeyInput.shared.onControl && !playing ? 1.02 : 1).animation(.smooth(duration: 0.2), value: focused)
+                    .scaleEffect(focused && KeyInput.shared.leads && !KeyInput.shared.onControl && !playing ? 1.02 : 1).animation(reduceMotion ? nil : .smooth(duration: 0.2), value: focused)
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal) {
                         HStack(spacing: 10) {

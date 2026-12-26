@@ -1,0 +1,99 @@
+import SwiftUI
+
+/// "Medium 1.0.4 is here": the notes, the size, and three ways to answer.
+struct UpdateSheet: View {
+    @Environment(LibraryStore.self) private var store
+    @State private var updater = Updater.shared
+
+    var body: some View {
+        let release = updater.found
+        SheetFrame(L("Medium \(release?.version ?? "") ist da"), subtitle: release?.size.formatted(.byteCount(style: .file)), width: 500) {
+            VStack(alignment: .leading, spacing: 16) {
+                if let text = release?.text, !text.isEmpty {
+                    // Long notes scroll: the sheet is as tall as its content.
+                    if text.count > 500 || text.filter(\.isNewline).count > 9 {
+                        ScrollView { notes(text) }.keyScrolls().frame(height: 220)
+                    } else {
+                        notes(text)
+                    }
+                }
+                UpdateState(phase: updater.phase)
+            }
+        } footer: {
+            if updater.phase.isBusy {
+                if updater.phase != .installing {
+                    Button("Abbrechen") { updater.cancel() }.buttonStyle(SoftButtonStyle())
+                }
+            } else if updater.phase == .installed {
+                Button("Neu starten") { Task { await updater.restart() } }
+                    .buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+            } else {
+                Button("Diese Version überspringen") { updater.skip() }.buttonStyle(SoftButtonStyle())
+                Button("Später") { updater.later() }.buttonStyle(SoftButtonStyle())
+                Button("Aktualisieren") { updater.update(store) }
+                    .buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+            }
+        }
+        // The cross or Esc: a running download stops, otherwise it is "Later".
+        .onDisappear {
+            if updater.phase.isBusy {
+                updater.cancel()
+                updater.later()
+            } else if updater.phase != .installed {
+                if case .note = updater.phase { updater.phase = .idle }
+                if updater.wantsToOffer() { updater.later() }   // not after "Later" or "Skip": they have answered
+            }
+        }
+    }
+
+    private func notes(_ text: String) -> some View {
+        Text(text).font(.ui(14)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// How far an update is, or what stood in its way.
+private struct UpdateState: View {
+    var phase: Updater.Phase
+
+    var body: some View {
+        switch phase {
+        case .idle: EmptyView()
+        case .downloading(let part): line(part.formatted(.percent.precision(.fractionLength(0))), part)
+        case .checking: line(L("Prüfe die Datei …"), nil)
+        case .installing: line(L("Installiere …"), nil)
+        case .installed: Text("Installiert. Medium muss neu starten.").font(.ui(14, .semibold))
+        case .note(let text): Text(text).font(.ui(14, .semibold)).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func line(_ text: String, _ part: Double?) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ProgressBar(fraction: part)
+            Text(text).font(.ui(13)).rolls(part).foregroundStyle(QuietStyle())
+        }
+    }
+}
+
+/// Settings → General: the switch, the version, and what was found.
+struct UpdateSettings: View {
+    @AppStorage(Preferences.Key.lookForUpdates) private var looks = true
+    @State private var updater = Updater.shared
+
+    var body: some View {
+        SettingsToggle(title: L("Nach Updates suchen"), text: L("Höchstens einmal am Tag. Installiert wird erst, wenn du es willst."), isOn: $looks)
+        SettingsRow(title: L("Version \(updater.current)"), text: status, tapped: { Eggs.shared.tapVersion() }) {
+            HStack(spacing: 10) {
+                if updater.found != nil {
+                    Button("Aktualisieren") { updater.offering = true }.buttonStyle(SoftButtonStyle())
+                }
+                Button("Jetzt suchen") { Task { await updater.look(byHand: true) } }
+                    .buttonStyle(SoftButtonStyle()).disabled(updater.looking || updater.phase.isBusy || updater.phase == .installed)
+            }
+        }
+    }
+
+    private var status: String? {
+        if updater.looking { return L("Suche nach Updates …") }
+        return updater.answer ?? updater.found.map { L("Medium \($0.version) ist da") }
+    }
+}

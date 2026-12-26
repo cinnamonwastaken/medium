@@ -18,7 +18,7 @@ struct FillCollectionSheet: View {
             }
             if shown.isEmpty { Text("Kein Spiel heißt so.").foregroundStyle(QuietStyle()) }
         } footer: {
-            if let c { Text(c.count == 1 ? L("1 Spiel") : L("\(c.count) Spiele")).foregroundStyle(QuietStyle()).frame(maxWidth: .infinity, alignment: .leading) }
+            if let c { Text(c.count == 1 ? L("1 Spiel") : L("\(c.count) Spiele")).rolls(Double(c.count)).foregroundStyle(QuietStyle()).frame(maxWidth: .infinity, alignment: .leading) }
             Button("Fertig") { dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle())
         }
         .onAppear {
@@ -35,6 +35,7 @@ struct FillCollectionSheet: View {
                 SteamArtImage(source: e.art)
                     .overlay { if e.art.isEmpty { Icon("gamecontroller").foregroundStyle(.white) } }
                     .frame(width: 92, height: 43).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .lifts(e.art)
                 Text(e.name).font(.ui(15, .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
                 Icon(on ? "checkmark.circle.fill" : "circle").font(.system(size: 18)).opacity(on ? 1 : 0.4)

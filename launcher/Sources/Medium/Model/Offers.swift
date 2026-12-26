@@ -28,7 +28,9 @@ enum Offers {
     struct Free: Codable, Sendable { var now: [Offer] = []; var missing: [GameStore] = [] }
 
     static func free() async -> Free {
-        async let steam = twice { await freeOnSteam() }, others = get(sharkURL(Query(upTo: 0, sale: true))).flatMap { parseShark($0, freeSince: 8) }
+        async let steam = twice { await freeOnSteam() }
+        await Rates.refresh()   // only CheapShark's prices wait for the bank
+        async let others = get(sharkURL(Query(upTo: 0, sale: true))).flatMap { parseShark($0, freeSince: 8) }
         let (s, o) = await (steam, others)
         var out = Free()
         out.missing = (s == nil ? [.steam] : []) + (o == nil ? [.epic, .gog] : [])
@@ -47,11 +49,18 @@ enum Offers {
 
     /// Steam, and what CheapShark knows of Epic and GOG.
     static func search(_ q: Query) async -> (found: [Offer], missing: [GameStore]) {
-        async let steam = twice { await onSteam(q) }, others = get(sharkURL(q)).flatMap { parseShark($0) }
+        async let steam = twice { await onSteam(q) }
+        await Rates.refresh()
+        async let others = get(sharkURL(q)).flatMap { parseShark($0) }
         let limit = q.upTo.map { $0 * 100 } ?? .max
         let (s, g) = await (steam, others)
         return (merge((s ?? []).filter { $0.cents <= limit }, (g ?? []).filter { $0.cents <= limit && (!q.sale || $0.discount > 0) }, cheapest: q.cheapest),
-                (s == nil ? [.steam] : []) + (g == nil ? [.epic, .gog] : []))
+                (s == nil ? [.steam] : []) + (g == nil && canLimit(q.upTo) ? [.epic, .gog] : []))
+    }
+
+    /// CheapShark counts in dollars: a limit in other money needs a rate. Without one it is not asked, which says nothing about the stores.
+    static func canLimit(_ upTo: Int?, currency: String = PriceRegion.currency, rate: Double? = Rates.perDollar(PriceRegion.currency)) -> Bool {
+        (upTo ?? 0) <= 0 || currency == "USD" || rate != nil
     }
 
     /// Steam turns some requests away when many come at once; a moment later it answers.
@@ -64,7 +73,7 @@ enum Offers {
     /// What a price is counted in: "27,99 €" and "€27.99" are alike, "$27.99" and "CA$27.99" are not. Empty for free games.
     static func money(_ price: String) -> String {
         guard price.contains(where: \.isNumber) else { return "" }
-        return String(price.filter { !$0.isNumber && !$0.isWhitespace && !".,'’-–".contains($0) }).uppercased()
+        return String(price.filter { !$0.isNumber && !$0.isWhitespace && !".,'’-–≈".contains($0) }).uppercased()
     }
 
     /// One line per game, the cheaper store first; both lists keep their order, taking turns.
@@ -127,13 +136,14 @@ enum Offers {
     /// CheapShark watches the shops itself and lets anybody use its list, also for money. Its one condition: people reach
     /// a deal through its link. So `link` is always CheapShark's here, never the shop's own address.
     private static func sharkURL(_ q: Query) -> URL? {
-        // A limit means about the same in these currencies; CheapShark counts in dollars.
-        if let m = q.upTo, m > 0, !["USD", "EUR", "GBP", "CHF", "CAD", "AUD"].contains(Locale.current.currency?.identifier ?? "USD") { return nil }
+        // CheapShark counts in dollars.
+        let rate = PriceRegion.currency == "USD" ? 1 : Rates.perDollar(PriceRegion.currency)
+        if !canLimit(q.upTo, rate: rate) { return nil }
         var c = URLComponents(string: "https://www.cheapshark.com/api/1.0/deals")!
         var items = [("storeID", "7,25"), ("pageSize", "60")]
         let term = q.text.trimmingCharacters(in: .whitespaces)
         if !term.isEmpty { items.append(("title", term)) }
-        if let m = q.upTo { items.append(("upperPrice", String(m))) }
+        if let m = q.upTo { items.append(("upperPrice", String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(m) / (rate ?? 1)))) }
         if q.sale { items.append(("onSale", "1")) }
         if q.cheapest { items.append(("sortBy", "Price")) }
         c.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) }
@@ -141,25 +151,26 @@ enum Offers {
     }
 
     /// Some things stay at "100 % off" for good: only what became free within `days` is a gift.
-    static func parseShark(_ data: Data, freeSince days: Double? = nil, now: Date = .now) -> [Offer]? {
+    static func parseShark(_ data: Data, freeSince days: Double? = nil, now: Date = .now, currency: String = PriceRegion.currency, rate: Double? = Rates.perDollar(PriceRegion.currency)) -> [Offer]? {
+        func dollars(_ v: Double) -> String { PriceRegion.money(dollars: v, currency: currency, rate: rate) }
+        // In the money it is shown in, so that it can stand beside Steam's.
+        let worth = currency == "USD" ? 1 : rate ?? 1
         guard let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
         var seen: [String: Int] = [:], out: [Offer] = []
         for d in list {
             func text(_ k: String) -> String? { d[k] as? String }
             guard let store = ["7": GameStore.gog, "25": .epic][text("storeID") ?? ""], let name = text("title"), let id = text("dealID"), let link = LowestPrice.link(id),
-                  let price = text("salePrice").flatMap(Double.init), let full = text("normalPrice").flatMap(Double.init), price >= 0, full > 0, full < 10_000 else { continue }
+                  let price = text("salePrice").flatMap(Double.init), let full = text("normalPrice").flatMap(Double.init), price >= 0, price < 10_000, full > 0, full < 10_000 else { continue }
             if let days { guard price == 0, let t = d["lastChange"] as? Double, now.timeIntervalSince1970 - t < days * 86400 else { continue } }
             let off = price < full ? Int(((1 - price / full) * 100).rounded()) : 0
             let o = Offer(store: store, key: text("gameID") ?? id, name: name, wide: text("thumb").flatMap(URL.init).flatMap { $0.scheme == "https" ? $0 : nil }, link: link,
-                          appID: text("steamAppID").flatMap(Int.init), price: price == 0 ? L("Kostenlos") : dollars(price), cents: Int((price * 100).rounded()),
+                          appID: text("steamAppID").flatMap(Int.init), price: price == 0 ? L("Kostenlos") : dollars(price), cents: Int((price * worth * 100).rounded()),
                           before: off > 0 ? dollars(full) : nil, discount: off)
             // In both shops: the cheaper one.
             if let k = seen[o.key] { if o.cents < out[k].cents { out[k] = o } } else { seen[o.key] = out.count; out.append(o) }
         }
         return out
     }
-
-    private static func dollars(_ v: Double) -> String { v.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US"))) }
 
     private static func get(_ url: URL?) async -> Data? {
         // One slow store must not keep the others waiting for long.
@@ -178,9 +189,13 @@ final class FreeGames {
     private(set) var loaded = false
     private(set) var loading = false
     @ObservationIgnored private var asked = Date.distantPast
+    @ObservationIgnored private var countries = 0
 
     static let told = "toldFreeGames"
     static var tells: Bool { UserDefaults.standard.bool(forKey: Preferences.Key.tellFree) }
+
+    /// Prices of another country are asked for.
+    func forgetPrices() { countries += 1; asked = .distantPast; found = .init(); loaded = false }
 
     /// Goes on when the page closes: coming back meanwhile found it empty for good.
     func refresh() async {
@@ -191,7 +206,9 @@ final class FreeGames {
 
     private func load() async {
         defer { loading = false }
-        let new = await Offers.free()
+        var new = Offers.Free(), of = -1
+        // Another country chosen while asking: that answer is in the wrong money.
+        while of != countries { of = countries; new = await Offers.free() }
         loaded = true
         if new.missing.count < 3 { asked = .now }
         found = new

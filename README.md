@@ -6,7 +6,7 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 
 | | **Medium for the Mac** | **Medium for Windows** |
 |---|---|---|
-| **Download** | [Medium.dmg](https://github.com/cinnamonwastaken/medium/releases/download/v1.0.3/Medium.dmg) | [Medium-Windows.zip](https://github.com/cinnamonwastaken/medium/releases/download/v1.0.3/Medium-Windows.zip), the .exe is inside |
+| **Download** | [Medium.dmg](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium.dmg) | [Medium-Windows.zip](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Windows.zip), the .exe is inside |
 | What for | runs Windows games on Apple silicon Macs | keeps the games of a Windows PC in one place |
 | Needs | macOS 27, M1 or later | Windows 10 or 11, 64-bit |
 | Translates games | yes: Wine + DXMT, for now with Rosetta 2 | no, Windows runs them itself |
@@ -16,14 +16,28 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 | Code | [`launcher/`](launcher) | [`windows/`](windows/README.md) |
 | Build | `ci/build-dmg.sh` → `Medium.dmg` | `ci/build-windows.sh` → `Medium-Windows.zip` |
 
-**Medium for Android** plays Windows games on the phone itself (Wine, FEX and DXVK, with touch controls) and is the companion for both: your library with covers and discs, start games on the computer from the sofa, shop, wishlist with sale
-alerts, friends, achievements, downloads, and the phone as a controller over Wi-Fi or Bluetooth. Needs Android 12. Code: [`android/`](android), build:
-`ci/build-android.sh` → `Medium-Android.apk`. **Download: [Medium-Android.apk](https://github.com/cinnamonwastaken/medium/releases/download/v1.0.3/Medium-Android.apk)**. How it talks to Medium: [`android/PROTOCOL.md`](android/PROTOCOL.md).
+**Medium for Android** plays Windows games on the phone itself (Wine, FEX and DXVK, with touch controls). It can sign in to Steam itself and download your own games onto the phone. It is also the companion for both: your library with covers and discs,
+start games on the computer from the sofa, shop, wishlist with sale alerts, friends, achievements, downloads, and the phone as a controller over Wi-Fi or Bluetooth. Needs Android 12 on a 64-bit ARM phone. Not every game starts: none that needs a running Steam or DirectX 12. Code: [`android/`](android), build:
+`ci/build-android.sh` → `Medium-Android.apk`. **Download: [Medium-Android.apk](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Android.apk)**. How it talks to Medium: [`android/PROTOCOL.md`](android/PROTOCOL.md).
 
 > [!WARNING]
-> **Test versions.** The Android app has run on one real phone so far (Nothing Phone (3)), with one game played on the phone itself. On the Mac one game was played in earnest so far, other parts are tried only with stand-ins.
+> **Test versions.** The Android app has run on one real phone so far (Nothing Phone (3)), with one game played on the phone itself. Its Steam sign-in and Steam downloads are not tried with a real account yet.
+> On the Mac one game was played in earnest so far, other parts are tried only with stand-ins.
 > The Windows edition has run on **one real Windows PC so far**. Details: [Windows status](windows/docs/status.md) and the
 > decision log in [`CLAUDE.md`](CLAUDE.md).
+
+## Updates
+
+From Medium 1.0.4 on (Android app: 0.5.0 on), all three look for a new version by themselves.
+
+- **At most once a day** Medium asks GitHub for one small file, `medium-update.json`, from the newest release. It sends no version and no id.
+- If something newer is there, Medium tells you. **Nothing installs without your press.** You can also choose "later" or skip that version.
+- The download must have the size and SHA-256 that the release names, or it is thrown away. The list comes from the same release, so this catches damaged files, not a taken-over account.
+- **Switch it off:** Mac: Settings → General. Windows: Settings → General. Android: Settings.
+- **1.0.3 and older (Android: 0.3.0 and older) cannot do this.** Download the new version by hand, once.
+
+> [!NOTE]
+> Not tried yet: a real update from GitHub, the swap on a real Windows PC, and replacing the Mac app in Applications.
 
 ## Your computer will warn you, and why
 
@@ -32,11 +46,11 @@ alerts, friends, achievements, downloads, and the phone as a controller over Wi-
 > certificate or, on the Mac, for Apple's check. Medium is a free hobby project and has neither. The warning means
 > *"we don't know who made this"*, not *"we found a virus"*.
 
-| | What you see | What to do, once per version |
+| | What you see | What to do, for each version you download yourself |
 |---|---|---|
 | **Mac** | "Medium" can't be opened, Apple couldn't check it for malware | click **Done** (not *Move to Trash*), then **System Settings → Privacy & Security → Open Anyway** |
 | **Windows** | "Windows protected your PC" | **More info → Run anyway** |
-| **Android** | your browser or file app may not install apps | allow it for that one app in the question that appears, install, and take the permission away again |
+| **Android** | your browser or file app may not install apps | allow it for that one app in the question that appears, install, and take the permission away again. For updates, Android asks once whether Medium may install them |
 
 You don't have to take our word for it:
 
@@ -90,13 +104,14 @@ No speed claims without numbers: [`bench/`](bench), measurements in [`CLAUDE.md`
 launcher/     Medium for the Mac (SwiftUI, German and English)
 windows/      Medium for Windows (C#), with its own documentation
 android/      the Android app (Kotlin, Jetpack Compose)
+ios/          an iPhone and iPad app: begun, paused, not released
 rosetta/      parts for Wine under Rosetta: display driver, controllers, Steam helper
 vm/           the Linux VM and its guest setup
 ci/           build scripts and checks for both editions
 research/     one folder per open question, with scripts and results
 bench/        micro-benchmarks and raw results (CSV)
 profiles/     per-game settings (TOML)
-patches/      patches against upstream projects
+patches/      patches against upstream projects (Wine for the Android engine is one of them)
 ```
 
 | Purpose | Command |

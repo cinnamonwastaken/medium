@@ -100,3 +100,25 @@ func makePE(machine: UInt16 = 0x8664, imports: [String], clr: Bool = false) -> D
     let m1 = ChipInfo(brand: "Apple M1", generation: 1)
     #expect(ProfileAdvisor.recommend(analysis: nil, store: store, appID: nil, chip: m1).verdict == .uncertain)
 }
+
+@Test func gamesWithEacOrCrashInTheirNameAreFound() throws {
+    let fm = FileManager.default
+    for (game, file) in [("Peacemaker", "Peacemaker.exe"), ("Beach Life", "BeachLife.exe"), ("Crashlands", "Crashlands.exe")] {
+        let dir = fm.temporaryDirectory.appending(path: "medium-exe-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+        for helper in ["UnityCrashHandler64.exe", "CrashReportClient.exe", "crashpad_handler.exe", "EasyAntiCheat_EOS_Setup.exe", "eac_launcher.exe", "start_eac.exe"] {
+            try Data(count: 2_000_000).write(to: dir.appending(path: helper))
+        }
+        #expect(PEReader.mainExecutable(in: dir, gameName: game) == nil)
+        try Data().write(to: dir.appending(path: file))
+        #expect(PEReader.mainExecutable(in: dir, gameName: game)?.lastPathComponent == file)
+    }
+    let new = ["/g/Crashlands.exe", "/g/CrashReportClient.exe"].map { URL(filePath: $0) }
+    #expect(PEReader.likely(new, name: "setup_crashlands_1.0").map(\.lastPathComponent) == ["Crashlands.exe"])
+}
+
+@Test func storeTextsLoseTheirEntities() {
+    #expect(SteamWebAPI.stripHTML("<p>It&#39;s &lt;new&gt;&nbsp;&amp; &#x201E;gut&#8220; &apos;x&apos; &quot;y&quot;</p>") == "It's <new> & \u{201E}gut\u{201C} 'x' \"y\"")
+    #expect(SteamWebAPI.stripHTML("&amp;lt; &#99999999;") == "&lt; &#99999999;")
+}

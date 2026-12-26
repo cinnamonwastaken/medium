@@ -1,0 +1,707 @@
+diff -ruN a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+--- a/dlls/ntdll/unix/sync.c	2026-12-25 19:46:05
++++ b/dlls/ntdll/unix/sync.c	2026-12-25 19:46:05
+@@ -450,6 +450,279 @@
+     return errno_to_status( errno );
+ }
+ 
++#elif defined(__APPLE__)
++
++#include <sys/mman.h>
++#include "wine/medium_sync.h"
++
++static struct msync_obj *msync_base;
++static int get_inproc_alert_fd(void);
++
++static BOOL msync_map(void)
++{
++    void *ptr, *expect = NULL;
++
++    if (msync_base) return TRUE;
++    ptr = mmap( NULL, MSYNC_OBJECTS * sizeof(*msync_base), PROT_READ | PROT_WRITE, MAP_SHARED, inproc_device_fd, 0 );
++    if (ptr == MAP_FAILED) return FALSE;
++    if (!__atomic_compare_exchange_n( (void **)&msync_base, &expect, ptr, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ))
++        munmap( ptr, MSYNC_OBJECTS * sizeof(*msync_base) );
++    return TRUE;
++}
++
++static NTSTATUS linux_release_semaphore_obj( int idx, ULONG count, ULONG *prev_count )
++{
++    struct msync_obj *obj = msync_base + idx;
++    uint64_t state = ms_load( &obj->state );
++
++    do if (count > obj->max - state) return STATUS_SEMAPHORE_LIMIT_EXCEEDED;
++    while (!ms_cas( &obj->state, &state, state + count ));
++    if (prev_count) *prev_count = state;
++    if (ms_load( &obj->waiters )) msync_wake( msync_base, obj, count > 1 );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_query_semaphore_obj( int idx, SEMAPHORE_BASIC_INFORMATION *info )
++{
++    info->CurrentCount = ms_load( &msync_base[idx].state );
++    info->MaximumCount = msync_base[idx].max;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_set_event_obj( int idx, LONG *prev_state )
++{
++    int prev = msync_set( msync_base, msync_base + idx );
++    if (prev_state) *prev_state = prev;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_reset_event_obj( int idx, LONG *prev_state )
++{
++    int prev = msync_reset( msync_base + idx );
++    if (prev_state) *prev_state = prev;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_pulse_event_obj( int idx, LONG *prev_state )
++{
++    struct msync_obj *obj = msync_base + idx;
++    int prev = msync_set( msync_base, obj );
++
++    /* The threads waiting now have to see it before it goes. */
++    if (ms_load( &obj->waiters )) usleep( 100 );
++    msync_reset( obj );
++    if (prev_state) *prev_state = prev;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_query_event_obj( int idx, EVENT_BASIC_INFORMATION *info )
++{
++    info->EventType = msync_base[idx].type == MSYNC_MANUAL ? NotificationEvent : SynchronizationEvent;
++    info->EventState = ms_load( &msync_base[idx].state );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_release_mutex_obj( int idx, LONG *prev_count )
++{
++    struct msync_obj *obj = msync_base + idx;
++    uint64_t state = ms_load( &obj->state );
++    uint32_t count = state >> 32;
++
++    if ((uint32_t)state != GetCurrentThreadId() || !count) return STATUS_MUTANT_NOT_OWNED;
++    if (prev_count) *prev_count = 1 - count;
++    ms_xchg( &obj->state, count == 1 ? 0 : (uint32_t)state | (uint64_t)(count - 1) << 32 );
++    if (count == 1 && ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_query_mutex_obj( int idx, MUTANT_BASIC_INFORMATION *info )
++{
++    uint64_t state = ms_load( &msync_base[idx].state );
++
++    info->AbandonedState = !!(state & MSYNC_ABANDONED);
++    info->OwnedByCaller = (uint32_t)state == GetCurrentThreadId();
++    info->CurrentCount = 1 - (LONG)((state & ~MSYNC_ABANDONED) >> 32);
++    return STATUS_SUCCESS;
++}
++
++static BOOL msync_ready( struct msync_obj *obj, DWORD tid )
++{
++    uint64_t state = ms_load( &obj->state );
++    if (obj->type == MSYNC_MUTEX) return !(uint32_t)state || (uint32_t)state == tid;
++    return state != 0;
++}
++
++/* 0: not now, 1: taken, 2: taken from a thread that died with it */
++static int msync_take( struct msync_obj *obj, DWORD tid )
++{
++    uint64_t state = ms_load( &obj->state );
++
++    switch (obj->type)
++    {
++    case MSYNC_MANUAL:
++        return state != 0;
++    case MSYNC_AUTO:
++        return state && ms_cas( &obj->state, &state, 0 );
++    case MSYNC_SEM:
++        while (state) if (ms_cas( &obj->state, &state, state - 1 )) return 1;
++        return 0;
++    case MSYNC_MUTEX:
++        for (;;)
++        {
++            if ((uint32_t)state == tid)
++            {
++                if (ms_cas( &obj->state, &state, state + ((uint64_t)1 << 32) )) return 1;
++            }
++            else if ((uint32_t)state) return 0;
++            else
++            {
++                int dead = !!(state & MSYNC_ABANDONED);
++                if (ms_cas( &obj->state, &state, tid | (uint64_t)1 << 32 )) return 1 + dead;
++            }
++        }
++    }
++    return 0;
++}
++
++/* gives back what a wait for all objects could not complete */
++static void msync_untake( struct msync_obj *obj, int how )
++{
++    switch (obj->type)
++    {
++    case MSYNC_AUTO:  msync_set( msync_base, obj ); break;
++    case MSYNC_SEM:   ms_add( &obj->state, 1 ); if (ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 ); break;
++    case MSYNC_MUTEX:
++    {
++        uint64_t state = ms_load( &obj->state );
++        uint32_t count = state >> 32;
++        ms_xchg( &obj->state, count > 1 ? (uint32_t)state | (uint64_t)(count - 1) << 32 : how == 2 ? MSYNC_ABANDONED : 0 );
++        if (count == 1 && ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 );
++        break;
++    }
++    }
++}
++
++static int msync_try( DWORD count, const int *objs, BOOL all, DWORD tid, DWORD *index )
++{
++    unsigned char how[MAXIMUM_WAIT_OBJECTS];
++    int ret = 1;
++    DWORD i;
++
++    if (!all)
++    {
++        for (i = 0; i < count; i++) if ((ret = msync_take( msync_base + objs[i], tid ))) { *index = i; return ret; }
++        return 0;
++    }
++    for (i = 0; i < count; i++) if (!msync_ready( msync_base + objs[i], tid )) return 0;
++    for (i = 0; i < count; i++)
++    {
++        if (!(how[i] = msync_take( msync_base + objs[i], tid )))
++        {
++            while (i--) msync_untake( msync_base + objs[i], how[i] );
++            return 0;
++        }
++        if (how[i] == 2) { ret = 2; }
++    }
++    *index = 0;
++    return ret;
++}
++
++/* returns the slot, or -1 if all are taken */
++static int msync_enter( struct msync_obj *obj, uint32_t id )
++{
++    int i;
++
++    ms_add( &obj->waiters, 1 );
++    for (i = 0; i < MSYNC_SLOTS; i++)
++    {
++        uint32_t none = 0;
++        if (!ms_load( &obj->slots[i] ) && ms_cas( &obj->slots[i], &none, id )) return i;
++    }
++    ms_add( &obj->overflow, 1 );
++    return -1;
++}
++
++static void msync_leave( struct msync_obj *obj, uint32_t id, int slot )
++{
++    if (slot < 0) { ms_add( &obj->overflow, -1 ); ms_add( &obj->waiters, -1 ); }
++    else if (ms_cas( &obj->slots[slot], &id, 0 )) ms_add( &obj->waiters, -1 );
++    /* A wake-up meant for whoever comes next may have ended here. */
++    if (obj->type != MSYNC_MANUAL && ms_load( &obj->waiters ) && msync_ready( obj, 0 )) msync_wake( msync_base, obj, 0 );
++}
++
++static NTSTATUS linux_wait_objs( int device, DWORD count, const int *objs, WAIT_TYPE type,
++                                 int alert_idx, const LARGE_INTEGER *timeout )
++{
++    signed char slots[MAXIMUM_WAIT_OBJECTS + 1];
++    DWORD i, index = 0, tid = GetCurrentThreadId();
++    int alert_slot = 0;
++    BOOL all = type == WaitAll && count > 1, entered = FALSE, poll = FALSE;
++    ULONGLONG end = ~(ULONGLONG)0;
++    struct msync_obj *me;
++    uint32_t id, seen;
++    NTSTATUS ret = STATUS_TIMEOUT;
++    int got;
++
++    if (timeout && !timeout->QuadPart)
++    {
++        if ((got = msync_try( count, objs, all, tid, &index ))) goto taken;
++        if (!alert_idx || !ms_load( &msync_base[alert_idx].state )) return STATUS_TIMEOUT;
++    }
++    else if (timeout && timeout->QuadPart != TIMEOUT_INFINITE)
++    {
++        LONGLONG left = -timeout->QuadPart;
++        if (timeout->QuadPart > 0)
++        {
++            LARGE_INTEGER now;
++            NtQuerySystemTime( &now );
++            left = max( 0, timeout->QuadPart - now.QuadPart );
++        }
++        end = clock_gettime_nsec_np( CLOCK_UPTIME_RAW ) + left * 100;
++    }
++
++    me = msync_base + get_inproc_alert_fd();
++    id = msync_waiter_id( msync_base, me ) | (all ? MSYNC_ALL : 0);
++    for (;;)
++    {
++        uint64_t left = 0;
++
++        seen = ms_load( &me->wake );
++        if ((got = msync_try( count, objs, all, tid, &index ))) break;
++        if (alert_idx && ms_load( &msync_base[alert_idx].state )) break;
++        if (!entered)
++        {
++            for (i = 0; i < count; i++) if ((slots[i] = msync_enter( msync_base + objs[i], id )) < 0) poll = TRUE;
++            if (alert_idx) alert_slot = msync_enter( msync_base + alert_idx, id );
++            entered = TRUE;
++            continue;
++        }
++        if (end != ~(ULONGLONG)0)
++        {
++            ULONGLONG now = clock_gettime_nsec_np( CLOCK_UPTIME_RAW );
++            if (now >= end) break;
++            left = end - now;
++        }
++        if (poll && (!left || left > 1000000)) left = 1000000;
++        ms_xchg( &me->sleeping, 1 );
++        if (ms_load( &me->wake ) == seen)
++            __ulock_wait2( MSYNC_UL_SHARED | MSYNC_UL_NOERRNO, &me->wake, seen, left, 0 );
++        ms_xchg( &me->sleeping, 0 );
++    }
++    if (entered) for (i = 0; i < count; i++) msync_leave( msync_base + objs[i], id, slots[i] );
++    if (entered && alert_idx) msync_leave( msync_base + alert_idx, id, alert_slot );
++    if (got) goto taken;
++    if (alert_idx && ms_load( &msync_base[alert_idx].state ))
++    {
++        static const LARGE_INTEGER zero;
++        ret = server_wait( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_ALERTABLE, &zero );
++        assert( ret == STATUS_USER_APC );
++    }
++    return ret;
++
++taken:
++    return (got == 2 ? STATUS_ABANDONED : 0) + index;
++}
++
+ #else /* NTSYNC_IOC_EVENT_READ */
+ 
+ static NTSTATUS linux_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+@@ -635,7 +908,11 @@
+     LONG ref = InterlockedDecrement( &sync->refcount );
+ 
+     assert( ref >= 0 );
++#ifdef __APPLE__
++    if (!ref) __atomic_sub_fetch( &msync_base[fd].refs, 1, __ATOMIC_SEQ_CST );
++#else
+     if (!ref) close( fd );
++#endif
+ }
+ 
+ static struct inproc_sync *get_cached_inproc_sync( HANDLE handle )
+@@ -674,12 +951,17 @@
+         req->handle = wine_server_obj_handle( handle );
+         if (!(ret = wine_server_call( req )))
+         {
+-            obj_handle_t fd_handle;
+             sync->refcount = 1;
++#ifdef __APPLE__
++            sync->fd = reply->type >> 8;
++            if (!msync_map()) ERR( "no shared memory for synchronization\n" );
++#else
++            obj_handle_t fd_handle;
+             sync->fd = wine_server_receive_fd( &fd_handle );
+             assert( wine_server_ptr_handle(fd_handle) == handle );
++#endif
+             sync->access = reply->access;
+-            sync->type = reply->type;
++            sync->type = reply->type & 0xff;
+             sync->closed = 0;
+         }
+     }
+@@ -885,8 +1167,13 @@
+         {
+             if (!server_call_unlocked( req ))
+             {
++#ifdef __APPLE__
++                data->alert_fd = fd = token = reply->handle;
++                msync_map();
++#else
+                 data->alert_fd = fd = wine_server_receive_fd( &token );
+                 assert( token == reply->handle );
++#endif
+             }
+         }
+         SERVER_END_REQ;
+diff -ruN a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
+--- a/dlls/ntdll/unix/thread.c	2026-12-25 19:46:05
++++ b/dlls/ntdll/unix/thread.c	2026-12-25 19:46:05
+@@ -1140,7 +1140,9 @@
+ static DECLSPEC_NORETURN void pthread_exit_wrapper( int status )
+ {
+     struct thread_data *data = get_thread_data();
++#ifndef __APPLE__
+     close( data->alert_fd );
++#endif
+     close( data->wait_fd[0] );
+     close( data->wait_fd[1] );
+     close( data->reply_fd );
+diff -ruN a/include/wine/medium_sync.h b/include/wine/medium_sync.h
+--- a/include/wine/medium_sync.h	1970-01-01 01:00:00
++++ b/include/wine/medium_sync.h	2026-12-25 19:46:05
+@@ -0,0 +1,98 @@
++/*
++ * In-process synchronization for macOS: what Linux' ntsync driver does for Wine, in shared memory.
++ * Written for Medium. LGPL-2.1-or-later, like the Wine files it belongs to.
++ *
++ * The server owns one shared memory region with all objects; every process maps it. Signalling and
++ * taking an object are single atomic operations, so nobody ever holds a lock (a thread may be
++ * suspended or killed anywhere). A thread that has to wait enters itself into the waiter slots of
++ * each object, looks again, and sleeps on a word in its own alert object. Whoever signals wakes one
++ * waiter (all, for manual events); a waiter that leaves an object signalled wakes the next one.
++ */
++#ifndef __WINE_MEDIUM_SYNC_H
++#define __WINE_MEDIUM_SYNC_H
++
++#include <stdint.h>
++#include <errno.h>
++
++#define MSYNC_OBJECTS  (1u << 18)
++#define MSYNC_SLOTS    50
++#define MSYNC_ALL      0x80000000u   /* the waiter wants all of its objects at once */
++
++enum msync_type { MSYNC_FREE, MSYNC_AUTO, MSYNC_MANUAL, MSYNC_SEM, MSYNC_MUTEX };
++
++struct msync_obj
++{
++    uint64_t state;      /* event: 0/1, semaphore: count, mutex: owner | count << 32, bit 63 abandoned */
++    uint32_t type;
++    uint32_t max;
++    int32_t  refs;       /* the server's, and one for each client that knows it */
++    uint32_t gen;
++    uint32_t wake;       /* alert objects: the word its thread sleeps on */
++    uint32_t sleeping;
++    uint32_t waiters;    /* threads in slots or in overflow */
++    uint32_t overflow;   /* threads that found no slot; they look again every millisecond */
++    uint32_t slots[MSYNC_SLOTS];
++    uint32_t pad[4];
++};
++
++#define MSYNC_ABANDONED ((uint64_t)1 << 63)
++
++extern int __ulock_wake( uint32_t operation, void *addr, uint64_t wake_value );
++extern int __ulock_wait2( uint32_t operation, void *addr, uint64_t value, uint64_t timeout, uint64_t value2 );
++#define MSYNC_UL_SHARED  3           /* UL_COMPARE_AND_WAIT_SHARED */
++#define MSYNC_UL_NOERRNO 0x01000000
++
++#define ms_load(p)      __atomic_load_n( (p), __ATOMIC_SEQ_CST )
++#define ms_cas(p,o,n)   __atomic_compare_exchange_n( (p), (o), (n), 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST )
++#define ms_add(p,v)     __atomic_add_fetch( (p), (v), __ATOMIC_SEQ_CST )
++#define ms_xchg(p,v)    __atomic_exchange_n( (p), (v), __ATOMIC_SEQ_CST )
++
++static inline uint32_t msync_waiter_id( struct msync_obj *base, struct msync_obj *w )
++{
++    return ((ms_load( &w->gen ) & 0x1fff) << 18) | (uint32_t)(w - base);
++}
++
++static inline void msync_wake_thread( struct msync_obj *w )
++{
++    ms_add( &w->wake, 1 );
++    if (ms_load( &w->sleeping )) __ulock_wake( MSYNC_UL_SHARED | MSYNC_UL_NOERRNO, &w->wake, 0 );
++}
++
++/* wakes one waiter, or all of them, and always those that wait for several objects at once */
++static inline void msync_wake( struct msync_obj *base, struct msync_obj *obj, int all )
++{
++    uint32_t i, id, left = ms_load( &obj->waiters );
++    int done = 0;
++
++    for (i = 0; left && i < MSYNC_SLOTS; i++)
++    {
++        struct msync_obj *w;
++
++        if (!(id = ms_load( &obj->slots[i] ))) continue;
++        left--;
++        if (done && !(id & MSYNC_ALL)) continue;
++        w = base + (id & (MSYNC_OBJECTS - 1));
++        if (ms_load( &w->type ) == MSYNC_FREE || msync_waiter_id( base, w ) != (id & ~MSYNC_ALL))
++        {
++            /* its thread is gone */
++            if (ms_cas( &obj->slots[i], &id, 0 )) ms_add( &obj->waiters, -1 );
++            continue;
++        }
++        msync_wake_thread( w );
++        if (!all && !(id & MSYNC_ALL)) done = 1;
++    }
++}
++
++static inline int msync_set( struct msync_obj *base, struct msync_obj *obj )
++{
++    int prev = ms_xchg( &obj->state, 1 );
++    if (ms_load( &obj->waiters )) msync_wake( base, obj, ms_load( &obj->type ) == MSYNC_MANUAL );
++    return prev;
++}
++
++static inline int msync_reset( struct msync_obj *obj )
++{
++    return ms_xchg( &obj->state, 0 );
++}
++
++#endif
+diff -ruN a/server/inproc_sync.c b/server/inproc_sync.c
+--- a/server/inproc_sync.c	2026-12-25 19:46:05
++++ b/server/inproc_sync.c	2026-12-25 19:46:05
+@@ -23,6 +23,7 @@
+ #include <assert.h>
+ #include <stdint.h>
+ #include <stdio.h>
++#include <string.h>
+ 
+ #include "ntstatus.h"
+ #include "winternl.h"
+@@ -223,6 +224,219 @@
+     return fd;
+ }
+ 
++#elif defined(__APPLE__)
++
++#include <fcntl.h>
++#include <stdlib.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#include "wine/medium_sync.h"
++
++static struct msync_obj *msync_base;
++
++struct inproc_sync
++{
++    struct object          obj;  /* object header */
++    enum inproc_sync_type  type;
++    unsigned int           idx;
++    struct list            entry;
++};
++
++static struct list inproc_mutexes = LIST_INIT( inproc_mutexes );
++
++/* freed objects that a client may still be using; reused once it lets go */
++static unsigned int *free_ids, free_count, free_size, next_id = 1;
++
++int get_inproc_device_fd(void)
++{
++    static int fd = -2;
++    if (fd == -2)
++    {
++        const char *env = getenv( "MEDIUM_SYNC" );
++        char name[32];
++
++        fd = -1;
++        if (!env || !atoi( env )) return fd;
++        snprintf( name, sizeof(name), "/medium-sync-%x", getpid() );
++        shm_unlink( name );
++        if ((fd = shm_open( name, O_RDWR | O_CREAT | O_EXCL, 0600 )) == -1) return fd;
++        shm_unlink( name );
++        if (ftruncate( fd, MSYNC_OBJECTS * sizeof(*msync_base) ) == -1 ||
++            (msync_base = mmap( NULL, MSYNC_OBJECTS * sizeof(*msync_base), PROT_READ | PROT_WRITE,
++                                MAP_SHARED, fd, 0 )) == MAP_FAILED)
++        {
++            close( fd );
++            fd = -1;
++        }
++    }
++    return fd;
++}
++
++static void inproc_sync_dump( struct object *obj, int verbose );
++static int inproc_sync_signal( struct object *obj, unsigned int access, int signal );
++static void inproc_sync_destroy( struct object *obj );
++
++static const struct object_ops inproc_sync_ops =
++{
++    .size    = sizeof(struct inproc_sync),
++    .type    = &no_type,
++    .dump    = inproc_sync_dump,
++    .signal  = inproc_sync_signal,
++    .destroy = inproc_sync_destroy,
++};
++
++static unsigned int alloc_id(void)
++{
++    static unsigned int pos;
++    unsigned int i, id;
++
++    for (i = 0; i < 64 && i < free_count; i++)
++    {
++        if (pos >= free_count) pos = 0;
++        id = free_ids[pos];
++        if (!ms_load( &msync_base[id].refs ))
++        {
++            free_ids[pos] = free_ids[--free_count];
++            return id;
++        }
++        pos++;
++    }
++    return next_id < MSYNC_OBJECTS ? next_id++ : 0;
++}
++
++static struct inproc_sync *create_sync( enum inproc_sync_type type, enum msync_type kind, uint64_t state, uint32_t max )
++{
++    struct inproc_sync *sync;
++    struct msync_obj *obj;
++    uint32_t gen;
++
++    if (!(sync = alloc_object( &inproc_sync_ops ))) return NULL;
++    sync->type = type;
++    list_init( &sync->entry );
++    if (!(sync->idx = alloc_id()))
++    {
++        set_error( STATUS_TOO_MANY_OPENED_FILES );
++        release_object( sync );
++        return NULL;
++    }
++    obj = msync_base + sync->idx;
++    gen = obj->gen + 1;
++    memset( obj, 0, sizeof(*obj) );
++    obj->gen   = gen;
++    obj->state = state;
++    obj->max   = max;
++    obj->refs  = 1;
++    __atomic_store_n( &obj->type, kind, __ATOMIC_SEQ_CST );
++    return sync;
++}
++
++int get_inproc_sync_fd( struct inproc_sync *sync )
++{
++    return sync ? sync->idx : -1;
++}
++
++struct inproc_sync *create_inproc_internal_sync( int manual, int signaled )
++{
++    return create_sync( INPROC_SYNC_INTERNAL, manual ? MSYNC_MANUAL : MSYNC_AUTO, !!signaled, 0 );
++}
++
++struct inproc_sync *create_inproc_event_sync( int manual, int signaled )
++{
++    return create_sync( INPROC_SYNC_EVENT, manual ? MSYNC_MANUAL : MSYNC_AUTO, !!signaled, 0 );
++}
++
++struct inproc_sync *create_inproc_mutex_sync( thread_id_t owner, unsigned int count )
++{
++    struct inproc_sync *mutex = create_sync( INPROC_SYNC_MUTEX, MSYNC_MUTEX, owner | (uint64_t)count << 32, 0 );
++    if (mutex) list_add_tail( &inproc_mutexes, &mutex->entry );
++    return mutex;
++}
++
++struct inproc_sync *create_inproc_semaphore_sync( unsigned int initial, unsigned int max )
++{
++    return create_sync( INPROC_SYNC_SEMAPHORE, MSYNC_SEM, initial, max );
++}
++
++static void inproc_sync_dump( struct object *obj, int verbose )
++{
++    struct inproc_sync *sync = (struct inproc_sync *)obj;
++    assert( obj->ops == &inproc_sync_ops );
++    fprintf( stderr, "Inproc sync type=%d, idx=%u\n", sync->type, sync->idx );
++}
++
++void signal_inproc_sync( struct inproc_sync *sync )
++{
++    msync_set( msync_base, msync_base + sync->idx );
++}
++
++void reset_inproc_sync( struct inproc_sync *sync )
++{
++    msync_reset( msync_base + sync->idx );
++}
++
++static int inproc_sync_signal( struct object *obj, unsigned int access, int signal )
++{
++    struct inproc_sync *sync = (struct inproc_sync *)obj;
++    assert( obj->ops == &inproc_sync_ops );
++
++    assert( sync->type == INPROC_SYNC_INTERNAL || sync->type == INPROC_SYNC_EVENT ); /* never called for mutex / semaphore */
++    assert( signal == 0 || signal == 1 ); /* never called from signal_object */
++
++    if (signal) signal_inproc_sync( sync );
++    else reset_inproc_sync( sync );
++    return 1;
++}
++
++static void inproc_sync_destroy( struct object *obj )
++{
++    struct inproc_sync *sync = (struct inproc_sync *)obj;
++    assert( obj->ops == &inproc_sync_ops );
++    list_remove( &sync->entry );
++    if (!sync->idx) return;
++    if (free_count == free_size)
++    {
++        unsigned int size = free_size ? free_size * 2 : 1024, *ids = realloc( free_ids, size * sizeof(*ids) );
++        if (!ids) return;  /* this one is not used again */
++        free_ids  = ids;
++        free_size = size;
++    }
++    free_ids[free_count++] = sync->idx;
++    ms_add( &msync_base[sync->idx].refs, -1 );
++}
++
++void abandon_inproc_mutexes( thread_id_t tid )
++{
++    struct inproc_sync *mutex;
++
++    LIST_FOR_EACH_ENTRY( mutex, &inproc_mutexes, struct inproc_sync, entry )
++    {
++        struct msync_obj *obj = msync_base + mutex->idx;
++        uint64_t state = ms_load( &obj->state );
++
++        if ((uint32_t)state != tid) continue;
++        /* only its owner changes an owned mutex, and that thread is gone */
++        __atomic_store_n( &obj->state, MSYNC_ABANDONED, __ATOMIC_SEQ_CST );
++        if (ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 );
++    }
++}
++
++static int get_obj_inproc_sync( struct object *obj, int *type )
++{
++    struct object *sync;
++    int idx = -1;
++
++    if (!(sync = get_obj_sync( obj ))) return -1;
++    if (sync->ops == &inproc_sync_ops)
++    {
++        struct inproc_sync *inproc = (struct inproc_sync *)sync;
++        *type = inproc->type;
++        idx = inproc->idx;
++    }
++
++    release_object( sync );
++    return idx;
++}
++
+ #else /* NTSYNC_IOC_EVENT_READ */
+ 
+ int get_inproc_device_fd(void)
+@@ -284,7 +498,16 @@
+     reply->access = get_handle_access( current->process, req->handle );
+ 
+     if ((fd = get_obj_inproc_sync( obj, &reply->type )) < 0) set_error( STATUS_NOT_IMPLEMENTED );
++#ifdef __APPLE__
++    else
++    {
++        /* no file: the object's place in the shared memory */
++        ms_add( &msync_base[fd].refs, 1 );
++        reply->type |= fd << 8;
++    }
++#else
+     else send_client_fd( current->process, fd, req->handle );
++#endif
+ 
+     release_object( obj );
+ }
+diff -ruN a/server/thread.c b/server/thread.c
+--- a/server/thread.c	2026-12-25 19:46:05
++++ b/server/thread.c	2026-12-25 19:46:05
+@@ -2398,7 +2398,11 @@
+     if ((fd = get_inproc_sync_fd( current->alert_sync )) < 0) set_error( STATUS_INVALID_PARAMETER );
+     else
+     {
++#ifdef __APPLE__
++        reply->handle = fd;  /* place in the shared memory, the thread's own for as long as it lives */
++#else
+         reply->handle = get_thread_id( current ) | 1; /* arbitrary token */
+         send_client_fd( current->process, fd, reply->handle );
++#endif
+     }
+ }

@@ -72,7 +72,7 @@ struct SteamNews: Identifiable, Hashable, Sendable {
             }
         }
         let text = source.replacing(/\u{02D0}\w+\u{02D0}/, with: "").replacing("\r", with: "")
-            .replacing("&amp;", with: "&").replacing("&quot;", with: "\"").replacing("&lt;", with: "<").replacing("&gt;", with: ">")
+            .replacing("&quot;", with: "\"").replacing("&#39;", with: "'").replacing("&lt;", with: "<").replacing("&gt;", with: ">").replacing("&amp;", with: "&")
         var at = text.startIndex
         // Between these tags stands an address, not text.
         var silent: (tag: Substring, from: String.Index)?

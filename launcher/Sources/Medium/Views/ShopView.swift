@@ -82,7 +82,13 @@ struct ShopView: View {
 
     @ViewBuilder private func grid(_ tag: Int) -> some View {
         let list = store.shop.topics[tag]
-        if list == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 60) }
+        if list == nil, store.shop.silent.contains(tag) {
+            VStack(spacing: 16) {
+                Text("Der Shop ist gerade nicht erreichbar").font(.ui(17, .semibold))
+                Button("Erneut versuchen") { Task { await store.shop.load(topic: tag) } }.buttonStyle(SoftButtonStyle()).keyStop()
+            }
+            .frame(maxWidth: .infinity).padding(.vertical, 60)
+        } else if list == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 60) }
         ShopGrid(entries: entries(list)) { nav.open($0) }
     }
 }
@@ -108,7 +114,7 @@ private struct ShopFeatured: View {
         var seen: Set<Int> = []
         let items = ((store.shop.lists[.top] ?? []) + (store.shop.lists[.deals] ?? []))
             .filter { RunRating.quick($0) >= .good && !$0.summary.isEmpty && store.steamApp($0.appID) == nil && seen.insert($0.appID).inserted }
-        ShopHero(items: Array(items.prefix(6))) { nav.open($0) }
+        if !items.isEmpty { ShopHero(items: Array(items.prefix(6))) { nav.open($0) } }
     }
 }
 
@@ -291,6 +297,11 @@ struct WishesView: View {
         }
     }
 
+    private func wishSummary(_ wished: [ShopItem]) -> String {
+        let sale = wished.count { ($0.price?.discount ?? 0) > 0 }
+        return wished.count == 1 ? L("1 Spiel, \(sale) im Angebot") : L("\(wished.count) Spiele, \(sale) im Angebot")
+    }
+
     var body: some View {
         let shop = store.shop
         ScrollView {
@@ -298,12 +309,12 @@ struct WishesView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Wunschliste").font(.ui(30, .bold)).accessibilityAddTraits(.isHeader)
-                        Text(shop.wishNote ?? (shop.wished.isEmpty ? "" : L("\(shop.wished.count) Spiele, \(shop.wished.count { ($0.price?.discount ?? 0) > 0 }) im Angebot"))).foregroundStyle(QuietStyle())
+                        Text(shop.wishNote ?? (shop.wished.isEmpty ? "" : wishSummary(shop.wished))).foregroundStyle(QuietStyle())
                     }
                     Spacer()
                     if shop.wishesLoading { ProgressView().controlSize(.small).padding(.top, 8) }
                     WordSwitch(title: L("Bei Angeboten Bescheid sagen"), isOn: Binding(get: { tells }, set: { on in
-                        guard on else { tells = false; return }
+                        guard on else { tells = false; refused = false; return }
                         Task { tells = await Shop.askToTell(); refused = !tells }   // macOS asks here
                     }))
                     .padding(.top, 8)
@@ -345,7 +356,7 @@ struct WishButton: View {
         ArtCircleButton(title: on ? L("Von der Wunschliste nehmen") : L("Auf die Wunschliste"), systemImage: on ? "heart.fill" : "heart",
                         help: onSteam ? L("Steht auf deiner Wunschliste bei Steam") : nil) {
             Haptics.tick()
-            if onSteam { asking = true } else { shop.toggleWish(appID) }
+            if onSteam { asking = true } else { shop.toggleWish(appID); if !on { Lifts.shared.lift(ArtSource(appID: appID)) } }
         }
         .confirmationDialog("Auch von deiner Wunschliste bei Steam nehmen?", isPresented: $asking) {
             Button("Entfernen", role: .destructive) { Task { failed = !(await shop.removeSteamWish(appID, store)) } }

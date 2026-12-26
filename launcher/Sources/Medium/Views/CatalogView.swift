@@ -90,7 +90,7 @@ private final class CatalogState {
 }
 
 /// A game with what the list shows and what sorting needs.
-private struct CatalogLine: Identifiable {
+private struct CatalogLine: Identifiable, Equatable {
     var entry: CatalogEntry
     var lastPlayed: Date?
     var minutes: Int
@@ -183,12 +183,18 @@ private struct CatalogGames: View {
             if !text.isEmpty, !e.name.localizedCaseInsensitiveContains(text), game?.exeName.localizedCaseInsensitiveContains(text) != true { continue }
             list.append(CatalogLine(entry: e, lastPlayed: [game?.lastPlayed, app?.lastPlayed].compactMap(\.self).max(), minutes: max(app?.playtimeMinutes ?? 0, counted[e.playKey] ?? 0)))
         }
-        return list.sorted { a, b in
+        // The page is built anew at every visit, its games seldom change: comparing hundreds of names took some milliseconds each time.
+        if let last = Self.last, last.sort == sort, last.from == list { return last.lines }
+        let from = list
+        list.sort { a, b in
             if sort == .lastPlayed, a.lastPlayed != b.lastPlayed { return (a.lastPlayed ?? .distantPast) > (b.lastPlayed ?? .distantPast) }
             if sort != .name, a.minutes != b.minutes { return a.minutes > b.minutes }
             return a.entry.name.localizedStandardCompare(b.entry.name) == .orderedAscending
         }
+        Self.last = (from, sort, list)
+        return list
     }
+    private static var last: (from: [CatalogLine], sort: CatalogSort, lines: [CatalogLine])?
 
     // MARK: Posters and list
 
@@ -295,6 +301,14 @@ private struct CatalogGames: View {
             if !signedOut {
                 HStack(spacing: 22) {
                     ScrollView(.horizontal) { words }.scrollIndicators(.never).scrollClipDisabled()
+                        // Runs out softly before "Filtern" when a small window or large text leaves too little room.
+                        .mask {
+                            HStack(spacing: 0) {
+                                Color.black.padding(.leading, -20)
+                                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18)
+                            }
+                            .padding(.vertical, -12)
+                        }
                     if all > 12 || !state.text.isEmpty { nameFilter }
                     if !fixedOrder { sortMenu }
                     ChoiceChips(selection: Binding { mode } set: { m in withAnimation(.smooth(duration: 0.35)) { chosenMode = m } },
@@ -314,14 +328,10 @@ private struct CatalogGames: View {
             IconButton(title: L("Spieleliste neu laden"), symbol: "arrow.clockwise") { reload() }
         } else if let c = collection {
             if c.rule == nil { Button("Spiele auswählen", icon: "plus") { filling = true }.buttonStyle(SoftButtonStyle()) }
-            Menu {
-                Button("Umbenennen …") { newName = c.name; renaming = true }
-                Button("Sammlung löschen …", role: .destructive) { deleting = c }
-            } label: {
-                Icon("ellipsis").font(.system(size: 15, weight: .medium)).frame(width: 34, height: 34).contentShape(Rectangle())
-            }
-            .menuStyle(.button).buttonStyle(WordButtonStyle()).menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Sammlung bearbeiten").help("Sammlung bearbeiten")
+            ArtCircleMenu(title: L("Sammlung bearbeiten"), systemImage: "ellipsis", items: [
+                ArtMenuItem(title: L("Umbenennen …")) { newName = c.name; renaming = true },
+                ArtMenuItem(title: L("Sammlung löschen …")) { deleting = c },
+            ])
         } else if item == .allGames {
             IconButton(title: L("Eine Windows-.exe zur Mediathek hinzufügen (⌘O)"), symbol: "plus") { nav.showAddGame = true }
         }
@@ -427,6 +437,7 @@ private struct CatalogGames: View {
                 ProgressView().controlSize(.small)
                 Text("Wird geladen …").foregroundStyle(QuietStyle())
             } else {
+                EmptyIcon(!state.text.isEmpty ? "magnifyingglass" : item == .favorites || state.filter == .favorites ? "star" : "gamecontroller").padding(.bottom, 4)
                 Text(look.title).font(.ui(20, .bold))
                 Text(look.text).font(.ui(14)).foregroundStyle(QuietStyle()).multilineTextAlignment(.center).frame(maxWidth: 380)
                 if let button = look.button {
@@ -680,12 +691,25 @@ private struct RowLight: View {
 private struct EntryMark: View {
     @Environment(LibraryStore.self) private var store
     var entry: CatalogEntry
+    /// Its download has just ended.
+    @State private var finished = false
 
     var body: some View {
         let game = entry.gameID.flatMap { id in store.games.first { $0.id == id } }
-        if let d = store.download(for: entry.appID) {
-            ProgressRing(fraction: d.fraction)
-        } else if let game, store.isRunning(game.id) {
+        let loading = store.download(for: entry.appID)
+        ZStack {
+            if let d = loading { ProgressRing(fraction: d.fraction) } else if finished { RingToTick() } else { mark(game) }
+        }
+        .onChange(of: loading == nil) {
+            // Gone from the list may also mean cancelled.
+            guard loading == nil, let id = entry.appID, store.finishedDownloads.contains(id) else { return }
+            finished = true
+            Task { try? await Task.sleep(for: .seconds(RingToTick.stays)); finished = false }
+        }
+    }
+
+    @ViewBuilder private func mark(_ game: Game?) -> some View {
+        if let game, store.isRunning(game.id) {
             symbol("play.fill", .white, L("Läuft"))
         } else if let lock = store.lock(entry) {
             symbol("lock.fill", .white, lock.title)
@@ -699,7 +723,7 @@ private struct EntryMark: View {
     }
 
     private func symbol(_ name: String, _ color: Color, _ label: String) -> some View {
-        Icon(name).font(.system(size: 11, weight: .medium)).foregroundStyle(.white).accessibilityLabel(label).help(label)
+        Icon(name).font(.system(size: 11, weight: .medium)).foregroundStyle(color).accessibilityLabel(label).help(label)
     }
 }
 

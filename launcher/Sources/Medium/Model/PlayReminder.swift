@@ -11,12 +11,13 @@ import UserNotifications
         guard playing else { task?.cancel(); task = nil; return }
         guard task == nil, Preferences.remindsMinutes > 0 || Preferences.warnsBattery else { return }
         task = Task {
-            let start = ContinuousClock.now
+            // Time the Mac slept is no time at play.
+            let clock = SuspendingClock(), start = clock.now
             var told = 0, warned = false
             while !Task.isCancelled {
                 // Once a minute, and macOS may shift it to a moment when it is awake anyway.
-                do { try await Task.sleep(for: .seconds(60), tolerance: .seconds(20)) } catch { return }
-                let minutes = Int(start.duration(to: .now).components.seconds / 60)
+                do { try await clock.sleep(for: .seconds(60), tolerance: .seconds(20)) } catch { return }
+                let minutes = Int(start.duration(to: clock.now).components.seconds / 60)
                 if let hours = Self.due(minutes: minutes, every: Preferences.remindsMinutes, told: told) {
                     told = hours
                     await Self.tell("playtime", L("Du spielst seit \(playtimeText(hours * Preferences.remindsMinutes))"), L("Vielleicht ist es Zeit für eine kleine Pause."))

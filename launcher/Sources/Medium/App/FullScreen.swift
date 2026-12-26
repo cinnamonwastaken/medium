@@ -14,6 +14,21 @@ final class FullScreen: NSObject {
     @ObservationIgnored private var covered = NSRect.zero
     @ObservationIgnored private(set) weak var window: NSWindow?
 
+    @ObservationIgnored private var held: Task<Void, Never>?
+    /// While a page changes: macOS would work out anew, view by view, where the window can be dragged. A fifth of the late frames
+    /// when a game's page closed went into that. It does so once the page stands.
+    func hold() {
+        guard let w = window, !isOn, w.isMovable || held != nil else { return }
+        w.isMovable = false
+        held?.cancel()
+        held = Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            held = nil
+            if !isOn { w.isMovable = true }
+        }
+    }
+
     /// The green button and ⌃⌘F lead here instead of into macOS's full screen, wherever a camera is in the way.
     func watch(_ w: NSWindow) {
         guard window !== w else { return }

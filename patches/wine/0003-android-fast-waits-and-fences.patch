@@ -1,0 +1,1130 @@
+diff --git a/dlls/ntdll/unix/sync.c b/dlls/ntdll/unix/sync.c
+index 269990c..17e4978 100644
+--- a/dlls/ntdll/unix/sync.c
++++ b/dlls/ntdll/unix/sync.c
+@@ -309,7 +309,7 @@ static unsigned int validate_open_object_attributes( const OBJECT_ATTRIBUTES *at
+     return STATUS_SUCCESS;
+ }
+ 
+-#ifdef NTSYNC_IOC_EVENT_READ
++#if defined(NTSYNC_IOC_EVENT_READ) && !defined(__ANDROID__)
+ 
+ static NTSTATUS linux_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+ {
+@@ -450,6 +450,300 @@ static NTSTATUS linux_wait_objs( int device, DWORD count, const int *objs, WAIT_
+     return errno_to_status( errno );
+ }
+ 
++#elif defined(__ANDROID__)
++
++#include <sys/mman.h>
++#include "wine/medium_sync.h"
++
++static struct msync_obj *msync_base;
++static int get_inproc_alert_fd(void);
++
++static BOOL msync_map(void)
++{
++    void *ptr, *expect = NULL;
++
++    if (msync_base) return TRUE;
++    ptr = mmap( NULL, MSYNC_OBJECTS * sizeof(*msync_base), PROT_READ | PROT_WRITE, MAP_SHARED, inproc_device_fd, 0 );
++    if (ptr == MAP_FAILED) return FALSE;
++    if (!__atomic_compare_exchange_n( (void **)&msync_base, &expect, ptr, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST ))
++        munmap( ptr, MSYNC_OBJECTS * sizeof(*msync_base) );
++    return TRUE;
++}
++
++static NTSTATUS linux_release_semaphore_obj( int idx, ULONG count, ULONG *prev_count )
++{
++    struct msync_obj *obj = msync_base + idx;
++    uint64_t state = ms_load( &obj->state );
++
++    do if (count > obj->max - state) return STATUS_SEMAPHORE_LIMIT_EXCEEDED;
++    while (!ms_cas( &obj->state, &state, state + count ));
++    if (prev_count) *prev_count = state;
++    if (ms_load( &obj->waiters )) msync_wake( msync_base, obj, count > 1 );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_query_semaphore_obj( int idx, SEMAPHORE_BASIC_INFORMATION *info )
++{
++    info->CurrentCount = ms_load( &msync_base[idx].state );
++    info->MaximumCount = msync_base[idx].max;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_set_event_obj( int idx, LONG *prev_state )
++{
++    int prev = msync_set( msync_base, msync_base + idx );
++    if (prev_state) *prev_state = prev;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_reset_event_obj( int idx, LONG *prev_state )
++{
++    int prev = msync_reset( msync_base + idx );
++    if (prev_state) *prev_state = prev;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_pulse_event_obj( int idx, LONG *prev_state )
++{
++    struct msync_obj *obj = msync_base + idx;
++    int i, prev;
++
++    /* The threads waiting now have to get it before it goes: those that wait for this event alone or for any of several
++     * see the count, the others are given a moment. */
++    ms_add( &obj->pulse, 1 );
++    prev = msync_set( msync_base, obj );
++    if (obj->type == MSYNC_MANUAL) { if (ms_load( &obj->waiters )) usleep( 100 ); }
++    else for (i = 0; i < 20 && ms_load( &obj->waiters ) && ms_load( &obj->state ); i++) usleep( 100 );
++    msync_reset( obj );
++    if (prev_state) *prev_state = prev;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_query_event_obj( int idx, EVENT_BASIC_INFORMATION *info )
++{
++    info->EventType = msync_base[idx].type == MSYNC_MANUAL ? NotificationEvent : SynchronizationEvent;
++    info->EventState = ms_load( &msync_base[idx].state );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_release_mutex_obj( int idx, LONG *prev_count )
++{
++    struct msync_obj *obj = msync_base + idx;
++    uint64_t state = ms_load( &obj->state );
++    uint32_t count = state >> 32;
++
++    if ((uint32_t)state != GetCurrentThreadId() || !count) return STATUS_MUTANT_NOT_OWNED;
++    if (prev_count) *prev_count = 1 - count;
++    ms_xchg( &obj->state, count == 1 ? 0 : (uint32_t)state | (uint64_t)(count - 1) << 32 );
++    if (count == 1 && ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS linux_query_mutex_obj( int idx, MUTANT_BASIC_INFORMATION *info )
++{
++    uint64_t state = ms_load( &msync_base[idx].state );
++
++    info->AbandonedState = !!(state & MSYNC_ABANDONED);
++    info->OwnedByCaller = (uint32_t)state == GetCurrentThreadId();
++    info->CurrentCount = 1 - (LONG)((state & ~MSYNC_ABANDONED) >> 32);
++    return STATUS_SUCCESS;
++}
++
++static BOOL msync_ready( struct msync_obj *obj, DWORD tid )
++{
++    uint64_t state = ms_load( &obj->state );
++    if (obj->type == MSYNC_MUTEX) return !(uint32_t)state || (uint32_t)state == tid;
++    return state != 0;
++}
++
++/* 0: not now, 1: taken, 2: taken from a thread that died with it */
++static int msync_take( struct msync_obj *obj, DWORD tid )
++{
++    uint64_t state = ms_load( &obj->state );
++
++    switch (obj->type)
++    {
++    case MSYNC_MANUAL:
++        return state != 0;
++    case MSYNC_AUTO:
++        return state && ms_cas( &obj->state, &state, 0 );
++    case MSYNC_SEM:
++        while (state) if (ms_cas( &obj->state, &state, state - 1 )) return 1;
++        return 0;
++    case MSYNC_MUTEX:
++        for (;;)
++        {
++            if ((uint32_t)state == tid)
++            {
++                if (ms_cas( &obj->state, &state, state + ((uint64_t)1 << 32) )) return 1;
++            }
++            else if ((uint32_t)state) return 0;
++            else
++            {
++                int dead = !!(state & MSYNC_ABANDONED);
++                if (ms_cas( &obj->state, &state, tid | (uint64_t)1 << 32 )) return 1 + dead;
++            }
++        }
++    }
++    return 0;
++}
++
++/* gives back what a wait for all objects could not complete */
++static void msync_untake( struct msync_obj *obj, int how )
++{
++    switch (obj->type)
++    {
++    case MSYNC_AUTO:  msync_set( msync_base, obj ); break;
++    case MSYNC_SEM:   ms_add( &obj->state, 1 ); if (ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 ); break;
++    case MSYNC_MUTEX:
++    {
++        uint64_t state = ms_load( &obj->state );
++        uint32_t count = state >> 32;
++        ms_xchg( &obj->state, count > 1 ? (uint32_t)state | (uint64_t)(count - 1) << 32 : how == 2 ? MSYNC_ABANDONED : 0 );
++        if (count == 1 && ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 );
++        break;
++    }
++    }
++}
++
++static int msync_try( DWORD count, const int *objs, BOOL all, DWORD tid, DWORD *index )
++{
++    unsigned char how[MAXIMUM_WAIT_OBJECTS];
++    int ret = 1;
++    DWORD i;
++
++    if (!all)
++    {
++        for (i = 0; i < count; i++) if ((ret = msync_take( msync_base + objs[i], tid ))) { *index = i; return ret; }
++        return 0;
++    }
++    for (i = 0; i < count; i++) if (!msync_ready( msync_base + objs[i], tid )) return 0;
++    for (i = 0; i < count; i++)
++    {
++        if (!(how[i] = msync_take( msync_base + objs[i], tid )))
++        {
++            while (i--) msync_untake( msync_base + objs[i], how[i] );
++            return 0;
++        }
++        if (how[i] == 2) { ret = 2; }
++    }
++    *index = 0;
++    return ret;
++}
++
++/* returns the slot, or -1 if all are taken */
++static int msync_enter( struct msync_obj *obj, uint32_t id )
++{
++    int i;
++
++    ms_add( &obj->waiters, 1 );
++    for (i = 0; i < MSYNC_SLOTS; i++)
++    {
++        uint32_t none = 0;
++        if (!ms_load( &obj->slots[i] ) && ms_cas( &obj->slots[i], &none, id )) return i;
++    }
++    ms_add( &obj->overflow, 1 );
++    return -1;
++}
++
++static void msync_leave( struct msync_obj *obj, uint32_t id, int slot )
++{
++    if (slot < 0) { ms_add( &obj->overflow, -1 ); ms_add( &obj->waiters, -1 ); }
++    else if (ms_cas( &obj->slots[slot], &id, 0 )) ms_add( &obj->waiters, -1 );
++    /* A wake-up meant for whoever comes next may have ended here. */
++    if (obj->type != MSYNC_MANUAL && ms_load( &obj->waiters ) && msync_ready( obj, 0 )) msync_wake( msync_base, obj, 0 );
++}
++
++static NTSTATUS linux_wait_objs( int device, DWORD count, const int *objs, WAIT_TYPE type,
++                                 int alert_idx, const LARGE_INTEGER *timeout )
++{
++    signed char slots[MAXIMUM_WAIT_OBJECTS + 1];
++    uint32_t pulses[MAXIMUM_WAIT_OBJECTS];
++    DWORD i, j, index = 0, tid = GetCurrentThreadId();
++    int alert_slot = 0;
++    BOOL all = type == WaitAll && count > 1, entered = FALSE, poll = FALSE;
++    ULONGLONG end = ~(ULONGLONG)0;
++    struct msync_obj *me;
++    uint32_t id, seen;
++    NTSTATUS ret;
++    int got;
++
++    if (all) for (i = 1; i < count; i++) for (j = 0; j < i; j++) if (objs[i] == objs[j]) return STATUS_INVALID_PARAMETER_MIX;
++
++    if (timeout && !timeout->QuadPart)
++    {
++        end = 0;
++        if ((got = msync_try( count, objs, all, tid, &index ))) goto taken;
++        if (!alert_idx || !ms_load( &msync_base[alert_idx].state )) return STATUS_TIMEOUT;
++    }
++    else if (timeout && timeout->QuadPart != TIMEOUT_INFINITE)
++    {
++        LONGLONG left = -timeout->QuadPart;
++        if (timeout->QuadPart > 0)
++        {
++            LARGE_INTEGER now;
++            NtQuerySystemTime( &now );
++            left = max( 0, timeout->QuadPart - now.QuadPart );
++        }
++        end = ms_now() + left * 100;
++    }
++
++    me = msync_base + get_inproc_alert_fd();
++    id = msync_waiter_id( msync_base, me ) | (all ? MSYNC_ALL : 0);
++again:
++    for (;;)
++    {
++        uint64_t left = 0;
++
++        seen = ms_load( &me->wake );
++        if ((got = msync_try( count, objs, all, tid, &index ))) break;
++        if (entered && !all)
++        {
++            for (i = 0; i < count && !got; i++)
++                if (msync_base[objs[i]].type == MSYNC_MANUAL && ms_load( &msync_base[objs[i]].pulse ) != pulses[i]) { index = i; got = 1; }
++            if (got) break;
++        }
++        if (alert_idx && ms_load( &msync_base[alert_idx].state )) break;
++        if (!entered)
++        {
++            ms_xchg( &me->waiting, 1 );
++            for (i = 0; i < count; i++) pulses[i] = ms_load( &msync_base[objs[i]].pulse );
++            for (i = 0; i < count; i++) if ((slots[i] = msync_enter( msync_base + objs[i], id )) < 0) poll = TRUE;
++            if (alert_idx) alert_slot = msync_enter( msync_base + alert_idx, id );
++            entered = TRUE;
++            continue;
++        }
++        if (end != ~(ULONGLONG)0)
++        {
++            ULONGLONG now = ms_now();
++            if (now >= end) break;
++            left = end - now;
++        }
++        if (poll && (!left || left > 1000000)) left = 1000000;
++        ms_xchg( &me->sleeping, 1 );
++        if (ms_load( &me->wake ) == seen)
++            ms_sleep( &me->wake, seen, left );
++        ms_xchg( &me->sleeping, 0 );
++    }
++    if (entered) for (i = 0; i < count; i++) msync_leave( msync_base + objs[i], id, slots[i] );
++    if (entered && alert_idx) msync_leave( msync_base + alert_idx, id, alert_slot );
++    if (entered) ms_xchg( &me->waiting, 0 );
++    if (got) goto taken;
++    if (alert_idx && ms_load( &msync_base[alert_idx].state ))
++    {
++        static const LARGE_INTEGER zero;
++        ret = server_wait( NULL, 0, SELECT_INTERRUPTIBLE | SELECT_ALERTABLE, &zero );
++        if (ret != STATUS_TIMEOUT) return ret;
++    }
++    if (end != ~(ULONGLONG)0 && ms_now() >= end) return STATUS_TIMEOUT;
++    /* the call that alerted this thread was taken back */
++    entered = poll = FALSE;
++    goto again;
++
++taken:
++    return (got == 2 ? STATUS_ABANDONED : 0) + index;
++}
++
+ #else /* NTSYNC_IOC_EVENT_READ */
+ 
+ static NTSTATUS linux_release_semaphore_obj( int obj, ULONG count, ULONG *prev_count )
+@@ -635,7 +929,11 @@ static void release_inproc_sync( struct inproc_sync *sync )
+     LONG ref = InterlockedDecrement( &sync->refcount );
+ 
+     assert( ref >= 0 );
++#ifdef __ANDROID__
++    if (!ref) __atomic_sub_fetch( &msync_base[fd].refs, 1, __ATOMIC_SEQ_CST );
++#else
+     if (!ref) close( fd );
++#endif
+ }
+ 
+ static struct inproc_sync *get_cached_inproc_sync( HANDLE handle )
+@@ -674,12 +972,17 @@ static NTSTATUS get_server_inproc_sync( HANDLE handle, struct inproc_sync *sync
+         req->handle = wine_server_obj_handle( handle );
+         if (!(ret = wine_server_call( req )))
+         {
+-            obj_handle_t fd_handle;
+             sync->refcount = 1;
++#ifdef __ANDROID__
++            sync->fd = reply->type >> 8;
++            if (!msync_map()) ERR( "no shared memory for synchronization\n" );
++#else
++            obj_handle_t fd_handle;
+             sync->fd = wine_server_receive_fd( &fd_handle );
+             assert( wine_server_ptr_handle(fd_handle) == handle );
++#endif
+             sync->access = reply->access;
+-            sync->type = reply->type;
++            sync->type = reply->type & 0xff;
+             sync->closed = 0;
+         }
+     }
+@@ -885,8 +1188,13 @@ static int get_inproc_alert_fd(void)
+         {
+             if (!server_call_unlocked( req ))
+             {
++#ifdef __ANDROID__
++                data->alert_fd = fd = token = reply->handle;
++                msync_map();
++#else
+                 data->alert_fd = fd = wine_server_receive_fd( &token );
+                 assert( token == reply->handle );
++#endif
+             }
+         }
+         SERVER_END_REQ;
+diff --git a/dlls/ntdll/unix/thread.c b/dlls/ntdll/unix/thread.c
+index 7a53e9b..9529cb8 100644
+--- a/dlls/ntdll/unix/thread.c
++++ b/dlls/ntdll/unix/thread.c
+@@ -1136,7 +1136,9 @@ static void contexts_from_server( CONTEXT *context, struct context_data server_c
+ static DECLSPEC_NORETURN void pthread_exit_wrapper( int status )
+ {
+     struct thread_data *data = get_thread_data();
++#ifndef __ANDROID__
+     close( data->alert_fd );
++#endif
+     close( data->wait_fd[0] );
+     close( data->wait_fd[1] );
+     close( data->reply_fd );
+diff --git a/dlls/wineandroid.drv/device.c b/dlls/wineandroid.drv/device.c
+index 8976ca4..fa80053 100644
+--- a/dlls/wineandroid.drv/device.c
++++ b/dlls/wineandroid.drv/device.c
+@@ -195,6 +195,7 @@ struct ioctl_android_dequeueBuffer
+     struct ioctl_header hdr;
+     int buffer_id;
+     int generation;
++    int                 has_fence;  /* the last descriptor sent along: signals once the buffer is free */
+ };
+ 
+ struct ioctl_android_queueBuffer
+@@ -569,6 +570,9 @@ static int windowPosChanged_ioctl( JNIEnv* env, void *data, DWORD in_size, DWORD
+     return 0;
+ }
+ 
++/* the fence that came with the request being handled, -1 if none */
++static int request_fence = -1;
++
+ static int dequeueBuffer_ioctl( JNIEnv* env, void *data, DWORD in_size, DWORD out_size, ULONG_PTR *ret_size, int *reply_fd )
+ {
+     struct ANativeWindow *parent;
+@@ -585,6 +589,7 @@ static int dequeueBuffer_ioctl( JNIEnv* env, void *data, DWORD in_size, DWORD ou
+ 
+     res->buffer_id = -1;
+     res->generation = 0;
++    res->has_fence = 0;
+     *ret_size = sizeof(*res);
+ 
+     ret = parent->dequeueBuffer( parent, &buffer, &fence );
+@@ -631,10 +636,12 @@ static int dequeueBuffer_ioctl( JNIEnv* env, void *data, DWORD in_size, DWORD ou
+             return ret;
+         }
+ 
+-        *reply_fd = sv[1];
++        reply_fd[0] = sv[1];
+     }
+ 
+-    wait_fence_and_close( fence );
++    /* the game waits for it, or its graphics chip does; not this thread, which also draws and takes touches */
++    res->has_fence = fence != -1;
++    reply_fd[1] = fence;
+     return 0;
+ }
+ 
+@@ -676,7 +683,8 @@ static int queueBuffer_ioctl( JNIEnv* env, void *data, DWORD in_size, DWORD out_
+     if (!(buffer = get_registered_buffer( win_data, res->buffer_id ))) return -ENOENT;
+ 
+     LOG( TRACE, "%08x buffer %p\n", res->hdr.hwnd, buffer );
+-    ret = parent->queueBuffer( parent, buffer, -1 );
++    ret = parent->queueBuffer( parent, buffer, request_fence );
++    request_fence = -1;  /* it is the queue's now */
+     return ret;
+ }
+ 
+@@ -883,17 +891,17 @@ static JNIEnv *looper_env; /* JNIEnv for the main thread looper. Must only be us
+  */
+ static int handle_ioctl_message( JNIEnv *env, int fd )
+ {
+-    char buffer[1024], control[CMSG_SPACE(sizeof(int))];
+-    int code = 0, status = -EINVAL, reply_fd = -1;
++    char buffer[1024], control[CMSG_SPACE(2 * sizeof(int))];
++    int code = 0, status = -EINVAL, reply_fd[2] = { -1, -1 }, fds[2], nb_fds = 0;
+     ULONG_PTR reply_size = 0;
+     ssize_t ret;
+     struct iovec iov[2] = { { &code, sizeof(code) }, { buffer, sizeof(buffer) } };
+     struct iovec reply_iov[2] = { { &status, sizeof(status) }, { buffer, 0 } };
+-    struct msghdr msg = { NULL, 0, iov, 2, NULL, 0, 0 };
++    struct msghdr msg = { NULL, 0, iov, 2, control, sizeof(control), 0 };
+     struct msghdr reply = { NULL, 0, reply_iov, 2, NULL, 0, 0 };
+     struct cmsghdr *cmsg;
+ 
+-    ret = recvmsg( fd, &msg, MSG_DONTWAIT );
++    ret = recvmsg( fd, &msg, MSG_DONTWAIT | MSG_CMSG_CLOEXEC );
+     if (ret < 0)
+     {
+         if (errno == EINTR) return 0;
+@@ -901,6 +909,12 @@ static int handle_ioctl_message( JNIEnv *env, int fd )
+         return 1;
+     }
+ 
++    if (request_fence != -1) close( request_fence );
++    request_fence = -1;
++    for (cmsg = CMSG_FIRSTHDR( &msg ); cmsg; cmsg = CMSG_NXTHDR( &msg, cmsg ))
++        if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS && cmsg->cmsg_len >= CMSG_LEN(sizeof(int)))
++            memcpy( &request_fence, CMSG_DATA(cmsg), sizeof(int) );
++
+     if (!ret || ret < sizeof(code)) return 1;
+     ret -= sizeof(code);
+ 
+@@ -909,7 +923,7 @@ static int handle_ioctl_message( JNIEnv *env, int fd )
+         if (ret >= sizeof(struct ioctl_header))
+         {
+             pthread_mutex_lock( &dispatch_ioctl_lock );
+-            status = ioctl_funcs[code]( env, buffer, ret, sizeof(buffer), &reply_size, &reply_fd );
++            status = ioctl_funcs[code]( env, buffer, ret, sizeof(buffer), &reply_size, reply_fd );
+             if (IOCTL_CREATE_DESKTOP_VIEW == code) /* special case: desktop client */
+                 desktop_client_fd = fd;
+             pthread_mutex_unlock( &dispatch_ioctl_lock );
+@@ -922,20 +936,21 @@ static int handle_ioctl_message( JNIEnv *env, int fd )
+     }
+ 
+     reply_iov[1].iov_len = reply_size;
+-    if (reply_fd != -1)
++    if (reply_fd[0] != -1) fds[nb_fds++] = reply_fd[0];
++    if (reply_fd[1] != -1) fds[nb_fds++] = reply_fd[1];
++    if (nb_fds)
+     {
+         reply.msg_control = control;
+-        reply.msg_controllen = sizeof(control);
++        reply.msg_controllen = CMSG_SPACE( nb_fds * sizeof(int) );
+         cmsg = CMSG_FIRSTHDR( &reply );
+         cmsg->cmsg_level = SOL_SOCKET;
+         cmsg->cmsg_type = SCM_RIGHTS;
+-        cmsg->cmsg_len = CMSG_LEN( sizeof(reply_fd) );
+-        memcpy( CMSG_DATA(cmsg), &reply_fd, sizeof(reply_fd) );
+-        reply.msg_controllen = cmsg->cmsg_len;
++        cmsg->cmsg_len = CMSG_LEN( nb_fds * sizeof(int) );
++        memcpy( CMSG_DATA(cmsg), fds, nb_fds * sizeof(int) );
+     }
+ 
+     ret = sendmsg( fd, &reply, 0 );
+-    if (reply_fd != -1) close( reply_fd );
++    while (nb_fds) close( fds[--nb_fds] );
+     return ret < 0 ? 1 : 0;
+ }
+ 
+@@ -1023,21 +1038,34 @@ void wine_init_jni( JNIEnv *env, jobject obj )
+ /* Client-side ioctl support */
+ 
+ 
+-static int android_ioctl( enum android_ioctl code, void *in, DWORD in_size, void *out, DWORD *out_size, int *recv_fd )
++/* recv_fds: room for two descriptors; send_fd: one that goes along, -1 for none */
++static int android_ioctl_fds( enum android_ioctl code, void *in, DWORD in_size, void *out, DWORD *out_size, int *recv_fds, int send_fd )
+ {
+     static int device_fd = -1;
+     static pthread_mutex_t device_mutex = PTHREAD_MUTEX_INITIALIZER;
+     int status, err = -ENOENT;
+     ssize_t ret;
+-    char control[CMSG_SPACE(sizeof(int))];
++    char control[CMSG_SPACE(2 * sizeof(int))], send_control[CMSG_SPACE(sizeof(int))];
++    struct iovec req_iov[2] = { { &code, sizeof(code) }, { in, in_size } };
++    struct msghdr req = { NULL, 0, req_iov, 2, NULL, 0, 0 };
+     struct iovec iov[2] = { { &status, sizeof(status) }, { out, out_size ? *out_size : 0 } };
+     struct msghdr msg = { NULL, 0, iov, (out && out_size) ? 2 : 1,
+-                          recv_fd ? control : NULL, recv_fd ? sizeof(control) : 0, 0 };
++                          recv_fds ? control : NULL, recv_fds ? sizeof(control) : 0, 0 };
+     struct cmsghdr *cmsg;
+ 
+     pthread_mutex_lock( &device_mutex );
+ 
+-    if (recv_fd) *recv_fd = -1;
++    if (recv_fds) recv_fds[0] = recv_fds[1] = -1;
++    if (send_fd != -1)
++    {
++        req.msg_control = send_control;
++        req.msg_controllen = sizeof(send_control);
++        cmsg = CMSG_FIRSTHDR( &req );
++        cmsg->cmsg_level = SOL_SOCKET;
++        cmsg->cmsg_type = SCM_RIGHTS;
++        cmsg->cmsg_len = CMSG_LEN( sizeof(int) );
++        memcpy( CMSG_DATA(cmsg), &send_fd, sizeof(int) );
++    }
+ 
+     if (device_fd == -1)
+     {
+@@ -1051,21 +1079,21 @@ static int android_ioctl( enum android_ioctl code, void *in, DWORD in_size, void
+         }
+     }
+ 
+-    ret = writev( device_fd, (struct iovec[]){ { &code, sizeof(code) }, { in, in_size } }, 2 );
++    ret = sendmsg( device_fd, &req, 0 );
+     if (ret <= 0 || ret != sizeof(code) + in_size) goto disconnected;
+ 
+-    ret = recvmsg( device_fd, &msg, 0 );
++    ret = recvmsg( device_fd, &msg, MSG_CMSG_CLOEXEC );
+     if (ret <= 0 || ret < sizeof(status)) goto disconnected;
+ 
+     if (out && out_size) *out_size = ret - sizeof(status);
+     err = status;
+ 
+-    if (recv_fd)
++    if (recv_fds)
+         for (cmsg = CMSG_FIRSTHDR( &msg ); cmsg; cmsg = CMSG_NXTHDR( &msg, cmsg ))
+             if (cmsg->cmsg_level == SOL_SOCKET && cmsg->cmsg_type == SCM_RIGHTS &&
+                 cmsg->cmsg_len >= CMSG_LEN(sizeof(int)))
+             {
+-                memcpy( recv_fd, CMSG_DATA(cmsg), sizeof(int) );
++                memcpy( recv_fds, CMSG_DATA(cmsg), min( cmsg->cmsg_len - CMSG_LEN(0), 2 * sizeof(int) ));
+                 break;
+             }
+ 
+@@ -1083,6 +1111,22 @@ done:
+     return err;
+ }
+ 
++static int android_ioctl( enum android_ioctl code, void *in, DWORD in_size, void *out, DWORD *out_size, int *recv_fd )
++{
++    int fds[2], ret = android_ioctl_fds( code, in, in_size, out, out_size, recv_fd ? fds : NULL, -1 );
++    if (recv_fd) *recv_fd = fds[0];
++    return ret;
++}
++
++static BOOL pass_fences(void)
++{
++    static int pass = -1;
++    const char *env;
++
++    if (pass == -1) pass = !(env = getenv( "WINEANDROIDFENCES" )) || atoi( env );
++    return pass;
++}
++
+ static void win_incRef( struct android_native_base_t *base )
+ {
+     struct native_win_wrapper *win = (struct native_win_wrapper *)base;
+@@ -1107,25 +1151,39 @@ static int dequeueBuffer( struct ANativeWindow *window, struct ANativeWindowBuff
+     struct native_win_wrapper *win = (struct native_win_wrapper *)window;
+     struct ioctl_android_dequeueBuffer res = {0};
+     DWORD size = sizeof(res);
+-    int ret, buffer_fd = -1;
++    int ret, fds[2], buffer_fd, buffer_fence;
+ 
+     res.hdr.hwnd = HandleToLong( win->hwnd );
+     res.hdr.opengl = win->opengl;
+     res.buffer_id = -1;
+     res.generation = 0;
+ 
+-    ret = android_ioctl( IOCTL_DEQUEUE_BUFFER, &res, size, &res, &size, &buffer_fd );
+-    if (ret) return ret;
+-    if (size < sizeof(res)) return -EINVAL;
+-
+-    if (res.buffer_id < 0 || res.buffer_id >= NB_CACHED_BUFFERS) return -EINVAL;
++    ret = android_ioctl_fds( IOCTL_DEQUEUE_BUFFER, &res, size, &res, &size, fds, -1 );
++    buffer_fd = fds[0];
++    buffer_fence = fds[1];
++    if (!ret && size >= sizeof(res) && res.has_fence && buffer_fence == -1)  /* it came alone */
++    {
++        buffer_fence = buffer_fd;
++        buffer_fd = -1;
++    }
++    if (!ret && (size < sizeof(res) || res.buffer_id < 0 || res.buffer_id >= NB_CACHED_BUFFERS)) ret = -EINVAL;
++    if (ret)
++    {
++        if (buffer_fd != -1) close( buffer_fd );
++        if (buffer_fence != -1) close( buffer_fence );
++        return ret;
++    }
+ 
+     if (buffer_fd != -1)
+     {
+         AHardwareBuffer *ahb = NULL;
+         ret = pAHardwareBuffer_recvHandleFromUnixSocket( buffer_fd, &ahb );
+         close( buffer_fd );
+-        if (ret) return ret;
++        if (ret)
++        {
++            if (buffer_fence != -1) close( buffer_fence );
++            return ret;
++        }
+ 
+         if (win->buffers[res.buffer_id].self)
+             pAHardwareBuffer_release( win->buffers[res.buffer_id].self );
+@@ -1135,10 +1193,19 @@ static int dequeueBuffer( struct ANativeWindow *window, struct ANativeWindowBuff
+         win->buffers[res.buffer_id].generation = res.generation;
+     }
+ 
+-    if (!win->buffers[res.buffer_id].self) return -EINVAL;
++    if (!win->buffers[res.buffer_id].self)
++    {
++        if (buffer_fence != -1) close( buffer_fence );
++        return -EINVAL;
++    }
++    if (buffer_fence != -1 && !pass_fences())
++    {
++        wait_fence_and_close( buffer_fence );
++        buffer_fence = -1;
++    }
+ 
+     *buffer = anwb_from_ahb(win->buffers[res.buffer_id].self);
+-    *fence = -1;
++    *fence = buffer_fence;
+ 
+     TRACE( "hwnd %p, buffer %p id %d gen %d fence %d\n",
+            win->hwnd, *buffer, res.buffer_id, res.generation, *fence );
+@@ -1250,6 +1317,7 @@ static int queueBuffer( struct ANativeWindow *window, struct ANativeWindowBuffer
+ {
+     struct native_win_wrapper *win = (struct native_win_wrapper *)window;
+     struct ioctl_android_queueBuffer queue;
++    int ret;
+ 
+     TRACE( "hwnd %p buffer %p fence %d\n", win->hwnd, buffer, fence );
+ 
+@@ -1261,9 +1329,15 @@ static int queueBuffer( struct ANativeWindow *window, struct ANativeWindowBuffer
+ 
+     queue.hdr.hwnd = HandleToLong( win->hwnd );
+     queue.hdr.opengl = win->opengl;
+-    wait_fence_and_close( fence );
++    if (!pass_fences())
++    {
++        wait_fence_and_close( fence );
++        fence = -1;
++    }
+     if (win->opengl) pace_frame( win );
+-    return android_ioctl( IOCTL_QUEUE_BUFFER, &queue, sizeof(queue), NULL, NULL, NULL );
++    ret = android_ioctl_fds( IOCTL_QUEUE_BUFFER, &queue, sizeof(queue), NULL, NULL, NULL, fence );
++    if (fence != -1) close( fence );
++    return ret;
+ }
+ 
+ static int dequeueBuffer_DEPRECATED( struct ANativeWindow *window, struct ANativeWindowBuffer **buffer )
+diff --git a/include/wine/medium_sync.h b/include/wine/medium_sync.h
+new file mode 100644
+index 0000000..505494c
+--- /dev/null
++++ b/include/wine/medium_sync.h
+@@ -0,0 +1,113 @@
++/*
++ * In-process synchronization for Android: what Linux' ntsync driver does for Wine, in shared memory.
++ * Written for Medium. LGPL-2.1-or-later, like the Wine files it belongs to.
++ *
++ * The server owns one shared memory region with all objects; every process maps it. Signalling and
++ * taking an object are single atomic operations, so nobody ever holds a lock (a thread may be
++ * suspended or killed anywhere). A thread that has to wait enters itself into the waiter slots of
++ * each object, looks again, and sleeps on a word in its own alert object. Whoever signals wakes one
++ * waiter (all, for manual events); a waiter that leaves an object signalled wakes the next one.
++ */
++#ifndef __WINE_MEDIUM_SYNC_H
++#define __WINE_MEDIUM_SYNC_H
++
++#include <stdint.h>
++#include <errno.h>
++#include <time.h>
++#include <unistd.h>
++#include <sys/syscall.h>
++#include <linux/futex.h>
++
++#define MSYNC_OBJECTS  (1u << 18)
++#define MSYNC_SLOTS    50
++#define MSYNC_ALL      0x80000000u   /* the waiter wants all of its objects at once */
++
++enum msync_type { MSYNC_FREE, MSYNC_AUTO, MSYNC_MANUAL, MSYNC_SEM, MSYNC_MUTEX };
++
++struct msync_obj
++{
++    uint64_t state;      /* event: 0/1, semaphore: count, mutex: owner | count << 32, bit 63 abandoned */
++    uint32_t type;
++    uint32_t max;
++    int32_t  refs;       /* the server's, and one for each client that knows it */
++    uint32_t gen;
++    uint32_t wake;       /* alert objects: the word its thread sleeps on */
++    uint32_t sleeping;
++    uint32_t waiters;    /* threads in slots or in overflow */
++    uint32_t overflow;   /* threads that found no slot; they look again every millisecond */
++    uint32_t slots[MSYNC_SLOTS];
++    uint32_t pulse;      /* manual events: how often PulseEvent let everybody through */
++    uint32_t waiting;    /* alert objects: the thread is in slots of others */
++    uint32_t pad[2];
++};
++
++#define MSYNC_ABANDONED ((uint64_t)1 << 63)
++
++static inline uint64_t ms_now(void)
++{
++    struct timespec ts;
++    clock_gettime( CLOCK_MONOTONIC, &ts );
++    return ts.tv_sec * (uint64_t)1000000000 + ts.tv_nsec;
++}
++
++/* the word lies in memory several processes share, so no FUTEX_PRIVATE_FLAG; no timeout: 0 */
++static inline void ms_sleep( uint32_t *addr, uint32_t value, uint64_t timeout )
++{
++    struct timespec ts = { timeout / 1000000000, timeout % 1000000000 };
++    syscall( __NR_futex, addr, FUTEX_WAIT, value, timeout ? &ts : NULL, NULL, 0 );
++}
++
++#define ms_load(p)      __atomic_load_n( (p), __ATOMIC_SEQ_CST )
++#define ms_cas(p,o,n)   __atomic_compare_exchange_n( (p), (o), (n), 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST )
++#define ms_add(p,v)     __atomic_add_fetch( (p), (v), __ATOMIC_SEQ_CST )
++#define ms_xchg(p,v)    __atomic_exchange_n( (p), (v), __ATOMIC_SEQ_CST )
++
++static inline uint32_t msync_waiter_id( struct msync_obj *base, struct msync_obj *w )
++{
++    return ((ms_load( &w->gen ) & 0x1fff) << 18) | (uint32_t)(w - base);
++}
++
++/* whether a thread really woke up: one that was killed or is suspended did not, and must not use up the wake-up */
++static inline int msync_wake_thread( struct msync_obj *w )
++{
++    ms_add( &w->wake, 1 );
++    return ms_load( &w->sleeping ) && syscall( __NR_futex, &w->wake, FUTEX_WAKE, 1, NULL, NULL, 0 ) > 0;
++}
++
++/* wakes one waiter, or all of them, and always those that wait for several objects at once */
++static inline void msync_wake( struct msync_obj *base, struct msync_obj *obj, int all )
++{
++    uint32_t i, id;
++    int done = 0;
++
++    /* always all slots: threads come and go meanwhile, a count taken before would be wrong */
++    for (i = 0; i < MSYNC_SLOTS; i++)
++    {
++        struct msync_obj *w;
++
++        if (!(id = ms_load( &obj->slots[i] ))) continue;
++        if (done && !(id & MSYNC_ALL)) continue;
++        w = base + (id & (MSYNC_OBJECTS - 1));
++        if (ms_load( &w->type ) == MSYNC_FREE || msync_waiter_id( base, w ) != (id & ~MSYNC_ALL))
++        {
++            /* its thread is gone */
++            if (ms_cas( &obj->slots[i], &id, 0 )) ms_add( &obj->waiters, -1 );
++            continue;
++        }
++        if (msync_wake_thread( w ) && !all && !(id & MSYNC_ALL)) done = 1;
++    }
++}
++
++static inline int msync_set( struct msync_obj *base, struct msync_obj *obj )
++{
++    int prev = ms_xchg( &obj->state, 1 );
++    if (ms_load( &obj->waiters )) msync_wake( base, obj, ms_load( &obj->type ) == MSYNC_MANUAL );
++    return prev;
++}
++
++static inline int msync_reset( struct msync_obj *obj )
++{
++    return ms_xchg( &obj->state, 0 );
++}
++
++#endif
+diff --git a/server/inproc_sync.c b/server/inproc_sync.c
+index 522d9a4..6f93140 100644
+--- a/server/inproc_sync.c
++++ b/server/inproc_sync.c
+@@ -23,6 +23,7 @@
+ #include <assert.h>
+ #include <stdint.h>
+ #include <stdio.h>
++#include <string.h>
+ 
+ #include "ntstatus.h"
+ #include "winternl.h"
+@@ -37,7 +38,7 @@
+ # include <linux/ntsync.h>
+ #endif
+ 
+-#ifdef NTSYNC_IOC_EVENT_READ
++#if defined(NTSYNC_IOC_EVENT_READ) && !defined(__ANDROID__)
+ 
+ #include <fcntl.h>
+ #include <sys/ioctl.h>
+@@ -223,6 +224,241 @@ static int get_obj_inproc_sync( struct object *obj, int *type )
+     return fd;
+ }
+ 
++#elif defined(__ANDROID__)
++
++#include <fcntl.h>
++#include <stdlib.h>
++#include <sys/mman.h>
++#include <unistd.h>
++#include "wine/medium_sync.h"
++
++static struct msync_obj *msync_base;
++
++struct inproc_sync
++{
++    struct object          obj;  /* object header */
++    enum inproc_sync_type  type;
++    unsigned int           idx;
++    struct list            entry;
++};
++
++static struct list inproc_mutexes = LIST_INIT( inproc_mutexes );
++
++/* freed objects that a client may still be using; reused once it lets go */
++static unsigned int *free_ids, free_count, free_size, next_id = 1;
++
++int get_inproc_device_fd(void)
++{
++    static int fd = -2;
++    if (fd == -2)
++    {
++        const char *env = getenv( "MEDIUM_SYNC" );
++
++        fd = -1;
++        if (!env || !atoi( env )) return fd;  /* only when asked for: not tried with real games yet */
++        if ((fd = memfd_create( "wine-sync", MFD_CLOEXEC )) == -1) return fd;
++        if (ftruncate( fd, MSYNC_OBJECTS * sizeof(*msync_base) ) == -1 ||
++            (msync_base = mmap( NULL, MSYNC_OBJECTS * sizeof(*msync_base), PROT_READ | PROT_WRITE,
++                                MAP_SHARED, fd, 0 )) == MAP_FAILED)
++        {
++            close( fd );
++            fd = -1;
++        }
++    }
++    return fd;
++}
++
++static void inproc_sync_dump( struct object *obj, int verbose );
++static int inproc_sync_signal( struct object *obj, unsigned int access, int signal );
++static void inproc_sync_destroy( struct object *obj );
++
++static const struct object_ops inproc_sync_ops =
++{
++    .size    = sizeof(struct inproc_sync),
++    .type    = &no_type,
++    .dump    = inproc_sync_dump,
++    .signal  = inproc_sync_signal,
++    .destroy = inproc_sync_destroy,
++};
++
++static unsigned int alloc_id(void)
++{
++    static unsigned int pos;
++    unsigned int i, id;
++
++    for (i = 0; i < 64 && i < free_count; i++)
++    {
++        if (pos >= free_count) pos = 0;
++        id = free_ids[pos];
++        if (!ms_load( &msync_base[id].refs ))
++        {
++            free_ids[pos] = free_ids[--free_count];
++            return id;
++        }
++        pos++;
++    }
++    return next_id < MSYNC_OBJECTS ? next_id++ : 0;
++}
++
++static struct inproc_sync *create_sync( enum inproc_sync_type type, enum msync_type kind, uint64_t state, uint32_t max )
++{
++    struct inproc_sync *sync;
++    struct msync_obj *obj;
++    uint32_t gen;
++
++    if (!(sync = alloc_object( &inproc_sync_ops ))) return NULL;
++    sync->type = type;
++    list_init( &sync->entry );
++    if (!(sync->idx = alloc_id()))
++    {
++        set_error( STATUS_TOO_MANY_OPENED_FILES );
++        release_object( sync );
++        return NULL;
++    }
++    obj = msync_base + sync->idx;
++    gen = obj->gen + 1;
++    memset( obj, 0, sizeof(*obj) );
++    obj->gen   = gen;
++    obj->state = state;
++    obj->max   = max;
++    obj->refs  = 1;
++    __atomic_store_n( &obj->type, kind, __ATOMIC_SEQ_CST );
++    return sync;
++}
++
++int get_inproc_sync_fd( struct inproc_sync *sync )
++{
++    return sync ? sync->idx : -1;
++}
++
++struct inproc_sync *create_inproc_internal_sync( int manual, int signaled )
++{
++    return create_sync( INPROC_SYNC_INTERNAL, manual ? MSYNC_MANUAL : MSYNC_AUTO, !!signaled, 0 );
++}
++
++struct inproc_sync *create_inproc_event_sync( int manual, int signaled )
++{
++    return create_sync( INPROC_SYNC_EVENT, manual ? MSYNC_MANUAL : MSYNC_AUTO, !!signaled, 0 );
++}
++
++struct inproc_sync *create_inproc_mutex_sync( thread_id_t owner, unsigned int count )
++{
++    struct inproc_sync *mutex = create_sync( INPROC_SYNC_MUTEX, MSYNC_MUTEX, owner | (uint64_t)count << 32, 0 );
++    if (mutex) list_add_tail( &inproc_mutexes, &mutex->entry );
++    return mutex;
++}
++
++struct inproc_sync *create_inproc_semaphore_sync( unsigned int initial, unsigned int max )
++{
++    return create_sync( INPROC_SYNC_SEMAPHORE, MSYNC_SEM, initial, max );
++}
++
++static void inproc_sync_dump( struct object *obj, int verbose )
++{
++    struct inproc_sync *sync = (struct inproc_sync *)obj;
++    assert( obj->ops == &inproc_sync_ops );
++    fprintf( stderr, "Inproc sync type=%d, idx=%u\n", sync->type, sync->idx );
++}
++
++void signal_inproc_sync( struct inproc_sync *sync )
++{
++    msync_set( msync_base, msync_base + sync->idx );
++}
++
++void reset_inproc_sync( struct inproc_sync *sync )
++{
++    msync_reset( msync_base + sync->idx );
++}
++
++static int inproc_sync_signal( struct object *obj, unsigned int access, int signal )
++{
++    struct inproc_sync *sync = (struct inproc_sync *)obj;
++    assert( obj->ops == &inproc_sync_ops );
++
++    assert( sync->type == INPROC_SYNC_INTERNAL || sync->type == INPROC_SYNC_EVENT ); /* never called for mutex / semaphore */
++    assert( signal == 0 || signal == 1 ); /* never called from signal_object */
++
++    if (signal) signal_inproc_sync( sync );
++    else reset_inproc_sync( sync );
++    return 1;
++}
++
++static void inproc_sync_destroy( struct object *obj )
++{
++    struct inproc_sync *sync = (struct inproc_sync *)obj;
++    assert( obj->ops == &inproc_sync_ops );
++    list_remove( &sync->entry );
++    if (!sync->idx) return;
++    if (free_count == free_size)
++    {
++        unsigned int size = free_size ? free_size * 2 : 1024, *ids = realloc( free_ids, size * sizeof(*ids) );
++        if (!ids) return;  /* this one is not used again */
++        free_ids  = ids;
++        free_size = size;
++    }
++    free_ids[free_count++] = sync->idx;
++    ms_add( &msync_base[sync->idx].refs, -1 );
++}
++
++void abandon_inproc_mutexes( thread_id_t tid )
++{
++    struct inproc_sync *mutex;
++
++    LIST_FOR_EACH_ENTRY( mutex, &inproc_mutexes, struct inproc_sync, entry )
++    {
++        struct msync_obj *obj = msync_base + mutex->idx;
++        uint64_t state = ms_load( &obj->state );
++
++        if ((uint32_t)state != tid) continue;
++        /* only its owner changes an owned mutex, and that thread is gone */
++        __atomic_store_n( &obj->state, MSYNC_ABANDONED, __ATOMIC_SEQ_CST );
++        if (ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 );
++    }
++}
++
++/* a thread that was killed while it waited: takes it out of the objects' slots, and passes on what it may have been woken for */
++void forget_inproc_waiter( struct inproc_sync *alert )
++{
++    uint32_t id;
++    unsigned int i, j;
++
++    if (!alert || !ms_load( &msync_base[alert->idx].waiting )) return;
++    id = msync_waiter_id( msync_base, msync_base + alert->idx );
++    for (i = 1; i < next_id; i++)
++    {
++        struct msync_obj *obj = msync_base + i;
++        int found = 0;
++
++        if (!ms_load( &obj->waiters )) continue;
++        for (j = 0; j < MSYNC_SLOTS; j++)
++        {
++            uint32_t slot = ms_load( &obj->slots[j] );
++            if ((slot & ~MSYNC_ALL) != id || !ms_cas( &obj->slots[j], &slot, 0 )) continue;
++            ms_add( &obj->waiters, -1 );
++            found = 1;
++        }
++        if (found && obj->type != MSYNC_MANUAL && ms_load( &obj->waiters )) msync_wake( msync_base, obj, 0 );
++    }
++    ms_xchg( &msync_base[alert->idx].waiting, 0 );
++}
++
++static int get_obj_inproc_sync( struct object *obj, int *type )
++{
++    struct object *sync;
++    int idx = -1;
++
++    if (!(sync = get_obj_sync( obj ))) return -1;
++    if (sync->ops == &inproc_sync_ops)
++    {
++        struct inproc_sync *inproc = (struct inproc_sync *)sync;
++        *type = inproc->type;
++        idx = inproc->idx;
++    }
++
++    release_object( sync );
++    return idx;
++}
++
+ #else /* NTSYNC_IOC_EVENT_READ */
+ 
+ int get_inproc_device_fd(void)
+@@ -263,6 +499,10 @@ void reset_inproc_sync( struct inproc_sync *sync )
+ {
+ }
+ 
++void forget_inproc_waiter( struct inproc_sync *alert )
++{
++}
++
+ void abandon_inproc_mutexes( thread_id_t tid )
+ {
+ }
+@@ -284,7 +524,16 @@ DECL_HANDLER(get_inproc_sync_fd)
+     reply->access = get_handle_access( current->process, req->handle );
+ 
+     if ((fd = get_obj_inproc_sync( obj, &reply->type )) < 0) set_error( STATUS_NOT_IMPLEMENTED );
++#ifdef __ANDROID__
++    else
++    {
++        /* no file: the object's place in the shared memory */
++        ms_add( &msync_base[fd].refs, 1 );
++        reply->type |= fd << 8;
++    }
++#else
+     else send_client_fd( current->process, fd, req->handle );
++#endif
+ 
+     release_object( obj );
+ }
+diff --git a/server/object.h b/server/object.h
+index dfd6589..3680521 100644
+--- a/server/object.h
++++ b/server/object.h
+@@ -279,6 +279,7 @@ extern struct inproc_sync *create_inproc_event_sync( int manual, int signaled );
+ extern struct inproc_sync *create_inproc_semaphore_sync( unsigned int initial, unsigned int max );
+ extern struct inproc_sync *create_inproc_mutex_sync( thread_id_t owner, unsigned int count );
+ extern void abandon_inproc_mutexes( thread_id_t owner );
++extern void forget_inproc_waiter( struct inproc_sync *alert );
+ extern void signal_inproc_sync( struct inproc_sync *sync );
+ extern void reset_inproc_sync( struct inproc_sync *sync );
+ 
+diff --git a/server/thread.c b/server/thread.c
+index 861433f..a88ecf3 100644
+--- a/server/thread.c
++++ b/server/thread.c
+@@ -1598,6 +1598,7 @@ void kill_thread( struct thread *thread, int violent_death )
+         violent_death = 0;
+     }
+     kill_console_processes( thread, 0 );
++    forget_inproc_waiter( thread->alert_sync );
+     abandon_mutexes( thread );
+     signal_sync( thread->sync );
+     if (violent_death) send_thread_signal( thread, SIGQUIT );
+@@ -2398,7 +2399,11 @@ DECL_HANDLER(get_inproc_alert_fd)
+     if ((fd = get_inproc_sync_fd( current->alert_sync )) < 0) set_error( STATUS_INVALID_PARAMETER );
+     else
+     {
++#ifdef __ANDROID__
++        reply->handle = fd;  /* place in the shared memory, the thread's own for as long as it lives */
++#else
+         reply->handle = get_thread_id( current ) | 1; /* arbitrary token */
+         send_client_fd( current->process, fd, reply->handle );
++#endif
+     }
+ }

@@ -1,0 +1,65 @@
+# Medium for iPhone and iPad. ci/build-ios.sh makes the Xcode project from this; the project itself is not checked in.
+name: Medium
+options:
+  bundleIdPrefix: app.medium
+  deploymentTarget: { iOS: "18.0" }
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Medium:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - path: Assets.xcassets
+      - path: ../launcher/Resources/AppIcon.icon
+      - path: Licenses.txt
+        buildPhase: resources
+      - path: PrivacyInfo.xcprivacy
+        buildPhase: resources
+      - path: ../launcher/Resources/Fonts/BricolageGrotesque.ttf
+        buildPhase: resources
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Medium
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, de]
+        CFBundleURLTypes: [{ CFBundleURLName: app.medium.companion, CFBundleURLSchemes: [medium] }]
+        UILaunchScreen: { UIColorName: Ground }
+        UIAppFonts: [BricolageGrotesque.ttf]
+        UIUserInterfaceStyle: Dark
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.medium.companion.sales]
+        CADisableMinimumFrameDurationOnPhone: true
+        ITSAppUsesNonExemptEncryption: false
+        NSLocalNetworkUsageDescription: Medium talks to Medium on your Mac or PC in your own network.
+        NSCameraUsageDescription: Medium reads the code that Medium on your computer shows.
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.medium.companion
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ENABLE_USER_SCRIPT_SANDBOXING: YES
+  MediumTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: Medium }]
+    settings:
+      base: { GENERATE_INFOPLIST_FILE: YES, PRODUCT_BUNDLE_IDENTIFIER: app.medium.companion.tests }
+schemes:
+  Medium:
+    build: { targets: { Medium: all, MediumTests: [test] } }
+    test: { targets: [MediumTests] }

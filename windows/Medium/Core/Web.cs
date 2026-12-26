@@ -20,6 +20,7 @@ public static class Web
         return c;
     }
 
+    /// <summary>Windows' own country; prices may be shown for another one (PriceRegion).</summary>
     public static string Country => RegionInfo.CurrentRegion.TwoLetterISORegionName is { Length: 2 } c && c.All(char.IsAsciiLetterUpper) && c != "IV" ? c : "US";
     public static bool Https(string? address) => address is not null && Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https";
 
@@ -103,15 +104,18 @@ public static partial class SteamShop
     private static async Task<T?> Kept<T>(string key, Func<Task<T?>> ask) where T : class
     {
         if (kept.TryGetValue(key, out var hit) && DateTime.UtcNow - hit.At < TimeSpan.FromMinutes(30)) return (T)hit.Value;
+        var asked = forgotten;
         var fresh = await ask().ConfigureAwait(false);
+        if (asked != forgotten) return fresh;   // another country or language meanwhile: not kept
         if (kept.Count > 300) foreach (var (old, _) in kept.Where(k => DateTime.UtcNow - k.Value.At > TimeSpan.FromMinutes(30)).ToList()) kept.TryRemove(old, out _);
         if (fresh is not null) kept[key] = (DateTime.UtcNow, fresh);
         return fresh ?? (hit.Value as T);
     }
-    public static void Forget() => kept.Clear();
+    private static volatile int forgotten;
+    public static void Forget() { forgotten++; kept.Clear(); }
 
     private static string Results(params (string, string)[] more) => Web.Query("https://store.steampowered.com/search/results/",
-        [("start", "0"), ("count", "50"), ("category1", "998"), ("infinite", "1"), ("cc", Web.Country), ("l", Text.Steam), .. more]);
+        [("start", "0"), ("count", "50"), ("category1", "998"), ("infinite", "1"), ("cc", PriceRegion.Country), ("l", Text.Steam), .. more]);
 
     public static Task<ShopItem[]?> Of(List list) => Kept($"list {list} {Text.Steam}", async () =>
     {
@@ -141,7 +145,7 @@ public static partial class SteamShop
     public static int[]? Ids(JsonNode? page) => page.At("results_html").Str() is not { } html ? null
         : [.. Appid().Matches(html).Select(m => int.Parse(m.Groups[1].Value)).Distinct()];
 
-    private static string Common => $"\"context\":{{\"language\":\"{Text.Steam}\",\"country_code\":\"{Web.Country}\",\"steam_realm\":1}},"
+    private static string Common => $"\"context\":{{\"language\":\"{Text.Steam}\",\"country_code\":\"{PriceRegion.Country}\",\"steam_realm\":1}},"
         + "\"data_request\":{\"include_tag_count\":12,\"include_basic_info\":true,\"include_reviews\":true,\"include_platforms\":true,\"include_release\":true,\"include_assets\":true,\"include_all_purchase_options\":true}";
 
     public static async Task<ShopItem[]?> Items(int[] ids)
@@ -212,7 +216,7 @@ public static partial class SteamShop
     [GeneratedRegex("<[^>]+>")] private static partial Regex Markup();
     public static Task<Details?> About(int id) => Kept($"about {id} {Text.Steam}", async () =>
     {
-        var root = await Web.Json(Web.Query("https://store.steampowered.com/api/appdetails", ("appids", $"{id}"), ("l", Text.Steam), ("cc", Web.Country))).ConfigureAwait(false);
+        var root = await Web.Json(Web.Query("https://store.steampowered.com/api/appdetails", ("appids", $"{id}"), ("l", Text.Steam), ("cc", PriceRegion.Country))).ConfigureAwait(false);
         return ParseDetails(root.At($"{id}"));
     });
     public static Details? ParseDetails(JsonNode? entry)
@@ -264,7 +268,7 @@ public static partial class SteamShop
         return [.. all.At("response", "achievements").List().Where(a => !a.At("archived").Yes()).Select(a =>
         {
             var has = own.TryGetValue(a.At("internal_key").Int() ?? 0, out var when);
-            var icon = a.At(has || own.Count == 0 ? "icon" : "icon_gray").Str();
+            var icon = a.At(has || mine is null ? "icon" : "icon_gray").Str();
             return new Achievement(a.At("localized_name").Str() ?? "", a.At("hidden").Yes() && !has ? Text.L("Geheim", "Secret") : a.At("localized_desc").Str() ?? "",
                 string.IsNullOrEmpty(icon) ? null : $"https://shared.fastly.steamstatic.com/community_assets/images/apps/{id}/{icon}", a.At("player_percent_unlocked").Num() ?? 0, has, when);
         }).OrderByDescending(a => a.Unlocked).ThenByDescending(a => a.When ?? DateTime.MinValue).ThenByDescending(a => a.Share)];

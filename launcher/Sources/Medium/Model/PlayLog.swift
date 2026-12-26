@@ -1,24 +1,43 @@
 import Foundation
 
+extension Calendar {
+    /// For what Medium writes down and compares: the user's own calendar may count its years differently (Japan, Thailand).
+    static func western(_ zone: TimeZone = .current) -> Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = zone; return c }
+}
+
 /// How long each game ran on each day, counted by Medium itself while it runs. Steam only knows totals.
 @MainActor @Observable final class PlayLog {
     /// Day → game → seconds.
     private(set) var days: [String: [String: Int]] = [:]
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private let file: URL
+    /// What runs since the last count.
+    @ObservationIgnored private var counting: (since: SuspendingClock.Instant, keys: [String])?
 
     init(file: URL = Paths.support.appending(path: "playtime.json")) {
         self.file = file
         if let d = try? Data(contentsOf: file), let v = try? JSONDecoder().decode([String: [String: Int]].self, from: d) { days = v }
+        else { Paths.keepCopy(of: file) }
     }
 
     nonisolated static func day(_ date: Date, _ calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        let c = Calendar.western(calendar.timeZone).dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
     func add(_ seconds: Int, to keys: [String], on date: Date = .now) {
         for k in keys { days[Self.day(date), default: [:]][k, default: 0] += seconds }
+    }
+
+    /// Adds what has passed since the last count to the games that ran then. The clock stands still while the Mac sleeps.
+    func count(next keys: [String]?, now: SuspendingClock.Instant = .now) {
+        var from = now
+        if let c = counting {
+            let n = Int(c.since.duration(to: now) / .seconds(1))
+            add(min(n, 90), to: c.keys)
+            if n < 90 { from = c.since + .seconds(n) }   // the rest of a second is not lost, however often this is called
+        }
+        counting = keys.map { (from, $0) }
     }
 
     /// The day's play time.
@@ -42,22 +61,25 @@ import Foundation
 
     /// Counts while something runs; every start and end calls this.
     func update(_ store: LibraryStore) {
-        guard store.anyGameRunning else { task?.cancel(); task = nil; save(); return }
+        guard store.anyGameRunning else { count(next: nil); task?.cancel(); task = nil; save(); return }
+        count(next: Self.keys(store))   // one more game, or one less
         guard task == nil else { return }
         task = Task { [weak self, weak store] in
-            var last = ContinuousClock.now, round = 0
+            var round = 0
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .seconds(60), tolerance: .seconds(10)) } catch { return }
                 guard let self, let store else { return }
-                let now = ContinuousClock.now, passed = min(Int(last.duration(to: now).components.seconds), 90)   // sleep does not count
-                last = now; round += 1
+                count(next: Self.keys(store)); round += 1
                 let games = store.games.filter { store.isRunning($0.id) && !store.paused.contains($0.id) }
-                add(passed, to: games.map { store.entry($0).playKey })
                 if round % 5 == 0 { save() }
                 if await store.family.timePasses(played: minutes(on: .now)) { for g in games { store.stop(g.id) } }
                 else { for g in games { let e = store.entry(g); if await store.family.permissionPasses(e, lock: store.lock(e)) { store.stop(g.id) } } }
             }
         }
+    }
+
+    private static func keys(_ store: LibraryStore) -> [String] {
+        store.games.filter { store.isRunning($0.id) && !store.paused.contains($0.id) }.map { store.entry($0).playKey }
     }
 
     func save() {

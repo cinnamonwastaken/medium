@@ -10,7 +10,7 @@ ci/build-windows.sh
 
 ```mermaid
 flowchart LR
-    T["110 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
+    T["153 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
     C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Windows.zip"]
     C -- anything wrong --> X["stops, nothing<br/>is packed"]
 ```
@@ -96,6 +96,34 @@ burst library 9 60
 
 - [ ] `ci/build-windows.sh`
 - [ ] Open the exe on a real Windows PC and go through the list in [status.md](status.md)
+- [ ] `ci/release-info.sh`, and attach `medium-update.json` to the release with all three packages (below)
+
+## Updates
+
+Medium reads `medium-update.json` from the newest release (`releases/latest/download/`). The same file serves all three apps.
+`ci/release-info.sh "notes in English" "notes in German"` writes it to `build/dist/`, and it is uploaded with every release. Versions come from the
+sources, sizes and checksums from the packages in `build/dist/`. The Mac's version and minimum system come from `build/Medium.app`, which
+`ci/build-dmg.sh` does not touch: run `ci/build-app.sh` first, or the file can name an old version.
+
+```json
+{
+  "format": 1,
+  "notes": { "en": "What is new", "de": "Was neu ist" },
+  "mac":     { "version": "1.0.4", "file": "Medium.dmg", "size": 1, "sha256": "64 hex digits", "minimum": "27.0" },
+  "windows": { "version": "1.0.4", "file": "Medium-Windows.zip", "size": 1, "sha256": "64 hex digits" },
+  "android": { "version": "0.5.0", "code": 6, "file": "Medium-Android.apk", "size": 1, "sha256": "64 hex digits" }
+}
+```
+
+The numbers above are only an example of the form. Each app takes its own part and ignores a file that is damaged or has another format.
+
+```mermaid
+flowchart LR
+    L["once a day:<br/>ask GitHub"] --> N{"newer?"}
+    N -- yes --> O["offer"] -- "Update" --> D["download"] --> C{"size, SHA-256,<br/>version right?"}
+    C -- yes --> S["put in place,<br/>start anew"]
+    C -- no --> X["throw away"]
+```
 
 > [!IMPORTANT]
 > To get rid of "Windows protected your PC" the exe needs a code-signing certificate (paid, issued to a person or company).

@@ -10,30 +10,41 @@ using static Medium.Text;
 
 namespace Medium;
 
-/// <summary>The name on black, with one short sound. A key or a click skips it.</summary>
+/// <summary>The name on black, with one short sound. A key or a click ends it at once.</summary>
 public sealed class Opening : Panel
 {
     private readonly TaskCompletionSource over = new();
-    private readonly TextBlock name = Kit.T("Medium", 84, FontWeight.Bold);
-    private readonly BlurEffect blur = new() { Radius = 14 };
-    public Opening()
+    private readonly Border dark = new() { Background = Brushes.Black };
+    private readonly Word word;
+    public Opening(OpeningStyle style)
     {
-        Background = Brushes.Black;
-        name.FontSize = 84; name.Opacity = 0; name.HorizontalAlignment = HorizontalAlignment.Center; name.RenderTransformOrigin = RelativePoint.Center;
-        Children.Add(name);
+        Background = Brushes.Transparent;
+        word = new Word(style);
+        Children.Add(dark); Children.Add(word);
         PointerPressed += (_, e) => { e.Handled = true; Skip(); };
     }
     public void Skip() => over.TrySetResult();
-    public async Task Play()
+    public Word Word => word;
+    /// <summary>Until the name has stood for a while and `ready` is there, or somebody does not want to wait.</summary>
+    public async Task Play(Task ready)
     {
         await Task.WhenAny(over.Task, Task.Delay(300));
-        Sound.Opening();
-        name.Effect = blur;
-        Clock.Glide(1.1, t => { name.Opacity = t; blur.Radius = 14 * (1 - t); name.RenderTransform = new ScaleTransform(1.06 - 0.06 * t, 1.06 - 0.06 * t); }, () => name.Effect = null);
+        Sound.Opening(); word.Come();
         await Task.WhenAny(over.Task, Task.Delay(Clock.Moves ? 2200 : 900));
-        var done = new TaskCompletionSource();
-        Clock.Glide(0.4, t => Opacity = 1 - t, () => done.TrySetResult());
-        await Task.WhenAny(done.Task, Task.Delay(900));
+        await Task.WhenAny(over.Task, ready, Task.Delay(1500));
+    }
+    /// <summary>Every letter in its place: from here the first page takes the word over.</summary>
+    public Task Stand()
+    {
+        var there = new TaskCompletionSource();
+        word.Hurry(() => there.TrySetResult());
+        return Task.WhenAny(there.Task, Task.Delay(600));
+    }
+    /// <summary>It fades above the pages, which can already be used.</summary>
+    public void Leave(Action gone)
+    {
+        IsHitTestVisible = false; word.Leave(); double t = 0;
+        Clock.Run(dt => { t = Math.Min(1, t + dt / 0.4); dark.Opacity = 1 - t * t * (3 - 2 * t); if (t < 1) return true; gone(); return false; });
     }
 }
 
@@ -82,26 +93,53 @@ public class Dialog : Panel
     /// <summary>What was chosen before it opened.</summary>
     public Tap? Before { get; set; }
     private Border? card;
-    public void Fade(double t) { Opacity = t; if (card is not null) card.RenderTransform = new ScaleTransform(0.96 + 0.04 * t, 0.96 + 0.04 * t); }
+    /// <summary>Where it comes from, seen from the window's middle: what was pressed to open it.</summary>
+    public Vector From { get; set; }
+    /// <summary>It is there at once and does not fade in.</summary>
+    protected bool Solid { get; set; }
+    /// <summary>Drops the rest of a double click that opened it, or that turned one of its pages.</summary>
+    protected StepGuard Guard { get; } = new();
+    public void Fade(double t)
+    {
+        if (Solid) return;
+        Opacity = t;
+        if (card is not null) card.RenderTransform = new MatrixTransform(new Matrix(0.94 + 0.06 * t, 0, 0, 0.94 + 0.06 * t, From.X * 0.14 * (1 - t), From.Y * 0.14 * (1 - t)));
+    }
+    /// <summary>A click beside the card.</summary>
+    protected virtual void Beside() => Close();
     private bool closing;
     public Dialog(string? title, Control content, params (string Name, Action? Do)[] buttons) : this(title, content, 440, buttons) { }
     public Dialog(string? title, Control content, double width, params (string Name, Action? Do)[] buttons)
     {
         Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0));
+        AddHandler(PointerPressedEvent, (_, e) => { if (!Guard.Click(e.ClickCount)) e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var c = MainWindow.Now.Tint;
         Color Mix(double k) => Color.FromRgb((byte)(c.R * k + 14), (byte)(c.G * k + 13), (byte)(c.B * k + 18));
         var row = Kit.Row(10); row.HorizontalAlignment = HorizontalAlignment.Right;
         foreach (var (name, act) in buttons.Reverse())   // the white one stands on the right, where Medium's eye goes last
         {
             var first = name == buttons[0].Name;
-            var t = Kit.Button(name, null, first ? Look.White : Look.Soft, () => { Close(); act?.Invoke(); }, first ? 13 : 13.5);
+            var white = first && name != L("Abbrechen", "Cancel");   // a way out on its own is no invitation
+            var t = Kit.Button(name, null, white ? Look.White : Look.Soft, () => { Close(); act?.Invoke(); }, white ? 13 : 13.5);
             if (first) { FirstTap = t; t.Height = 38; } else t.Height = 38;
             row.Children.Add(t);
         }
         // What does not fit a small window scrolls; the buttons always stay in sight. The rim is for what grows below the mouse.
         var inner = new Border { Padding = new(14), Child = content };
         var long_ = new Scroller(inner) { Margin = new(-14) };
-        var body = Kit.Col(18, title is null ? null : Kit.Title(title, 24).With(t => t.TextWrapping = TextWrapping.Wrap), long_, buttons.Length > 0 ? row.Margin(0, 6, 0, 0) : null);
+        // Title and buttons keep their own height, the middle gets what is left.
+        var body = new Grid { RowDefinitions = new("Auto,*,Auto") };
+        void Stand(Control what, int at) { Grid.SetRow(what, at); body.Children.Add(what); }
+        if (title is not null) { Stand(Kit.Title(title, 24).With(t => t.TextWrapping = TextWrapping.Wrap), 0); long_.Margin = new(-14, 4, -14, -14); }
+        Stand(long_, 1);
+        void Below(Control answers) { long_.Margin = new(-14, long_.Margin.Top, -14, 4); Stand(answers.Margin(0, 6, 0, 0), 2); }
+        if (buttons.Length > 0) Below(row);
+        // A content that ends in its own row of buttons ("What fits today?") keeps that row in sight too.
+        AttachedToVisualTree += (_, _) =>
+        {
+            if (buttons.Length > 0 || content is not Panel p || p.Children.LastOrDefault() is not StackPanel { Orientation: Orientation.Horizontal, HorizontalAlignment: HorizontalAlignment.Right } own) return;
+            p.Children.Remove(own); Below(own);
+        };
         var box = new Border
         {
             Width = width, CornerRadius = new(22), Padding = new(28, 26), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Child = body, RenderTransformOrigin = RelativePoint.Center,
@@ -115,16 +153,10 @@ public class Dialog : Panel
             // The strip at the top still moves the window.
             var w = MainWindow.Now;
             if (e.GetPosition(w).Y < 40 && !w.BigPicture) { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) w.BeginMoveDrag(e); return; }
-            Close();
+            Beside();
         };
         Children.Add(box); card = box;
-        SizeChanged += (_, _) => Fit(); box.SizeChanged += (_, _) => Fit();
-        void Fit()
-        {
-            if (Bounds.Height < 50 || box.Bounds.Height < 10) return;
-            var most = Math.Max(120, Bounds.Height - 32 - (box.Bounds.Height - long_.Bounds.Height));
-            if (Math.Abs(long_.MaxHeight - most) > 1) long_.MaxHeight = most;
-        }
+        SizeChanged += (_, _) => { if (Bounds.Height >= 50) box.MaxHeight = Bounds.Height - 32; };
         Clock.Glide(0.22, t => { if (!closing) Fade(t); });
         FirstTap ??= content.GetSelfAndVisualDescendants().OfType<Tap>().FirstOrDefault();
     }
@@ -191,7 +223,7 @@ public sealed class SteamSignIn : Dialog
     private readonly TextBlock state;
     private bool open = true;
     public SteamSignIn() : this(new Border { Width = 232, Height = 232, CornerRadius = new(18), Background = Kit.White(0.1), HorizontalAlignment = HorizontalAlignment.Center }, Kit.T(L("Code wird geholt …", "Getting the code…"), 13.5, FontWeight.Medium, 0.75, true)) { }
-    private SteamSignIn(Border code, TextBlock state) : base(L("Mit Steam verbinden", "Connect Steam"), Kit.Col(18, Steps(), code, state), 420, (L("Abbrechen", "Cancel"), null))
+    private SteamSignIn(Border code, TextBlock state) : base(L("Mit Steam verbinden", "Connect to Steam"), Kit.Col(18, Steps(), code, state), 420, (L("Abbrechen", "Cancel"), null))
     {
         this.code = code; this.state = state; state.TextAlignment = TextAlignment.Center; state.HorizontalAlignment = HorizontalAlignment.Center;
         _ = Run();
@@ -242,6 +274,12 @@ public sealed class SteamSignIn : Dialog
                     if (open) Close();
                     return;
                 }
+                if (now == SteamAccount.State.NotKept)
+                {
+                    // The phone's yes is used up: another code would end the same way.
+                    state.Text = L("Medium kann die Anmeldung nicht speichern. Ist sein Ordner schreibgeschützt oder der Datenträger voll?", "Medium cannot save the sign-in. Is its folder write-protected, or the drive full?");
+                    return;
+                }
                 if (now is SteamAccount.State.Expired or SteamAccount.State.Refused) break;   // a new code
             }
         }
@@ -270,7 +308,7 @@ public static class Pick
             Directory.CreateDirectory(Paths.Covers);
             var copy = Path.Combine(Paths.Covers, Guid.NewGuid().ToString("N") + Path.GetExtension(path));
             System.IO.File.Copy(path, copy);
-            Library.Now.Mine.Covers[g.Id] = copy; Library.Now.SaveNotes(); await Library.Now.Refresh();
+            Library.Now.SetCover(g, copy);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MainWindow.Now.Say(L("Das hat nicht geklappt", "That did not work"), e.Message); }
     }

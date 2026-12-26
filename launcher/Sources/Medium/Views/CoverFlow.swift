@@ -39,6 +39,8 @@ final class FlowSelection {
     var id: String?
     /// Covers are flying past: the caption keeps to the name.
     var moving = false
+    /// Stands in place of the game's name for a moment (`Eggs`).
+    var note: String?
 }
 
 /// Covers you swipe through: tilted cases with reflections. When one comes to rest, its disc rolls
@@ -161,7 +163,7 @@ struct GameShowcase<Menu: View>: View {
         VStack(spacing: large ? -height * 0.07 : 4) {   // the name stands on the end of the reflection
             CoverFlow(entries: entries, selection: selection, height: height, active: active, open: open)
             if let chosen {
-                GameCaption(entry: chosen, passing: selection.moving, large: large, pick: pick, way: way).contextMenu { menu(chosen) }
+                GameCaption(entry: chosen, passing: selection.moving, large: large, note: selection.note, pick: pick, way: way).contextMenu { menu(chosen) }
                     .opacity(active ? 1 : 0).animation(active ? .smooth(duration: 0.35).delay(0.16) : nil, value: active)
             }
         }

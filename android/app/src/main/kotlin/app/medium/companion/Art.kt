@@ -9,6 +9,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -16,6 +18,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 
 /** Pictures: decoded at the size they are shown, kept in memory and on the phone. */
 object Art {
@@ -26,30 +29,46 @@ object Art {
     private fun file(url: String) = File(folder, MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).joinToString("") { "%02x".format(it) })
     fun ready(url: String?, wide: Int): Bitmap? = url?.let { memory["$it@$wide"] }
 
+    /** One download per picture, however many ask for it at once: the others find its file. */
+    private val turns = Array(64) { Mutex() }
+    /** Pictures that did not come, and until when they are not asked for again. */
+    private val missed = ConcurrentHashMap<String, Long>()
+    private fun miss(url: String, minutes: Int) { missed[url] = System.currentTimeMillis() + minutes * 60_000L }
+
     suspend fun load(url: String, wide: Int): Bitmap? = ready(url, wide) ?: withContext(Dispatchers.IO) {
-        gate.withPermit {
+        turns[url.hashCode().mod(turns.size)].withLock {
             val f = file(url)
-            if (!f.exists() && !fetch(url, f)) return@withPermit null
-            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(f.path, o)
-            if (o.outWidth <= 0) { f.delete(); return@withPermit null }
-            var s = 1; while (o.outWidth / (s * 2) >= wide) s *= 2
-            BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })?.also { memory.put("$url@$wide", it) }
+            ready(url, wide) ?: if (!f.exists() && (missed[url] ?: 0) > System.currentTimeMillis()) null else gate.withPermit { decode(url, f, wide) }
         }
+    }
+    private fun decode(url: String, f: File, wide: Int): Bitmap? {
+        if (!f.exists() && !fetch(url, f)) return null
+        val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(f.path, o)
+        if (o.outWidth <= 0) { f.delete(); miss(url, 30); return null }
+        var s = 1; while (o.outWidth / (s * 2) >= wide) s *= 2
+        return BitmapFactory.decodeFile(f.path, BitmapFactory.Options().apply { inSampleSize = s })?.also { memory.put("$url@$wide", it) }
     }
     suspend fun first(urls: List<String>, wide: Int): Bitmap? { for (u in urls) load(u, wide)?.let { return it }; return null }
 
-    private fun fetch(url: String, to: File): Boolean = runCatching {
+    private fun fetch(url: String, to: File): Boolean {
         if (!url.startsWith("https://")) return false
-        val c = URL(url).openConnection() as HttpURLConnection
-        c.connectTimeout = 8000; c.readTimeout = 15000
-        try {
-            if (c.responseCode != 200) return false
-            val part = File(to.path + ".${Thread.currentThread().id}")
-            c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
-            part.renameTo(to)
-        } finally { c.disconnect() }
-    }.getOrDefault(false)
+        val part = File(to.path + ".${Thread.currentThread().id}")
+        var code = 0
+        val got = runCatching {
+            val c = URL(url).openConnection() as HttpURLConnection
+            c.connectTimeout = 8000; c.readTimeout = 15000
+            try {
+                code = c.responseCode
+                if (code == 200) c.inputStream.use { i -> part.outputStream().use { i.copyTo(it) } }
+                code == 200 && part.renameTo(to)
+            } finally { c.disconnect() }
+        }.getOrDefault(false)
+        part.delete()   // what a broken download left; after a good one there is nothing here
+        // A picture that does not exist stays missing for long; a bad network may be good again soon.
+        if (!got) miss(url, if (code == 404) 30 else 1)
+        return got
+    }
 
     /** Keeps the folder below 150 MB; the oldest go first. */
     fun tidy() { val all = folder.listFiles().orEmpty().sortedByDescending { it.lastModified() }; var sum = 0L; for (f in all) { sum += f.length(); if (sum > 150L shl 20) f.delete() } }
@@ -61,8 +80,8 @@ enum class Kind { Cover, Hero, Header }
 class Haze(val picture: ImageBitmap, val tint: androidx.compose.ui.graphics.Color)
 private val hazes = LruCache<Int, Haze>(24)
 @Composable fun haze(app: Int?): State<Haze?> = produceState(app?.let { hazes[it] }, app) {
-    if (app == null) { value = null; return@produceState }
-    if (value == null) value = Art.first(pictures(app).of(Kind.Hero), 240)?.let { b -> withContext(Dispatchers.Default) { soften(b) } }?.also { hazes.put(app, it) }
+    // The state outlives the game it was made for: the new one's always goes in, the old one stays only until it is there.
+    value = app?.let { a -> hazes[a] ?: Art.first(pictures(a).of(Kind.Hero), 240)?.let { b -> withContext(Dispatchers.Default) { soften(b) } }?.also { hazes.put(a, it) } }
 }
 private fun soften(from: Bitmap): Haze {
     val h = 90; val w = (from.width * h / from.height).coerceIn(1, 400)
@@ -97,12 +116,16 @@ object Places {
         runCatching { val o = org.json.JSONObject(file.readText()); for (k in o.keys()) { val a = o.getJSONArray(k); all[k.toInt()] = bare(k.toInt(), strings(a.optJSONArray(0)), strings(a.optJSONArray(1)), strings(a.optJSONArray(2))) } }
     }
     operator fun get(app: Int): Item? { load(); return all[app] }
-    @Synchronized fun keep(new: List<Item>) {
+    private val writing = Any()
+    fun keep(new: List<Item>) {
         load(); var fresh = false
         for (i in new) { val o = all[i.app]; if (o == null || o.cover != i.cover || o.hero != i.hero || o.header != i.header) { all[i.app] = i; fresh = true } }
         if (!fresh) return
-        val o = org.json.JSONObject(); for ((k, i) in all.entries.take(800)) o.put("$k", org.json.JSONArray(listOf(i.cover, i.hero, i.header).map { org.json.JSONArray(it) }))
-        runCatching { val t = File(file.path + ".new"); t.writeText(o.toString()); t.renameTo(file) }
+        // A lock of its own: get() on the main thread must not wait for the disk.
+        synchronized(writing) {
+            val o = org.json.JSONObject(); for ((k, i) in all.entries.take(800)) o.put("$k", org.json.JSONArray(listOf(i.cover, i.hero, i.header).map { org.json.JSONArray(it) }))
+            runCatching { val t = File(file.path + ".new"); t.writeText(o.toString()); t.renameTo(file) }
+        }
     }
 }
 private fun bare(app: Int, cover: List<String>, hero: List<String>, header: List<String>) = Item(app, "", null, false, false, "", "", "", 0, true, cover, hero, header)

@@ -23,10 +23,12 @@ struct FriendProfile: Sendable {
 }
 
 extension SteamWebAPI {
-    static func profile(_ cred: Credential, of id: String) async -> FriendProfile {
+    /// nil: Steam could not be asked, which is not the same as a friend who shows no games.
+    static func profile(_ cred: Credential, of id: String) async -> FriendProfile? {
         async let level = try? call("IPlayerService/GetSteamLevel/v1", cred, ["steamid": id])
         async let games = try? call("IPlayerService/GetOwnedGames/v1", cred, ["steamid": id, "include_appinfo": "1", "include_played_free_games": "1"])
-        return FriendProfile(level: ((await level)?["response"] as? [String: Any])?["player_level"] as? Int, games: parseGames(await games ?? [:]))
+        guard let owned = await games else { return nil }
+        return FriendProfile(level: ((await level)?["response"] as? [String: Any])?["player_level"] as? Int, games: parseGames(owned))
     }
 
     static func parseGames(_ root: [String: Any]) -> [SteamApp]? {
@@ -43,8 +45,8 @@ extension SteamWebAPI {
 extension LibraryStore {
     func profile(of friend: SteamFriend) async -> FriendProfile? {
         if let hit = shop.profiles[friend.id] { return hit }
-        guard let cred = await steamCredential() else { return nil }
-        let p = await SteamWebAPI.profile(cred, of: friend.id)
+        let began = steamStamp
+        guard let cred = await steamCredential(), let p = await SteamWebAPI.profile(cred, of: friend.id), began == steamStamp else { return nil }
         if p.level != nil || p.games != nil { shop.profiles[friend.id] = p }
         return p
     }
@@ -53,10 +55,11 @@ extension LibraryStore {
     func compareAchievements(_ friend: SteamFriend, appID: Int) async -> [ComparedAchievement]? {
         let key = "\(friend.id) \(appID)"
         if let hit = shop.compared[key] { return hit }
+        let began = steamStamp
         guard let cred = await steamCredential() else { return nil }
         async let mine = achievementList(for: appID)
-        async let theirs = try? SteamWebAPI.achievementList(cred, steamID: friend.id, appID: appID)
-        guard let a = await mine, let b = await theirs else { return nil }
+        async let theirs = try? SteamWebAPI.achievementList(cred, steamID: friend.id, appID: appID, needed: true)
+        guard let a = await mine, let b = await theirs, began == steamStamp else { return nil }
         shop.compared[key] = ComparedAchievement.merge(a, b)
         return shop.compared[key]
     }

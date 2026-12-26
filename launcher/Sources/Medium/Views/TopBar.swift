@@ -27,7 +27,7 @@ struct TopBar: View {
             TopBarDownloads()
             if FullScreen.shared.isOn { TopBarButton(title: L("Vollbild beenden"), symbol: "arrow.down.right.and.arrow.up.left") { FullScreen.shared.leave() } }
             TopBarButton(title: "Big Picture", symbol: "gamecontroller") { nav.enterBigPicture() }
-            TopBarButton(title: warning ?? L("Einstellungen"), symbol: "gearshape", warns: warning != nil) {
+            TopBarButton(title: warning ?? L("Einstellungen"), symbol: "gearshape", angle: place == .settings && !searching ? 60 : 0, warns: warning != nil) {
                 nav.open(settings: warning == nil ? nil : .runtime)
             }
         }
@@ -99,9 +99,17 @@ private struct TopBarPlaces: View {
 private struct TopBarDownloads: View {
     @Environment(LibraryStore.self) private var store
     @Environment(Navigation.self) private var nav
+    /// One has just ended, and nothing else loads.
+    @State private var finished = false
 
     var body: some View {
-        TopBarButton(title: "Downloads", symbol: progress == nil ? "tray.and.arrow.down" : "arrow.down", line: progress ?? 0, loading: progress != nil) { nav.go(.downloads) }
+        TopBarButton(title: "Downloads", symbol: progress == nil ? "tray.and.arrow.down" : "arrow.down", line: progress ?? 0, loading: progress != nil,
+                     finished: finished && progress == nil) { nav.go(.downloads) }
+            .onChange(of: store.finishedDownloads) { old, new in
+                guard new.count > old.count else { return }
+                finished = true
+                Task { try? await Task.sleep(for: .seconds(RingToTick.stays)); finished = false }
+            }
     }
 
     private var progress: Double? {
@@ -116,16 +124,24 @@ private struct TopBarButton: View {
     /// Downloads only: the bar below the arrow while something loads.
     var line: Double? = nil
     var loading = false
+    /// Downloads only: the last one is done, for a moment.
+    var finished = false
+    /// The gear turns a sixth while the settings are open.
+    var angle = 0.0
     var warns = false
     var word = false
     var action: () -> Void
     @State private var hovering = false
+    @Environment(\.lessMotion) private var reduceMotion
 
     var body: some View {
         Button { Haptics.tick(); action() } label: {
             VStack(spacing: 3.5) {
                 HStack(spacing: 5) {
-                    Icon(symbol).font(.system(size: loading ? 13 : 16.5))
+                    if finished { RingToTick(size: 15, color: .white) } else {
+                        Icon(symbol).font(.system(size: loading ? 13 : 16.5))
+                            .rotationEffect(.degrees(reduceMotion ? 0 : angle)).animation(.smooth(duration: 0.45), value: angle)
+                    }
                     if word { Text(title).font(.ui(14 * min(1, 1.1 / Accessible.textScale), .semibold)).fixedSize() }
                 }
                 if loading, let line {

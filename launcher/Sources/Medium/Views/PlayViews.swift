@@ -48,10 +48,8 @@ struct SmoothnessCard: View {
 
     @ViewBuilder private func when(_ s: PlaySession) -> some View {
         if sessions.count > 1 {
-            Picker("Spielrunde", selection: Binding(get: { s.id }, set: { shown = $0 })) {
-                ForEach(sessions.reversed()) { Text($0.date.formatted(date: .abbreviated, time: .shortened)).tag($0.id) }
-            }
-            .labelsHidden().buttonStyle(.plain).fixedSize().menuStop()
+            MenuChoice(title: L("Spielrunde"), selection: Binding(get: { s.id }, set: { shown = $0 }),
+                       choices: sessions.reversed().map { ($0.id, $0.date.formatted(date: .abbreviated, time: .shortened)) })
         } else {
             Text(s.date.formatted(date: .abbreviated, time: .shortened))
         }
@@ -240,10 +238,7 @@ struct PadMapSheet: View {
                     HStack {
                         Text(b.title(style)).font(.ui(15, map[b] == b ? .regular : .semibold))
                         Spacer(minLength: 16)
-                        Picker(b.title(style), selection: $map[b]) {
-                            ForEach(PadButton.allCases) { Text($0.title(style)).tag($0) }
-                        }
-                        .labelsHidden().fixedSize().menuStop()
+                        MenuChoice(title: b.title(style), selection: $map[b], choices: PadButton.allCases.map { ($0, $0.title(style)) })
                     }
                 }
             }
@@ -309,12 +304,8 @@ struct NewCollectionSheet: View {
             }
             if entry == nil {
                 SheetField(title: L("Inhalt")) {
-                    Picker("Inhalt", selection: $rule) {
-                        Text("Spiele selbst auswählen").tag(CollectionRule?.none)
-                        Divider()
-                        ForEach(CollectionRule.allCases) { Text($0.title).tag(Optional($0)) }
-                    }
-                    .labelsHidden().fixedSize().menuStop()
+                    MenuChoice(title: L("Inhalt"), selection: $rule,
+                               choices: [(CollectionRule?.none, L("Spiele selbst auswählen"))] + CollectionRule.allCases.map { (Optional($0), $0.title) })
                     Text(rule?.explanation ?? L("Danach wählst du die Spiele aus.")).foregroundStyle(QuietStyle())
                         .fixedSize(horizontal: false, vertical: true)
                 }

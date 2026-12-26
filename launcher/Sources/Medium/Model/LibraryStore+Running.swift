@@ -10,23 +10,28 @@ extension LibraryStore {
 
     /// Whether programs of these games run, and since when. Steam's own games are known from Steam's log.
     func stillRunning(_ list: [Game]) async -> [Game.ID: Date] {
-        let asked = list.compactMap { g in bottle(g.bottleID).map { (g, $0) } }
+        let asked = list.compactMap { g in bottle(g.bottleID).map { (g, $0, otherPrograms(than: g)) } }
         guard !asked.isEmpty else { return [:] }
         return await Task.detached(priority: .utility) {
             let all = WindowsProcess.all().filter { !$0.isService }
             guard !all.isEmpty else { return [:] }
             var out: [Game.ID: Date] = [:]
-            for (g, b) in asked {
+            for (g, b, others) in asked {
                 let prefix = b.prefixURL.standardizedFileURL.path
                 let mine = all.filter { URL(filePath: $0.prefix).standardizedFileURL.path == prefix }
                 let folder = URL(filePath: g.exePath).deletingLastPathComponent()
                 // Windows' own folder holds more than one program.
                 let found = folder.path.lowercased().contains("/drive_c/windows") ? mine.filter { $0.exeName == g.exeName.lowercased() }
-                    : WindowsProcess.belonging(to: folder, exe: g.exeName, in: mine)
+                    : WindowsProcess.belonging(to: folder, exe: g.exeName, others: others, in: mine)
                 if let t = found.map(\.started).min() { out[g.id] = t }
             }
             return out
         }.value
+    }
+
+    /// Programs of the other games in the same bottle: a folder can hold more than one game.
+    func otherPrograms(than g: Game) -> [URL] {
+        games.filter { $0.id != g.id && $0.bottleID == g.bottleID && !$0.exePath.isEmpty }.map { URL(filePath: $0.exePath) }
     }
 
     func adopt(_ id: Game.ID, since: Date) {
@@ -37,8 +42,9 @@ extension LibraryStore {
         adoptWatch = Task { [weak self] in
             while !Task.isCancelled, let self, !adopted.isEmpty {
                 do { try await Task.sleep(for: .seconds(4), tolerance: .seconds(1)) } catch { break }
-                let there = await stillRunning(games.filter { self.adopted[$0.id] != nil })
-                for id in Set(adopted.keys).subtracting(there.keys) { adopted[id] = nil; await adoptedEnded(id) }
+                let asked = Set(adopted.keys)   // another one may join while this looks
+                let there = await stillRunning(games.filter { asked.contains($0.id) })
+                for id in asked.subtracting(there.keys) where adopted[id] != nil { adopted[id] = nil; await adoptedEnded(id) }
             }
             self?.adoptWatch = nil
         }

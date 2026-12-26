@@ -137,7 +137,7 @@ enum RuntimeInstaller {
         let tar = Process()
         tar.executableURL = URL(filePath: "/usr/bin/tar")
         tar.arguments = ["-xf", archive.path, "-C", staging.path]
-        tar.standardError = Pipe()
+        tar.standardError = FileHandle.nullDevice
         try tar.run()
         tar.waitUntilExit()
         guard tar.terminationStatus == 0 else { throw RuntimeInstallError.extract }

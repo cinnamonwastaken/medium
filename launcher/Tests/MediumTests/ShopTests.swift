@@ -64,8 +64,21 @@ private func dict(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonOb
     #expect(AutoTune.next(limit: 0, sessions: [rough], limits: limits) == .tryNext(40))
     #expect(AutoTune.next(limit: 40, sessions: [rough, round(40, fps: 40, low: 38, stutters: 1)], limits: limits) == .keep(40))
     let still = round(40, fps: 39, low: 22, stutters: 20)
-    #expect(AutoTune.next(limit: 40, sessions: [rough, still], limits: limits) == .tryNext(30))
+    #expect(AutoTune.next(limit: 40, sessions: [rough, still], limits: limits) == .keep(40))   // 30 is too far below 52
+    #expect(AutoTune.next(limit: 0, sessions: [round(0, fps: 55, low: 20, stutters: 40)], limits: [30, 60]) == .keep(0))
     #expect(AutoTune.next(limit: 30, sessions: [rough, still, round(30, fps: 30, low: 15, stutters: 60)], limits: limits) == .keep(40))
+}
+
+@Test func tuningTakesTheLimitsOfTheGamesScreen() {
+    let screens = [(name: "Built-in", hz: 120), (name: "External", hz: 60)]
+    #expect(AutoTune.rate(of: "External", among: screens, else: 120) == 60)
+    #expect(AutoTune.rate(of: nil, among: screens, else: 120) == 120)
+    #expect(AutoTune.rate(of: "Gone", among: screens, else: 120) == 120)
+    #expect(Preferences.fpsChoices(hz: 60) == [30, 60])
+    #expect(Preferences.fpsChoices(hz: 120) == [30, 40, 60, 120])
+    let rough = PlaySession(date: .now, seconds: 300, averageFPS: 50, onePercentLow: 20, stutters: 40, curve: [], settings: SessionSettings(fpsLimit: 0))
+    // 40 does not fit into 60 Hz, and 30 is too far below 50.
+    #expect(AutoTune.next(limit: 0, sessions: [rough], limits: Preferences.fpsChoices(hz: 60)) == .keep(0))
 }
 
 @Test func openingSoundsAreInTheProject() {
@@ -120,4 +133,16 @@ private func dict(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonOb
     let mine = SteamWebAPI.named(dict(#"{"response":{"achievements":[{"internal_key":1,"unlocked":true,"unlock_time":1700000000},{"unlocked":false}]}}"#), in: all)
     let list = SteamWebAPI.parseAchievements(all, mine: mine, appID: 620)
     #expect(list.first?.id == "X" && list.first?.isUnlocked == true && list.last?.isUnlocked == false)
+}
+
+@Test func absurdSharkPricesAreLeftOut() {
+    let deals = #"[{"storeID":"7","title":"A","dealID":"a","salePrice":"inf","normalPrice":"10"},{"storeID":"25","title":"B","dealID":"b","salePrice":"1e300","normalPrice":"10"}]"#
+    #expect(Offers.parseShark(json(deals), currency: "USD", rate: 1) == [])
+}
+
+@Test func priceLimitNeedsARateOnlyInOtherMoney() {
+    #expect(!Offers.canLimit(20, currency: "COP", rate: nil))
+    #expect(Offers.canLimit(20, currency: "USD", rate: nil))
+    #expect(Offers.canLimit(0, currency: "COP", rate: nil))
+    #expect(Offers.canLimit(nil, currency: "COP", rate: nil))
 }

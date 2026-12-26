@@ -37,6 +37,10 @@ final class LibraryStore {
     var running: [Game.ID: Process] = [:]
     /// Games that run without a process of Medium's own (LibraryStore+Running.swift), and since when.
     var adopted: [Game.ID: Date] = [:]
+    /// How the first program of an adopted game left, when that was no clean end.
+    @ObservationIgnored private var leftWith: [Game.ID: Int32] = [:]
+    /// The library could neither be read nor copied: nothing is written over it.
+    @ObservationIgnored private var keepsOldLibrary = false
     @ObservationIgnored var adoptWatch: Task<Void, Never>?
     /// Starts Steam has been sitting on for a while.
     var slowStarts: Set<Game.ID> = []
@@ -89,6 +93,10 @@ final class LibraryStore {
     @ObservationIgnored var rescanned: Set<Game.ID> = []
     /// Steam games Medium started, waiting for Steam to report them.
     @ObservationIgnored var steamStarts: [Game.ID: Date] = [:]
+    /// Which start of a game is the latest one.
+    @ObservationIgnored private var startTurn: [Game.ID: Int] = [:]
+    @ObservationIgnored private var startCount = 0
+    @ObservationIgnored var looks = (asked: 0, applied: 0)
     @ObservationIgnored private var awake: (any NSObjectProtocol)?
     /// Where in its Steam client's log a game's last start begins.
     @ObservationIgnored var logStart: [Game.ID: UInt64] = [:]
@@ -182,27 +190,26 @@ final class LibraryStore {
             // A game without its bottle could never start: the first one takes it.
             for i in games.indices where !bottles.contains(where: { $0.id == games[i].bottleID }) { games[i].bottleID = bottles[0].id }
             if snap.skipped > 0 {
-                let copy = keepCopy(of: url)
-                lastError = L("\(snap.skipped) Einträge der Mediathek waren unlesbar und fehlen. Die alte Datei liegt als „\(copy)“ im Medium-Ordner.")
+                if let copy = keepCopy(of: url) { lastError = L("\(snap.skipped) Einträge der Mediathek waren unlesbar und fehlen. Die alte Datei liegt als „\(copy)“ im Medium-Ordner.") }
             }
         } catch {
             // Not saved here: the next save writes a new file, the copy keeps the old one.
             let copy = keepCopy(of: url)
             bottles = [Bottle(name: "Standard")]
-            lastError = L("Die Mediathek konnte nicht gelesen werden. Die alte Datei liegt als „\(copy)“ im Medium-Ordner.")
+            if let copy { lastError = L("Die Mediathek konnte nicht gelesen werden. Die alte Datei liegt als „\(copy)“ im Medium-Ordner.") }
         }
     }
 
-    /// Dated copy of a library file before anything could overwrite it. Returns its file name.
-    private func keepCopy(of url: URL) -> String {
-        let f = DateFormatter()
-        f.dateFormat = "yyyy-MM-dd_HHmmss"
-        let copy = url.deletingLastPathComponent().appending(path: "library-\(f.string(from: .now)).json")
-        try? FileManager.default.copyItem(at: url, to: copy)
-        return copy.lastPathComponent
+    /// Dated copy of a library file before anything could overwrite it. nil = there is none, then nothing gets saved.
+    private func keepCopy(of url: URL) -> String? {
+        if let name = Paths.keepCopy(of: url) { return name }
+        keepsOldLibrary = true
+        lastError = L("Die Mediathek ist beschädigt und ließ sich nicht sichern. Medium speichert nichts, bis du es neu startest. Prüf den freien Speicher.")
+        return nil
     }
 
     func save() {
+        guard !keepsOldLibrary else { return }
         do {
             try FileManager.default.createDirectory(at: Paths.profiles, withIntermediateDirectories: true)
             let enc = JSONEncoder()
@@ -349,6 +356,11 @@ final class LibraryStore {
 
     func remove(_ asked: Set<Game.ID>) {
         var ids = asked
+        // Without its entry nobody could end the game any more, and its files are in use.
+        if let g = games.first(where: { ids.contains($0.id) && (isRunning($0.id) || launching.contains($0.id)) }) {
+            lastError = L("„\(g.name)“ läuft gerade. Beende das Spiel, dann lässt es sich entfernen.")
+            return
+        }
         for g in games where ids.contains(g.id) {
             // The game's own files come back while Medium still knows which they are.
             do { try modFolder(g)?.putBack() } catch {
@@ -356,6 +368,8 @@ final class LibraryStore {
                 lastError = L("Die Mods von „\(g.name)“ ließen sich nicht ausschalten. Das Spiel bleibt in der Mediathek. \(error.localizedDescription)")
                 continue
             }
+            // Copies of its mods: nobody would find them again. With a list that cannot be read, the game's own files may still lie there: that folder stays.
+            if let f = modFolder(g), !f.isDamaged, FileManager.default.fileExists(atPath: f.home.path) { try? FileManager.default.trashItem(at: f.home, resultingItemURL: nil) }
             CoverStore.remove(g.cover)
         }
         // (Steam games stay in "steamAutoAdded", so they do not come back by themselves.)
@@ -380,13 +394,20 @@ final class LibraryStore {
 
     /// Removes a bottle and moves its Windows folder to the Trash (recoverable).
     func removeBottle(_ id: Bottle.ID) {
+        Task {
+            guard let b = bottle(id) else { return }
+            // Programs that still run would go on writing into the folder in the Trash.
+            guard await Task.detached(operation: { RosettaRuntime.endWaiting(in: b) }).value else { lastError = RosettaError.inUse.localizedDescription; return }
+            throwAway(id)
+        }
+    }
+
+    private func throwAway(_ id: Bottle.ID) {
         guard let b = bottle(id) else { return }
         guard games.allSatisfy({ $0.bottleID != id }), bottles.count > 1 else {
             lastError = L("Eine Flasche mit Spielen kann nicht entfernt werden. Verschiebe oder entferne die Spiele zuerst.")
             return
         }
-        // Programs that still run would go on writing into the folder in the Trash.
-        guard RosettaRuntime.endWaiting(in: b) else { lastError = RosettaError.inUse.localizedDescription; return }
         if FileManager.default.fileExists(atPath: b.prefixURL.path) {
             do { try FileManager.default.trashItem(at: b.prefixURL, resultingItemURL: nil) }
             catch { lastError = L("Der Ordner der Flasche konnte nicht in den Papierkorb gelegt werden: \(error.localizedDescription)"); return }
@@ -414,17 +435,23 @@ final class LibraryStore {
         cooled[id] = nil
         if !mended.contains(id) { repairs[id] = nil }
         launching.insert(id)
+        startCount += 1
+        let turn = startCount
+        startTurn[id] = turn
+        // Given up, and perhaps started again since: this start has no say any more.
+        let current = { [weak self] in self.map { $0.startTurn[id] == turn && $0.launching.contains(id) } ?? false }
         Task {
             do {
                 switch backend {
-                case .rosetta: try await startWithRosetta(game, bottle: bottle)
-                case .vm: try await startInVM(game, bottle: bottle)
+                case .rosetta: try await startWithRosetta(game, bottle: bottle, current: current)
+                case .vm: try await startInVM(game, bottle: bottle, current: current)
                 case .native: track(try GameLauncher.launch(game, bottle: bottle), id: id)
                 }
-                guard launching.contains(id) || isRunning(id) else { return }   // given up meanwhile
+                guard startTurn[id] == turn, launching.contains(id) || isRunning(id) else { return }
                 modify(id) { $0.lastPlayed = .now; $0.lastResult = .ok }
                 if steamStarts[id] == nil { launching.remove(id) }
             } catch {
+                guard startTurn[id] == turn else { return }
                 launching.remove(id)
                 modify(id) { $0.lastResult = .failed(error.localizedDescription) }
                 if usesRosetta { await diagnose(id) }
@@ -433,7 +460,7 @@ final class LibraryStore {
         }
     }
 
-    private func startWithRosetta(_ game: Game, bottle: Bottle) async throws {
+    private func startWithRosetta(_ game: Game, bottle: Bottle, current: () -> Bool) async throws {
         await steamGone(in: bottle.id)
         if game.steamAppID != nil, !SteamLocal.hasSteam(bottle) {
             await installSteamClient(in: bottle.id)
@@ -452,13 +479,14 @@ final class LibraryStore {
         }
         await prepareMeasuring(game, bottle: bottle)
         let ready = games.first { $0.id == game.id } ?? game   // the screen may have brought other settings
+        await care.freed()
         try await RosettaRuntime.applyRetina(ready.profile.retina && !PowerState.current.saveEnergy, bottle: bottle)
         await care.begin(ready, bottle: bottle, power: .current)
         game.padMap.write(for: game.exeName, in: bottle)
         PadTune.write(for: ControllerMonitor.shared.pads.map(\.name), in: bottle)
         if game.steamAppID != nil { logStart[game.id] = LogDoctor.size(of: RosettaRuntime.bottleLogURL(bottle)) }
         await steamGone(in: bottle.id)
-        guard launching.contains(game.id) else { return }   // given up meanwhile
+        guard current() else { return }
         cancelled[game.id] = nil
         let p = try GameLauncher.launchWithRosetta(ready, bottle: bottle)
         guard game.steamAppID != nil else { track(p, id: game.id); return }
@@ -468,12 +496,13 @@ final class LibraryStore {
         watchSteam(expecting: 200)
     }
 
-    private func startInVM(_ game: Game, bottle: Bottle) async throws {
+    private func startInVM(_ game: Game, bottle: Bottle, current: () -> Bool) async throws {
         // Steam games need the Windows Steam client in the bottle: install it first.
         if game.steamAppID != nil, !SteamLocal.hasSteam(bottle) {
             try await vm.ensureSetUp()
             await installSteamClient(in: bottle.id)
         }
+        guard current() else { return }
         track(try await GameLauncher.launchInVM(game, bottle: bottle, vm: vm), id: game.id)
     }
 
@@ -550,8 +579,11 @@ final class LibraryStore {
     func noteStart(_ id: Game.ID, since: Date) { startedAt[id] = since; watchThermals() }
     func adoptedEnded(_ id: Game.ID) async {
         let ran = startedAt.removeValue(forKey: id).map { Date.now.timeIntervalSince($0) } ?? 0
-        stopping.remove(id)
-        await gameEnded(id, ran: ran, failed: nil)
+        let stopped = stopping.remove(id) != nil, status = leftWith.removeValue(forKey: id)
+        // What stayed may only have been the crash reporter.
+        let url = games.first { $0.id == id }?.logURL
+        let crashed = status != nil && !stopped ? await Task.detached { url.map { LogDoctor.crashed(LogDoctor.tail(of: $0)) } ?? false }.value : false
+        await gameEnded(id, ran: ran, failed: crashed ? L("Beendet mit Status \(status ?? 0)") : nil)
     }
 
     private func track(_ p: Process, id: Game.ID) {
@@ -569,14 +601,18 @@ final class LibraryStore {
     private func ended(_ p: Process, status: Int32, id: Game.ID) {
         guard running[id] === p else { return }   // reported already
         running[id] = nil
-        let ran = startedAt.removeValue(forKey: id).map { Date.now.timeIntervalSince($0) } ?? 0
+        let began = startedAt.removeValue(forKey: id), ran = began.map { Date.now.timeIntervalSince($0) } ?? 0
         let stopped = stopping.remove(id) != nil
         // Many games leave with an odd status after hours of play: only an early end, or one the
         // log calls a crash, is a failure.
         let url = games.first { $0.id == id }?.logURL
         Task {
             // A launcher that left: the game itself goes on.
-            if usesRosetta, !stopped, let g = games.first(where: { $0.id == id }), let since = await stillRunning([g])[id] { adopt(id, since: since); return }
+            if usesRosetta, !stopped, let g = games.first(where: { $0.id == id }), let since = await stillRunning([g])[id] {
+                leftWith[id] = status == 0 ? nil : status
+                adopt(id, since: min(since, began ?? since))
+                return
+            }
             let crashed = await Task.detached { url.map { LogDoctor.crashed(LogDoctor.tail(of: $0)) } ?? false }.value
             let failed = status != 0 && !stopped && (ran < 60 || crashed)
             await gameEnded(id, ran: ran, failed: failed ? L("Beendet mit Status \(status)") : nil)
@@ -631,8 +667,9 @@ final class LibraryStore {
         if usesRosetta {
             let folder = g.steamAppID.flatMap { steamInstalled[$0]?.installDir }
             let p = running[id]
+            let others = otherPrograms(than: g)
             Task.detached {
-                await RosettaRuntime.stop(g, folder: folder, in: b)
+                await RosettaRuntime.stop(g, folder: folder, others: others, in: b)
                 if let p, p.isRunning { p.terminate() }
             }
             return

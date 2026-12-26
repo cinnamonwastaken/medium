@@ -20,7 +20,7 @@ struct FriendsView: View {
                         Text(store.hasSteamSignIn ? shop.friendsNote ?? summary : "").foregroundStyle(QuietStyle())
                     }
                     Spacer(minLength: 0)
-                    if shop.friends.count > 8 { PlainTextField(title: L("Suchen"), prompt: L("Freund oder Spiel"), text: $text).frame(width: 240) }
+                    if shop.friends.count > 8 || !text.isEmpty { PlainTextField(title: L("Suchen"), prompt: L("Freund oder Spiel"), text: $text).frame(width: 240) }
                 }
                 if !store.hasSteamSignIn {
                     VStack(spacing: 22) {

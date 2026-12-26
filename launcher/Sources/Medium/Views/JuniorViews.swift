@@ -161,7 +161,7 @@ struct JuniorTopicBar: View {
         }
         .frame(height: 38)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .opacity(topics.isEmpty ? 0 : 1)
+        .opacity(topics.isEmpty ? 0 : 1).disabled(topics.isEmpty).accessibilityHidden(topics.isEmpty)
         .animation(.smooth(duration: 0.3), value: topics)
     }
 
@@ -253,7 +253,7 @@ struct AgeWhySheet: View {
         SheetFrame(ageTitle(r.age), subtitle: entry.name, width: 560) {
             HStack(alignment: .center, spacing: 24) {
                 AgeBadge(age: r.age, size: 120)
-                part(L("Wie es eingestuft wurde"), r.how)
+                part(L("Wie es eingestuft wurde"), entry.appID != nil && store.rating(entry) == nil ? L("Steam hat noch nicht geantwortet. Schau später noch einmal.") : r.how)
             }
             VStack(alignment: .leading, spacing: 16) {
                 Text("Warum dieses Alter?").font(.ui(17, .bold)).accessibilityAddTraits(.isHeader)
@@ -442,7 +442,7 @@ struct ParentGate: View {
             } else {
                 TimelineView(.periodic(from: .now, by: 1)) { t in
                     let wait = Int(family.rules.waitUntil.timeIntervalSince(t.date).rounded(.up))
-                    PinPad(title: title, note: wait > 0 ? L("Zu viele Versuche. Noch \(wait) Sekunden.") : wrong ? L("Das war nicht richtig.") : "") { pin in
+                    PinPad(title: title, note: wait == 1 ? L("Zu viele Versuche. Noch 1 Sekunde.") : wait > 0 ? L("Zu viele Versuche. Noch \(wait) Sekunden.") : wrong ? L("Das war nicht richtig.") : "") { pin in
                         let right = await family.check(pin)
                         wrong = !right
                         if right { passed() }
@@ -722,20 +722,14 @@ struct TimeRules: View {
     }
 
     private func limit(_ v: Binding<Int>) -> some View {
-        Picker("Spielzeit pro Tag", selection: v) {
-            Text("Ohne Limit").tag(0)
-            ForEach([15, 30, 45, 60, 90, 120, 150, 180, 240, 300], id: \.self) { Text(playtimeWords($0)).tag($0) }
-        }
-        .labelsHidden().fixedSize().menuStop()
+        MenuChoice(title: L("Spielzeit pro Tag"), selection: v,
+                   choices: [(0, L("Ohne Limit"))] + [15, 30, 45, 60, 90, 120, 150, 180, 240, 300].map { ($0, playtimeWords($0)) })
     }
 
     private func clock(_ v: Binding<Int>) -> some View {
-        Picker("Uhrzeit", selection: v) {
-            ForEach(Array(stride(from: 0, to: 1440, by: 30)), id: \.self) { m in
-                Text(Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: .now)?.formatted(date: .omitted, time: .shortened) ?? "").tag(m)
-            }
-        }
-        .labelsHidden().fixedSize().menuStop()
+        MenuChoice(title: L("Uhrzeit"), selection: v, choices: stride(from: 0, to: 1440, by: 30).map { m in
+            (m, Calendar.current.date(bySettingHour: m / 60, minute: m % 60, second: 0, of: .now)?.formatted(date: .omitted, time: .shortened) ?? "")
+        })
     }
 }
 
@@ -776,7 +770,7 @@ struct JuniorSettings: View {
                                 if a.key != Family.timeKey { AgeBadge(age: a.appID.flatMap { family.ages[$0]?.age }, size: 34) }
                                 Menu("Erlauben") {
                                     if a.key == Family.timeKey { moreTime } else {
-                                    ForEach(Family.Span.allCases) { s in Button(s.title) { set { r in r.grants[a.key] = .init(name: a.name, until: s.end(from: .now)); r.asks.removeAll { $0.key == a.key } } } }
+                                    ForEach(Family.Span.allCases) { s in Button(s.title) { set { r in r.allow(a.key, a.name, s) } } }
                                     }
                                 }
                                 .menuStyle(.button).buttonStyle(SoftButtonStyle()).fixedSize()

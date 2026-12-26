@@ -31,6 +31,8 @@ struct PlaySession: Codable, Hashable, Identifiable {
     /// The game's build and the screen, noted at the start.
     var build: String?
     var screen: String?
+    /// Played while saving energy: the battery's limit, not one the search tried.
+    var saving: Bool?
 
     var id: Date { date }
     var stuttersPerMinute: Double { seconds > 0 ? Double(stutters) / (seconds / 60) : 0 }
@@ -169,7 +171,7 @@ enum SessionStore {
         try? JSONEncoder().encode(settings).write(to: dir.appending(path: "steam.json"))
     }
 
-    struct About: Codable { var build: String?; var screen: String?; var game: Game.ID? }
+    struct About: Codable { var build: String?; var screen: String?; var game: Game.ID?; var saving: Bool? }
 
     static func note(_ about: About, for game: Game, bottle: Bottle) {
         try? JSONEncoder().encode(about).write(to: framesDir(bottle).appending(path: "\(game.exeName).about.json"))
@@ -204,7 +206,7 @@ enum SessionStore {
                 let settings = (try? Data(contentsOf: framesDir(bottle).appending(path: "\(game.exeName).json")))
                     .flatMap { try? JSONDecoder().decode(SessionSettings.self, from: $0) }
                 guard var s = FrameLog.session(times: FrameLog.times(from: data), date: date, settings: settings) else { continue }
-                if let about { s.build = about.build; s.screen = about.screen }
+                if let about { s.build = about.build; s.screen = about.screen; s.saving = about.saving }
                 var all = load(game.id)
                 guard !all.contains(where: { $0.date == s.date }) else { continue }
                 all.append(s)

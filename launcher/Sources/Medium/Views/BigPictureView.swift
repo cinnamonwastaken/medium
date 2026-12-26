@@ -65,7 +65,10 @@ struct BigPictureView: View {
         .background { Chosen(selection: selection) { ending = nil } }
         .task(id: ending) { if ending != nil, (try? await Task.sleep(for: .seconds(4))) != nil { ending = nil } }
         // A row that ran empty is gone from the bar: on to the first one.
-        .onChange(of: shelves, initial: true) { if !shelves.contains(shelf) { show(.recent) } }
+        .onChange(of: shelves, initial: true) {
+            if !shelves.contains(shelf) { show(.recent) }
+            if case .shelf(let s) = spot, !shelves.contains(s) { spot = .shelf(shelf) }
+        }
     }
 
     private func title(_ s: Shelf) -> String {
@@ -157,7 +160,7 @@ private struct BigShowcase: View {
         let chosen = entries.first { $0.id == selection.id }
         VStack(spacing: 10) {
             CoverFlow(entries: entries, selection: selection, height: height, hasKeys: hasKeys, open: open)
-            Text(chosen?.name ?? " ").font(.ui(46, .bold)).lineLimit(1).contentTransition(.identity).padding(.horizontal, 80)
+            Text(selection.note ?? chosen?.name ?? " ").font(.ui(46, .bold)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.identity).padding(.horizontal, 80)
             Text(chosen.map(state) ?? " ").font(.ui(18)).foregroundStyle(QuietStyle()).lineLimit(1)
                 .opacity(selection.moving ? 0 : 1)
                 .animation(.smooth(duration: 0.25), value: selection.moving)
@@ -316,7 +319,7 @@ struct PadHint: View {
     var body: some View {
         let pad = ControllerMonitor.shared.pads.first
         HStack(spacing: 10) {
-            Text(Self.word(key, style: style ?? pad?.style, swapped: swapped ?? pad.map { PadInput.shared.swapped.contains($0.name) } ?? false)).font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
+            Text(Self.word(key, style: style ?? pad?.style ?? (ControllerMonitor.hasPad ? .xbox : nil), swapped: swapped ?? pad.map { PadInput.shared.swapped.contains($0.name) } ?? false)).font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
                 .padding(.horizontal, 10).frame(minWidth: 30, minHeight: 30)
                 .background(.white.opacity(0.9), in: Capsule())
             Text(text).font(.ui(17, .medium)).foregroundStyle(.white.opacity(0.85))

@@ -2,7 +2,7 @@ import Foundation
 
 /// A game's files for a phone that plays it by itself. Only what lies inside the game's own folder.
 struct PhoneFiles: Sendable {
-    struct Entry: Sendable { var path: String; var size: Int64 }
+    struct Entry: Sendable { var path: String; var size: Int64; var date: Int64 = 0 }
     var root: URL
     var list: [Entry]
     var exe: String
@@ -33,7 +33,7 @@ struct PhoneFiles: Sendable {
         var list: [Entry] = []
         for case let path as String in e {
             guard let v = e.fileAttributes, v[.type] as? FileAttributeType == .typeRegular, !path.hasSuffix(".DS_Store") else { continue }
-            list.append(Entry(path: path, size: (v[.size] as? NSNumber)?.int64Value ?? 0))
+            list.append(Entry(path: path, size: (v[.size] as? NSNumber)?.int64Value ?? 0, date: Int64((v[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)))
         }
         let at = exe?.standardizedFileURL.path ?? ""
         return list.isEmpty ? nil : PhoneFiles(root: root, list: list, exe: at.hasPrefix(base) ? String(at.dropFirst(base.count)) : "")
@@ -47,6 +47,6 @@ struct PhoneFiles: Sendable {
         defer { close(fd) }
         var d = Data(count: size)
         let got = d.withUnsafeMutableBytes { pread(fd, $0.baseAddress!, size, at) }
-        return got < 0 ? nil : d.prefix(got)
+        return got == size ? d : nil   // the file has changed: a short piece would shift everything after it
     }
 }

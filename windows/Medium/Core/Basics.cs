@@ -56,7 +56,7 @@ public static class Paths
     public static string File(string name) => Path.Combine(Home, name);
 
     /// <summary>Written beside the old file first: a crash or a full disk never leaves half a file.</summary>
-    public static void Save(string path, byte[] data)
+    public static bool Save(string path, byte[] data)
     {
         try
         {
@@ -65,19 +65,20 @@ public static class Paths
             var fresh = $"{path}.{Guid.NewGuid():N}.new";
             try { System.IO.File.WriteAllBytes(fresh, data); System.IO.File.Move(fresh, path, true); }
             catch { System.IO.File.Delete(fresh); throw; }
+            return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("save", e.Message); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("save", e.Message); return false; }
     }
     /// <summary>Files that exist but could not be read. They hold what the user did, so they are set aside before anything takes their place.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> unread = new();
-    public static void Save<T>(string path, T value)
+    public static bool Save<T>(string path, T value)
     {
         if (unread.ContainsKey(path))
         {
-            try { if (System.IO.File.Exists(path)) System.IO.File.Copy(path, path + ".bad", true); unread.TryRemove(path, out _); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("save", $"{Path.GetFileName(path)} is left alone: {e.Message}"); return; }
+            try { if (System.IO.File.Exists(path)) System.IO.File.Copy(path, $"{path}.{DateTime.Now:yyyyMMdd-HHmmss-fff}.bad"); unread.TryRemove(path, out _); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("save", $"{Path.GetFileName(path)} is left alone: {e.Message}"); return false; }
         }
-        Save(path, JsonSerializer.SerializeToUtf8Bytes(value, Json.Options));
+        return Save(path, JsonSerializer.SerializeToUtf8Bytes(value, Json.Options));
     }
     public static T? Load<T>(string path) where T : class
     {
@@ -139,7 +140,7 @@ public static class Opener
     public static bool Open(string address)
     {
         if (!Allowed(address)) return false;
-        try { Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose(); return true; }
+        try { Boost.Plainly(() => Process.Start(new ProcessStartInfo(address) { UseShellExecute = true }))?.Dispose(); return true; }
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("open", e.Message); return false; }
     }
 

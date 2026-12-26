@@ -17,7 +17,7 @@ if [ "${1:-}" != "--only" ]; then
     -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DCMAKE_INSTALL_PREFIX="$R/deps"
   ninja -C "$R/obj/freetype" install
   # Wine with Medium's changes for Android.
-  if [ ! -d "$R/src/wine" ]; then git clone -q --depth 1 -b "$WINE_TAG" "$WINE_REPO" "$R/src/wine"; git -C "$R/src/wine" apply "$ROOT/patches/wine/0002-android-run-inside-an-app-vulkan-aaudio-touch.patch"; fi
+  if [ ! -d "$R/src/wine" ]; then git clone -q --depth 1 -b "$WINE_TAG" "$WINE_REPO" "$R/src/wine"; for p in "$ROOT"/patches/wine/000[23]-android-*.patch; do git -C "$R/src/wine" apply "$p"; done; fi
   mkdir -p "$R/obj/wine"
   ( cd "$R/obj/wine"
     export CC="$NB/aarch64-linux-android$API-clang" CXX="$NB/aarch64-linux-android$API-clang++" AR="$NB/llvm-ar" RANLIB="$NB/llvm-ranlib" STRIP="$NB/llvm-strip" READELF="$NB/llvm-readelf" OBJDUMP="$NB/llvm-objdump"
@@ -45,7 +45,7 @@ fi
 [ -s "$L/wine/aarch64-windows/xtajit64.dll" ] || { echo "no engine in $E: run without --only pack first" >&2; exit 1; }
 mkdir -p "$OUT"
 {
-  for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
+  for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 and 0003 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
            "DXVK 3.2.1|$R/src/dxvk/LICENSE" "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
     [ -s "${p#*|}" ] || { echo "licence missing: ${p#*|}" >&2; exit 1; }; printf '%s\n\n' "${p%%|*}"; cat "${p#*|}"; printf '\n\n\n'
   done

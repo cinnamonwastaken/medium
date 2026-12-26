@@ -52,6 +52,7 @@ enum SteamAuth {
             Keychain.write(access, account: "access")
             UserDefaults.standard.set(steamID, forKey: "steamID")
             UserDefaults.standard.set(r["account_name"] as? String ?? "", forKey: "steamAccount")
+            await MainActor.run { community = nil; communityAsked = .distantPast }
             return .approved(account: r["account_name"] as? String ?? "", steamID: steamID)
         }
         if let url = r["new_challenge_url"] as? String, !url.isEmpty { return .newCode(url, client: r["new_client_id"] as? String) }
@@ -77,6 +78,8 @@ enum SteamAuth {
             do { token = try await renewWebSession(refresh, steamID: sid) } catch { offline = isOffline(error) }
         }
         guard let token else { return (nil, offline) }
+        // Signed out or in anew meanwhile: the old account's token must not come back.
+        guard Keychain.read(account: "refresh") == refresh else { return (nil, false) }
         Keychain.write(token, account: "access")
         return (token, false)
     }
@@ -127,7 +130,9 @@ enum SteamAuth {
         guard communityAsked.timeIntervalSinceNow < -600 else { return nil }
         communityAsked = .now
         guard let refresh = await Task.detached(operation: { Keychain.read(account: "refresh") }).value, let sid = jwtSubject(refresh) else { return nil }
-        community = try? await renewWebSession(refresh, steamID: sid, site: "https://steamcommunity.com/")
+        let token = try? await renewWebSession(refresh, steamID: sid, site: "https://steamcommunity.com/")
+        guard await Task.detached(operation: { Keychain.read(account: "refresh") }).value == refresh else { return nil }
+        community = token
         return community
     }
     @MainActor private static var community: String?

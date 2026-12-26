@@ -102,6 +102,21 @@ import Testing
         #expect(log.week("a").count == 7 && log.week("a").last?.minutes == 30)
         #expect(log.games().map(\.key) == ["a", "b"])
         #expect(PlayLog.day(at(3, 12), berlin) == "2026-12-03")
+        var japan = Calendar(identifier: .japanese); japan.timeZone = berlin.timeZone
+        #expect(PlayLog.day(at(3, 12), japan) == "2026-12-03")
+    }
+
+    @Test func countsShortRoundsAndParts() {
+        let log = PlayLog(file: FileManager.default.temporaryDirectory.appending(path: "playlog-\(UUID()).json")), t = SuspendingClock.now
+        func seconds(_ k: String) -> Int { log.days.values.reduce(0) { $0 + ($1[k] ?? 0) } }
+        log.count(next: ["a"], now: t)
+        for i in 1...10 { log.count(next: ["a"], now: t + .milliseconds(500 * i)) }   // half seconds add up
+        #expect(seconds("a") == 5)
+        log.count(next: ["a", "b"], now: t + .seconds(20))
+        log.count(next: nil, now: t + .seconds(50))   // over before a whole minute
+        #expect(seconds("a") == 50 && seconds("b") == 30)
+        log.count(next: ["a"], now: t + .seconds(60)); log.count(next: nil, now: t + .seconds(6000))
+        #expect(seconds("a") == 140)   // never more than a round and a half at once
     }
 }
 

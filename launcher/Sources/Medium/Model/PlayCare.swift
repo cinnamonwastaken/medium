@@ -23,8 +23,11 @@ struct HeatGuard: Equatable {
     /// nil = nothing to do.
     private(set) var limit: Int?
     private var changed = Date.distantPast
-    /// Longer after every round that got hot again, so it does not swing back and forth.
+    /// Longer each time it gets hot again soon after, so it does not swing back and forth; after a long cool stretch it starts over.
     private var patience: TimeInterval = 180
+
+    /// Serious heat only takes what lies above this: macOS slows the chips itself when it must. Below it only at the critical level.
+    static let floor = 55
 
     /// `base`: what the game may do anyway, 0 = no limit. Returns whether the limit changed.
     mutating func step(_ heat: ProcessInfo.ThermalState, base: Int, limits: [Int], now: Date = .now) -> Bool {
@@ -34,8 +37,8 @@ struct HeatGuard: Equatable {
             if let low = steps.first, low < at { limit = low; changed = now }
         case .serious:
             // Heat takes a while to follow: a minute between two steps.
-            if limit == nil || now.timeIntervalSince(changed) >= 60, let next = steps.last(where: { $0 < at }) {
-                if limit == nil, changed != .distantPast { patience = min(patience * 2, 1440) }
+            if limit == nil || now.timeIntervalSince(changed) >= 60, let next = steps.last(where: { $0 < at && $0 >= Self.floor }) {
+                if limit == nil, changed != .distantPast { patience = now.timeIntervalSince(changed) > 1800 ? 180 : min(patience * 2, 720) }
                 limit = next; changed = now
             }
         case .nominal:
@@ -53,6 +56,7 @@ struct HeatGuard: Equatable {
 /// else of Medium's takes the network or the disk meanwhile.
 @MainActor final class PlayCare {
     private struct Round {
+        let id = UUID()
         var bottle: Bottle
         /// What DXMT was started with; it can only be lowered from there.
         var started: Int
@@ -84,7 +88,14 @@ struct HeatGuard: Equatable {
         r.programs = [game.exeName]
         r.written = Self.target(base: r.started, heat: nil, power: power, screen: nil)
         let (n, p) = (r.written, r.programs)
-        await Task.detached { Self.write(n, for: p, in: bottle) }.value
+        // What an earlier run left there, should Medium have ended before the game: its programs may have other names than the one started.
+        let others = Set(rounds.filter { $0.key != game.id && $0.value.bottle.id == bottle.id }.flatMap { $0.value.programs })
+        await Task.detached {
+            let dir = Self.file("", bottle)
+            let old = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+            Self.write(0, for: Set(old).subtracting(others), in: bottle)
+            Self.write(n, for: p, in: bottle)
+        }.value
         rounds[game.id] = r
     }
 
@@ -129,7 +140,7 @@ struct HeatGuard: Equatable {
 
     private func lookOnce() async {
         guard let store, store.usesRosetta, RosettaRuntime.hasLiveLimit else { return }
-        let power = PowerState.current, heat = ProcessInfo.processInfo.thermalState, limits = Preferences.fpsChoices()
+        let power = PowerState.current, heat = ProcessInfo.processInfo.thermalState, limits = Preferences.fpsChoices(on: .main)
         for (id, var r) in rounds where store.isRunning(id) {
             guard let g = store.games.first(where: { $0.id == id }) else { continue }
             let screen = Preferences.Care.screens.isOn && g.screen != nil && g.screen != Self.screen ? g.screens[Self.screen]?.fpsLimit : nil
@@ -139,23 +150,55 @@ struct HeatGuard: Equatable {
             let folder = g.steamAppID.flatMap { store.steamInstalled[$0]?.installDir } ?? URL(filePath: g.exePath).deletingLastPathComponent()
             var n = Self.target(base: r.started, heat: r.heat.limit, power: power, screen: screen)
             if let mine = chosen[id] { n = [n, mine].filter { $0 > 0 }.min() ?? 0; if r.started > 0, n >= r.started { n = 0 } }
-            let (b, known, before, now) = (r.bottle, r.programs, r.written, n)
+            let (b, known, before, now, others) = (r.bottle, r.programs, r.written, n, store.otherPrograms(than: g))
             // The program that draws is not always the one that was started (launchers).
             let programs = await Task.detached(priority: .utility) { () -> Set<String> in
-                let all = known.union(WindowsProcess.belonging(to: folder, exe: g.exeName, in: WindowsProcess.all(in: b)).map(\.exeName))
+                let all = known.union(WindowsProcess.belonging(to: folder, exe: g.exeName, others: others, in: WindowsProcess.all(in: b)).map(\.exeName))
                 if now != before || all != known { Self.write(now, for: all, in: b) }
                 return all
             }.value
             if n != before { SessionStore.forget(g, bottle: b) }   // a round with two limits says nothing about either
             r.programs = programs; r.written = n
-            if rounds[id] != nil { rounds[id] = r }
+            if rounds[id]?.id == r.id { rounds[id] = r }
         }
     }
+
+    /// Medium ends while a game goes on: nobody would lift the limit again. Only what the user chose stays.
+    func letGo() {
+        for (id, r) in rounds where r.written > 0 {
+            let mine = chosen[id] ?? 0
+            Self.write(mine > 0 && (r.started == 0 || mine < r.started) ? mine : 0, for: r.programs, in: r.bottle)
+        }
+        // The running game has read this file already; one started from Steam's own window later must not take it over.
+        for b in Dictionary(grouping: rounds.values, by: \.bottle.id).values.compactMap(\.first?.bottle) { Self.freeConfig(b) }
+    }
+
+    private nonisolated static func freeConfig(_ b: Bottle) {
+        try? ProfileEnvironment.writeDXMTConfig(GameProfile(), power: PowerState(onBattery: false, lowPowerMode: false, displayMaxFPS: 60), in: b)
+    }
+
+    private var freeing: Task<Void, Never>?
+    /// Waited for before a start sets Retina, so that the end of the last game cannot undo it.
+    func freed() async { await freeing?.value }
 
     private func end(_ store: LibraryStore) {
         let old = rounds.filter { !store.launching.contains($0.key) }
         for id in old.keys { rounds[id] = nil; chosen[id] = nil }
-        Task.detached(priority: .utility) { for r in old.values { Self.write(0, for: r.programs, in: r.bottle) } }
+        // A game started in Steam's own window reads the same file: the last game's limit is not its business.
+        let busy = Set(rounds.values.map(\.bottle.id)).union(store.games.filter { store.launching.contains($0.id) }.map(\.bottleID))
+        if !old.isEmpty {
+            let before = freeing
+            freeing = Task.detached(priority: .utility) {
+                await before?.value
+                for r in old.values {
+                    Self.write(0, for: r.programs, in: r.bottle)
+                    guard !busy.contains(r.bottle.id) else { continue }
+                    Self.freeConfig(r.bottle)
+                    // Retina is a value of the bottle: it would stay for the next game too.
+                    try? await RosettaRuntime.applyRetina(false, bottle: r.bottle)
+                }
+            }
+        }
         let again = quietSteam
         quietSteam = []
         if !again.isEmpty { Task { await store.prestartSteam(only: again) } }

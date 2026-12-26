@@ -131,6 +131,15 @@ public class LibraryTests : InFolder
         var g = Assert.Single(Library.Merge([G("steam:1")], [], notes));
         Assert.Equal((2, 620, "c.png", true), (g.Minutes, g.SteamId!.Value, g.Cover!, g.Installed));
     }
+    [Fact] public void Old_shortcuts_get_their_program_and_keep_their_notes()
+    {
+        List<Library.Own> own = [new() { Id = "own:a", Name = "Mine", Exe = "a.lnk" }, new() { Id = "own:b", Name = "Lost", Exe = "b.lnk" }];
+        var behind = new Dictionary<string, (string, string, string?)> { ["a.lnk"] = ("game.exe", "-x", "dir"), ["b.lnk"] = ("b.lnk", "", null) };
+        Assert.True(Library.Follow(own, behind));
+        Assert.Equal(("own:a", "Mine", "game.exe", "-x", "dir"), (own[0].Id, own[0].Name, own[0].Exe, own[0].Arguments, own[0].Work));
+        Assert.Equal("b.lnk", own[1].Exe);
+        Assert.False(Library.Follow(own, behind));
+    }
     [Fact] public void An_own_program_that_is_gone_counts_as_not_installed() => Assert.False(Assert.Single(Library.Merge([], [], new() { Own = [new() { Id = "own:a", Name = "x", Exe = "/gone.exe" }] })).Installed);
     [Theory] [InlineData("Pok\u00C3\u00A9 Game\u00C2\u00AE", "Poké Game")] [InlineData("Café Zoë", "Café Zoë")] [InlineData("Über™", "Über")] [InlineData("Ори", "Ори")]
     public void Names_in_the_wrong_alphabet_are_mended(string name, string right) => Assert.Equal(right, Library.Mended(name));
@@ -206,6 +215,21 @@ public class BoostTests : InFolder
     {
         Assert.False(Boost.Guarded(Dir)); Put("game/bin/EasyAntiCheat/x.dll", ""); Assert.True(Boost.Guarded(Dir)); Assert.False(Boost.Guarded(null));
     }
+    [Theory] [InlineData("bin/GameGuard/x.des")] [InlineData("XIGNCODE/x.xem")] [InlineData("bin/x3.xem")]
+    public void GameGuard_and_XIGNCODE_count_as_protection(string file) { Put(file, ""); Assert.True(Boost.Guarded(Dir)); }
+    [Fact] public void Medium_stands_up_while_it_starts_something()
+    {
+        Assert.Equal(7, Boost.Plainly(() => 7));
+        if (!OperatingSystem.IsWindows()) return;
+        using var me = System.Diagnostics.Process.GetCurrentProcess(); var before = me.PriorityClass;
+        try
+        {
+            Boost.Begin();
+            Assert.Equal(System.Diagnostics.ProcessPriorityClass.Normal, Boost.Plainly(() => { me.Refresh(); return me.PriorityClass; }));
+            me.Refresh(); Assert.Equal(System.Diagnostics.ProcessPriorityClass.BelowNormal, me.PriorityClass);
+        }
+        finally { Boost.End(); me.PriorityClass = before; }
+    }
     [Theory] [InlineData(false, System.Diagnostics.ProcessPriorityClass.AboveNormal)] [InlineData(true, System.Diagnostics.ProcessPriorityClass.Normal)]
     public void A_running_game_goes_first_until_it_ends(bool guarded, System.Diagnostics.ProcessPriorityClass wanted)
     {
@@ -220,6 +244,7 @@ public class BoostTests : InFolder
             Boost.Lift(new Game { Id = "x", Name = "x", Folder = Dir }, [game.Id, 999_999]);
             game.Refresh(); Assert.Equal(wanted, game.PriorityClass);
             Boost.End(); me.Refresh(); Assert.Equal(System.Diagnostics.ProcessPriorityClass.Normal, me.PriorityClass);
+            game.Refresh(); Assert.Equal(System.Diagnostics.ProcessPriorityClass.Normal, game.PriorityClass);
         }
         finally { Boost.End(); game.Kill(); me.PriorityClass = before; }
     }
@@ -260,10 +285,25 @@ public class ShopTests
         Assert.Equal(["Zero", "One"], a.Select(x => x.Name));
         Assert.DoesNotContain("spoiler", a[1].Detail); Assert.EndsWith("/d", a[1].Icon);
     }
+    [Fact] public void With_nothing_unlocked_the_pictures_are_grey()
+    {
+        var all = J("""{"response":{"achievements":[{"internal_key":1,"localized_name":"One","icon":"c","icon_gray":"d"}]}}""");
+        Assert.EndsWith("/d", Assert.Single(SteamShop.ParseAchievements(all, J("""{"response":{}}"""), 620)).Icon);
+        // Without an answer about the user there is nothing to tell apart.
+        Assert.EndsWith("/c", Assert.Single(SteamShop.ParseAchievements(all, null, 620)).Icon);
+    }
     [Fact] public void News_lose_their_markup()
     {
         var n = SteamShop.ParseNews(J("""{"appnews":{"newsitems":[{"gid":"1","title":" Patch ","date":1700000000,"contents":"[h1]Hi[/h1] [img]{STEAM_CLAN_IMAGE}/x.png[/img][b]there[/b] &amp; all","tags":["patchnotes"]}]}}"""), 5)!;
         Assert.Equal("Hi there & all", n[0].Text); Assert.True(n[0].Patch);
+    }
+    [Fact] public void Dollars_in_the_money_of_a_country()
+    {
+        Text.Use("de"); Assert.All(PriceRegion.Currencies.Keys, c => Assert.False(PriceRegion.Name(c) == c)); Assert.Equal("Österreich", PriceRegion.Name("AT")); Text.Use("en"); Assert.Equal("Austria", PriceRegion.Name("AT"));
+        var r = Rates.Parse("<Cube currency='USD' rate='1.25'/><Cube currency='GBP' rate='0.8'/><Cube currency='X' rate='1'/>")!;
+        Assert.Equal(2, r.Count); Assert.Equal(0.8, Rates.PerDollar("EUR", r)!.Value, 6); Assert.Equal(0.64, Rates.PerDollar("GBP", r)!.Value, 6); Assert.Null(Rates.PerDollar("UAH", r)); Assert.Null(Rates.Parse("<html>"));
+        Assert.Equal("$10.00", PriceRegion.Money(10, "UAH", null)); Assert.Equal("≈ 8,00\u00a0€", PriceRegion.Money(10, "EUR", 0.8)); Assert.Equal("$10.00", PriceRegion.Money(10, "USD", 1)); Assert.Equal("≈ £6.40", PriceRegion.Money(10, "GBP", 0.64).Replace(',', '.'));
+        Assert.Equal("EUR", PriceRegion.Currencies["SE"]); Assert.Equal("PLN", PriceRegion.Currencies["PL"]); Assert.Equal(PriceRegion.Currencies.Count, PriceRegion.Choices.Count());
     }
     [Fact] public void CheapShark_gifts_are_new_and_open_through_its_link()
     {
@@ -273,6 +313,8 @@ public class ShopTests
         var g = Assert.Single(all);
         Assert.Equal("gift", g.Name); Assert.Equal("$9.99", g.Before); Assert.Null(g.Wide);
         Assert.Equal("https://www.cheapshark.com/redirect?dealID=a%2B1", g.Link);
+        // CheapShark numbers the game, not the store's copy of it.
+        Assert.Equal([Store.Epic, Store.Gog], Offers.ParseShark(J($"[{D("25", "both", "0.00", 1_900_000)},{D("7", "both", "0.00", 1_900_000)}]"), now)!.Select(o => o.Store));
     }
 }
 
@@ -373,7 +415,7 @@ public class KeepingTests : InFolder
         var p = Put("library.json", "{ damaged");
         Assert.Null(Paths.Load<Library.Notes>(p));
         Paths.Save(p, new Library.Notes { Favorites = ["a"] });
-        Assert.Equal("{ damaged", File.ReadAllText(p + ".bad")); Assert.Equal(["a"], Paths.Load<Library.Notes>(p)!.Favorites);
+        Assert.Equal("{ damaged", File.ReadAllText(Assert.Single(Directory.GetFiles(Dir, "library.json.*.bad")))); Assert.Equal(["a"], Paths.Load<Library.Notes>(p)!.Favorites);
     }
     [Fact] public void A_locked_file_is_not_overwritten()
     {
@@ -385,6 +427,7 @@ public class KeepingTests : InFolder
     [Fact] public void With_a_store_missing_free_games_are_asked_for_again_soon()
     {
         Assert.Equal(TimeSpan.FromHours(1), Offers.Keep(new([], []))); Assert.Equal(TimeSpan.FromMinutes(1), Offers.Keep(new([], [Store.Epic])));
+        Assert.Equal(TimeSpan.FromMinutes(1), Offers.Keep(new([], [], Dollars: true)));
     }
 }
 
@@ -481,7 +524,8 @@ public class PhoneTests
             var f = PhoneFiles.Read(dir, Path.Combine(dir, "g.exe"))!;
             Assert.Equal("g.exe", f.Exe); Assert.Equal(["Data/a.txt", "g.exe"], f.List.Select(x => x.Path).Order());
             var n = f.List.FindIndex(x => x.Path == "Data/a.txt");
-            Assert.Equal("ell"u8.ToArray(), await f.Piece(n, 1, 3)); Assert.Equal("o"u8.ToArray(), await f.Piece(n, 4, 100)); Assert.Null(await f.Piece(9, 0, 1)); Assert.Null(await f.Piece(n, 0, 2 << 20));
+            Assert.Equal(new DateTimeOffset(File.GetLastWriteTimeUtc(Path.Combine(dir, "Data", "a.txt"))).ToUnixTimeSeconds(), f.List[n].Date);
+            Assert.Equal("ell"u8.ToArray(), await f.Piece(n, 1, 3)); Assert.Equal("o"u8.ToArray(), await f.Piece(n, 4, 1)); Assert.Empty((await f.Piece(n, 4, 100))!); Assert.Null(await f.Piece(9, 0, 1)); Assert.Null(await f.Piece(n, 0, 2 << 20));
         }
         finally { Directory.Delete(dir, true); }
     }
@@ -560,10 +604,239 @@ public class PhoneTests
         }
         finally { s.Stop(); }
     }
+    [Fact] public void A_damaged_list_of_phones_is_cleaned()
+    {
+        var p = new Phone("a", "A", [1], DateTime.UtcNow);
+        Assert.Equal([p], PhoneServer.Usable([p, p with { Name = "again" }, null, p with { Id = null! }]));
+    }
+    [Fact] public void Silent_lines_do_not_keep_a_phone_out()
+    {
+        var s = new PhoneServer(0); s.Know([], secret); Assert.True(s.Start());
+        var silent = new List<System.Net.Sockets.TcpClient>();
+        try
+        {
+            for (var i = 0; i < 20; i++) silent.Add(new("127.0.0.1", s.Bound));
+            using var a = new Fake(s.Bound); Assert.Equal("windows", a.Greet(secret, true).At("platform").Str());
+        }
+        finally { foreach (var c in silent) c.Dispose(); s.Stop(); }
+    }
     [Fact] public void Friends_come_in_the_order_people_look_for_them()
     {
         var f = SteamAccount.ParseFriends(Json.Parse("""{"response":{"accounts":[{"public_data":{"steamid":"1","persona_name":"A","sha_digest_avatar":"AQIDBAUGBwgJCgsMDQ4PEBESExQ="},"private_data":{"persona_state":1,"game_id":"1145360","game_extra_info":"Hades"}},{"public_data":{"steamid":"2","persona_name":"B"},"private_data":{"persona_state":0,"last_seen_online":99}},{"public_data":{"steamid":"3"}}]}}"""u8.ToArray()));
         Assert.Equal([0, 3], f.Select(x => x.State)); Assert.Equal(1145360, f[0].App); Assert.Equal(99, f[1].Seen);
         Assert.Equal("https://avatars.fastly.steamstatic.com/0102030405060708090a0b0c0d0e0f1011121314_full.jpg", f[0].Avatar);
+    }
+}
+
+public class UpdateTests : InFolder
+{
+    private const string Sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    private static byte[] Json(string version = "1.0.4", string file = "Medium-Windows.zip", string size = "10", string sha = Sha, int format = 1) =>
+        Encoding.UTF8.GetBytes($"{{\"format\":{format},\"notes\":{{\"en\":\"New\",\"de\":\"Neu\"}},\"windows\":{{\"version\":\"{version}\",\"file\":\"{file}\",\"size\":{size},\"sha256\":\"{sha}\"}}}}");
+
+    [Theory] [InlineData("1.0.10", "1.0.9", true)] [InlineData("1.1", "1.0.9", true)] [InlineData("2.0.0", "1.9.9", true)] [InlineData("1.0.3", "1.0.3", false)] [InlineData("1.0.3.0", "1.0.3", false)]
+    [InlineData("1.0.2", "1.0.3", false)] [InlineData("v2", "1.0.3", false)] [InlineData("1.-1", "1.0.3", false)] [InlineData("", "1.0.3", false)] [InlineData("9.9.9.9.9", "1.0.3", false)] [InlineData(null, "1.0.3", false)]
+    public void Compares_versions_as_numbers(string? offered, string than, bool newer) => Assert.Equal(newer, Updates.Newer(offered, than));
+
+    [Fact] public void Looks_once_a_day_at_most()
+    {
+        var now = new DateTime(2026, 12, 26, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(Updates.Due(null, now));
+        Assert.False(Updates.Due(now.AddHours(-23), now));
+        Assert.True(Updates.Due(now.AddHours(-24), now));
+        Assert.False(Updates.Due(now.AddHours(2), now));   // the clock was set back a little
+        Assert.True(Updates.Due(now.AddDays(40), now));    // and far: not stopped for good
+    }
+
+    [Fact] public void Reads_the_release_file()
+    {
+        var r = Updates.Parse(Json())!;
+        Assert.Equal(("1.0.4", 10L, Sha, "New", "Neu"), (r.Version, r.Size, r.Sha256, r.NotesEn, r.NotesDe));
+        Assert.NotNull(Updates.Parse([0xEF, 0xBB, 0xBF, .. Json()]));
+    }
+    [Fact] public void Refuses_damaged_large_or_strange_release_files()
+    {
+        foreach (var bad in new[] { Json(format: 2), Json(file: "Medium.dmg"), Json(file: "../Medium-Windows.zip"), Json(file: "https://evil.example/Medium-Windows.zip"), Json(size: "0"), Json(size: "-5"), Json(size: "2000000000"),
+            Json(size: "\"many\""), Json(sha: "abc"), Json(sha: new string('g', 64)), Json(version: "latest"), Json()[..40], "[1,2]"u8.ToArray(), "{}"u8.ToArray(), "<html>"u8.ToArray(),
+            "{\"format\":1,\"format\":1}"u8.ToArray(), [.. Json(), .. new byte[70_000].Select(_ => (byte)' ')] })
+            Assert.Null(Updates.Parse(bad));
+        Assert.Null(Updates.Parse(null));
+    }
+
+    [Theory] [InlineData("https://github.com/a", true)] [InlineData("https://release-assets.githubusercontent.com/a?x=1", true)] [InlineData("http://github.com/a", false)] [InlineData("https://github.com.evil.example/a", false)]
+    [InlineData("https://evilgithubusercontent.com/a", false)] [InlineData("https://githubusercontent.com/a", false)] [InlineData("https://me@github.com/a", false)] [InlineData("https://github.com:444/a", false)]
+    public void Trusts_only_GitHub(string address, bool trusted) => Assert.Equal(trusted, Updates.Trusted(new Uri(address)));
+
+    private sealed class Server(Func<Uri, HttpResponseMessage> answer) : HttpMessageHandler
+    {
+        public List<HttpRequestMessage> Asked { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken stop) { Asked.Add(request); return Task.FromResult(answer(request.RequestUri!)); }
+    }
+    private static HttpResponseMessage Ok(byte[] body) => new(System.Net.HttpStatusCode.OK) { Content = new ByteArrayContent(body) };
+    private static HttpResponseMessage To(string where) { var r = new HttpResponseMessage(System.Net.HttpStatusCode.Found); r.Headers.Location = new Uri(where); return r; }
+
+    [Fact] public async Task Follows_GitHub_and_nobody_else_and_says_nothing_about_the_PC()
+    {
+        var good = new Server(u => u.Host == "github.com" ? To("https://objects.githubusercontent.com/x") : Ok(Json()));
+        Assert.Equal("1.0.4", (await Updates.Look(Updates.Client(good)))!.Value.Release.Version);
+        Assert.Equal(Updates.Project + "medium-update.json", good.Asked[0].RequestUri!.ToString());
+        Assert.All(good.Asked, q => Assert.Equal(["User-Agent: Medium"], q.Headers.Select(h => $"{h.Key}: {string.Join(" ", h.Value)}")));
+        var away = new Server(u => u.Host == "github.com" ? To("https://evil.example/x") : Ok(Json()));
+        Assert.Null(await Updates.Look(Updates.Client(away)));
+        Assert.Single(away.Asked);
+        Assert.Null(await Updates.Look(Updates.Client(new Server(_ => To("https://github.com/again")))));
+        Assert.Null(await Updates.Look(Updates.Client(new Server(_ => new(System.Net.HttpStatusCode.NotFound)))));
+        Assert.Null(await Updates.Look(Updates.Client(new Server(_ => Ok(new byte[100_000])))));
+        Assert.Null(await Updates.Look(Updates.Client(new Server(_ => throw new HttpRequestException("no network")))));
+    }
+
+    [Fact] public async Task Keeps_a_download_only_with_the_right_size_and_checksum()
+    {
+        var body = Encoding.UTF8.GetBytes("the package");
+        var release = new Release("1.0.4", body.Length, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(body)), "", "");
+        var path = Path.Combine(Dir, "u", "Medium-Windows.zip");
+        var server = Updates.Client(new Server(_ => Ok(body)));
+        var part = 0.0;
+        Assert.True(await Updates.Download(release, path, p => part = p, default, server));
+        Assert.Equal((1.0, "the package"), (part, File.ReadAllText(path)));
+        foreach (var bad in new[] { release with { Sha256 = Sha }, release with { Size = 5 }, release with { Size = 500 } })
+        {
+            Assert.False(await Updates.Download(bad, path, _ => { }, default, server));
+            Assert.False(File.Exists(path));
+        }
+        Assert.False(await Updates.Download(release, path, _ => { }, new CancellationToken(true), server));
+        Assert.False(File.Exists(path));
+    }
+
+    private string Zip(params string[] names)
+    {
+        var path = Path.Combine(Dir, Guid.NewGuid().ToString("N") + ".zip");
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        foreach (var n in names) { var e = zip.CreateEntry(n); if (!n.EndsWith('/')) { using var w = new StreamWriter(e.Open()); w.Write(n); } }
+        return path;
+    }
+    [Fact] public void Unpacks_only_the_expected_files()
+    {
+        const string f = "Medium for Windows/";
+        var into = Path.Combine(Dir, "out");
+        var exe = Updates.Unpack(Zip(f, f + "Medium.exe", f + "Licenses.txt", f + "extra.dll"), into);
+        Assert.Equal(Path.Combine(into, "Medium.exe"), exe);
+        Assert.Equal(["Licenses.txt", "Medium.exe"], Directory.GetFiles(into).Select(Path.GetFileName).Order());
+        foreach (var bad in new[] { Zip(f + "Licenses.txt"), Zip("Medium.exe"), Zip(f + "Medium.exe", f + "../evil.exe"), Zip(f + "Medium.exe", "/evil.exe"), Zip(f + "Medium.exe", f + "a/b.txt"),
+            Zip(f + "Medium.exe", f + "a\\b.txt"), Zip(f + "Medium.exe", f + "medium.EXE"), Zip(f + "Medium.exe", f + ".."), Put("broken.zip", "not a zip") })
+            Assert.Null(Updates.Unpack(bad, Path.Combine(Dir, "bad")));
+        Assert.False(File.Exists(Path.Combine(Dir, "evil.exe")));
+    }
+
+    [Fact] public void Takes_only_a_64_bit_Windows_program_of_the_promised_version()
+    {
+        // Medium's own library carries the same kind of version resource; only the processor in its header differs.
+        var data = File.ReadAllBytes(typeof(Updates).Assembly.Location);
+        var path = Path.Combine(Dir, "p.exe");
+        File.WriteAllBytes(path, data);
+        Assert.False(Updates.IsProgram(path, Updates.Current));
+        var pe = BitConverter.ToInt32(data, 0x3C);
+        data[pe + 4] = 0x64; data[pe + 5] = 0x86;
+        File.WriteAllBytes(path, data);
+        Assert.True(Updates.IsProgram(path, Updates.Current));
+        Assert.False(Updates.IsProgram(path, "99.0.0"));
+        Assert.False(Updates.IsProgram(Put("text.exe", "MZ but nothing else"), Updates.Current));
+        Assert.False(Updates.IsProgram(Path.Combine(Dir, "gone.exe"), Updates.Current));
+    }
+
+    private (string Exe, string Fresh) Two() => (Put("app/Medium.exe", "old"), Put("new/Medium.exe", "new"));
+    private string[] Beside() => [.. Directory.GetFiles(Path.Combine(Dir, "app")).Select(f => $"{Path.GetFileName(f)}={File.ReadAllText(f)}").Order(StringComparer.Ordinal)];
+
+    [Fact] public void Swaps_the_exe_and_tidies_at_the_next_start()
+    {
+        var (exe, fresh) = Two();
+        Put("app/Medium.old.exe", "older");
+        Assert.Equal(Swapped.Done, Updates.Swap(exe, fresh, () => true));
+        Assert.Equal(["Medium.exe=new", "Medium.old.exe=old"], Beside());
+        Assert.True(Updates.Tidy(exe, Path.Combine(Dir, "none"), DateTime.UtcNow));
+        Assert.Equal(["Medium.exe=new"], Beside());
+    }
+    [Theory] [InlineData(1, Swapped.NotWritable)] [InlineData(2, Swapped.Failed)] [InlineData(0, Swapped.Failed)]
+    public void Puts_the_old_one_back_when_something_fails(int failing, Swapped expected)
+    {
+        var (exe, fresh) = Two();
+        var n = 0;
+        var result = Updates.Swap(exe, fresh, () => failing != 0, (a, b) => { if (++n == failing) throw new IOException("held"); File.Move(a, b); });
+        Assert.Equal(expected, result);
+        Assert.Equal(["Medium.exe=old"], Beside());
+    }
+    [Fact] public void A_start_that_throws_nothing_but_fails_leaves_the_version_in_use_even_if_putting_back_stumbles()
+    {
+        var (exe, fresh) = Two();
+        var n = 0;
+        Assert.Equal(Swapped.Failed, Updates.Swap(exe, fresh, () => false, (a, b) => { if (++n is 3 or 4) throw new IOException("scanner"); File.Move(a, b); }));
+        Assert.Equal(["Medium.exe=old"], Beside());
+    }
+    [Fact] public void A_folder_that_cannot_be_written_changes_nothing()
+    {
+        var (exe, fresh) = Two();
+        Directory.CreateDirectory(Updates.Beside(exe, "new"));   // the copy beside the exe cannot be made
+        Assert.Equal(Swapped.NotWritable, Updates.Swap(exe, fresh, () => true));
+        Assert.Equal("old", File.ReadAllText(exe));
+    }
+    [Fact] public void Replaces_only_texts_that_are_already_there()
+    {
+        var (exe, _) = Two();
+        Put("app/Licenses.txt", "old"); Put("new/Licenses.txt", "new"); Put("new/Credits.html", "new");
+        Updates.Texts(Path.Combine(Dir, "new"), exe);
+        Assert.Equal(["Licenses.txt=new", "Medium.exe=old"], Beside());
+    }
+}
+
+public class MotionTests
+{
+    [Fact] public void A_page_takes_next_only_after_it_has_stood_for_a_moment()
+    {
+        var g = new StepGuard(); g.Shown(10);
+        Assert.False(g.Next(10)); Assert.False(g.Next(10.59)); Assert.True(g.Next(10.61));
+        g.Shown(12.5);   // still coming in
+        Assert.False(g.Next(12.4)); Assert.False(g.Next(13)); Assert.True(g.Next(13.2));
+    }
+    [Fact] public void The_second_click_of_a_double_click_never_counts()
+    {
+        var g = new StepGuard(); g.Shown(0);
+        Assert.False(g.Next(5, 2)); Assert.False(g.Next(5, 3)); Assert.True(g.Next(5, 1));
+        Assert.False(g.Click(2)); Assert.False(g.Click(3));   // it began before the page was there
+        Assert.True(g.Click(1)); Assert.True(g.Click(2));     // these belong to the page
+        g.Shown(6); Assert.False(g.Click(2));
+    }
+    [Fact] public void Changing_brings_another_opening_each_time()
+    {
+        var last = OpeningStyle.Rise; var seen = new List<OpeningStyle>();
+        for (var n = 0; n < 4; n++) seen.Add(last = Openings.Next(OpeningStyle.Changing, last, true));
+        Assert.Equal([OpeningStyle.Focus, OpeningStyle.Turn, OpeningStyle.Rise, OpeningStyle.Focus], seen);
+        Assert.Equal(OpeningStyle.Turn, Openings.Next(OpeningStyle.Turn, OpeningStyle.Turn, true));
+        Assert.Equal(OpeningStyle.Fade, Openings.Next(OpeningStyle.Rise, OpeningStyle.Focus, false));
+        Assert.Equal(OpeningStyle.Focus, Openings.Next(OpeningStyle.Changing, OpeningStyle.Fade, true));
+    }
+    [Theory] [InlineData(OpeningStyle.Focus)] [InlineData(OpeningStyle.Turn)] [InlineData(OpeningStyle.Rise)] [InlineData(OpeningStyle.Fade)]
+    public void Letters_arrive_in_order_without_bouncing(OpeningStyle s)
+    {
+        for (var t = 0.0; t < 2; t += 0.01)
+            for (var i = 0; i < 6; i++)
+            {
+                var p = Openings.Part(s, t, i);
+                Assert.InRange(p, 0, 1.02);
+                if (i > 0 && p < 0.9) Assert.True(Openings.Part(s, t, i - 1) >= p);
+            }
+        Assert.InRange(Openings.Part(s, Openings.Whole(s, 6), 5), 0.995, 1.005);
+        Assert.True(0.3 + Openings.Whole(s, 6) < 2.4);
+    }
+    [Fact] public void The_old_code_needs_its_order_and_nothing_between()
+    {
+        CodeKey[] right = [CodeKey.Up, CodeKey.Up, CodeKey.Down, CodeKey.Down, CodeKey.Left, CodeKey.Right, CodeKey.Left, CodeKey.Right, CodeKey.B, CodeKey.A];
+        int Hits(IEnumerable<CodeKey> keys) { var c = new OldCode(); return keys.Count(c.Take); }
+        Assert.Equal(1, Hits(right)); Assert.Equal(1, Hits([CodeKey.A, CodeKey.Up, .. right])); Assert.Equal(2, Hits([.. right, .. right]));
+        Assert.Equal(0, Hits([.. right[..9], CodeKey.Other, CodeKey.A])); Assert.Equal(0, Hits([.. right[..8], CodeKey.A, CodeKey.B]));
+    }
+    [Fact] public void Covers_gather_from_the_middle_and_turn_exactly_once()
+    {
+        Assert.Equal(1, CoverFlow.GatherPart(0, 0)); Assert.True(CoverFlow.GatherPart(0.2, 1) > CoverFlow.GatherPart(0.2, -3)); Assert.Equal(1, CoverFlow.GatherPart(0.5, 20), 6);
+        Assert.Equal(0, CoverFlow.WhirlPart(0.2, 0)); Assert.True(CoverFlow.WhirlPart(0.8, 0) > CoverFlow.WhirlPart(0.8, 4)); Assert.Equal(1, CoverFlow.WhirlPart(1.75, 30), 6);
     }
 }

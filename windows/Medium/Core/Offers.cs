@@ -9,12 +9,15 @@ public sealed record Offer(Store Store, string Key, string Name, string? Wide, s
 /// <summary>What is given away right now: Steam's from Steam, Epic's and GOG's from CheapShark. No account, no key.</summary>
 public static class Offers
 {
-    public sealed record Found(List<Offer> Now, List<Store> Missing);
+    /// <summary>Dollars: the bank's rates were missing, so some prices could not be turned into the user's money.</summary>
+    public sealed record Found(List<Offer> Now, List<Store> Missing, bool Dollars = false);
     private static (DateTime At, Found Value)? kept;
 
     public static async Task<Found> Free()
     {
-        if (kept is { } k && DateTime.UtcNow - k.At < Keep(k.Value)) return k.Value;
+        if (kept is { } k && DateTime.UtcNow - k.At < Keep(k.Value) && !(k.Value.Dollars && Rates.PerDollar(PriceRegion.Currency) is not null)) return k.Value;
+        var asked = forgotten;
+        await Rates.Refresh().ConfigureAwait(false);
         var steam = Steam();
         var others = Web.Json("https://www.cheapshark.com/api/1.0/deals?storeID=7,25&upperPrice=0&onSale=1&pageSize=60", 10);
         await Task.WhenAll(steam, others).ConfigureAwait(false);
@@ -22,13 +25,15 @@ public static class Offers
         List<Store> missing = [];
         if (steam.Result is null) missing.Add(Store.Steam);
         if (o is null) missing.AddRange([Store.Epic, Store.Gog]);
-        var found = new Found([.. o ?? [], .. steam.Result ?? []], missing);
-        if (missing.Count < 3) kept = (DateTime.UtcNow, found);
+        var dollars = o is { Count: > 0 } && PriceRegion.Currency != "USD" && Rates.PerDollar(PriceRegion.Currency) is null;
+        var found = new Found([.. o ?? [], .. steam.Result ?? []], missing, dollars);
+        if (missing.Count < 3 && asked == forgotten) kept = (DateTime.UtcNow, found);   // another country meanwhile: not kept
         return found;
     }
-    /// <summary>With a store missing Medium soon asks again.</summary>
-    public static TimeSpan Keep(Found f) => f.Missing.Count == 0 ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1);
-    public static void Forget() => kept = null;
+    /// <summary>With a store or the rates missing Medium soon asks again.</summary>
+    public static TimeSpan Keep(Found f) => f.Missing.Count == 0 && !f.Dollars ? TimeSpan.FromHours(1) : TimeSpan.FromMinutes(1);
+    private static volatile int forgotten;
+    public static void Forget() { forgotten++; kept = null; }
 
     private static async Task<List<Offer>?> Steam()
     {
@@ -52,9 +57,9 @@ public static class Offers
             if (Money(d.At("salePrice").Str()) != 0 || Money(d.At("normalPrice").Str()) is not (> 0) || d.At("lastChange").Num() is not { } at || new DateTimeOffset(now).ToUnixTimeSeconds() - (double)at > 8 * 86400) continue;
             var picture = d.At("thumb").Str();
             found.Add(new(shop, d.At("gameID").Str() ?? id, name, Web.Https(picture) ? picture : null, null, "https://www.cheapshark.com/redirect?dealID=" + id,
-                int.TryParse(d.At("steamAppID").Str(), out var steam) ? steam : null, "$" + d.At("normalPrice").Str(), null));
+                int.TryParse(d.At("steamAppID").Str(), out var steam) ? steam : null, PriceRegion.Money((double)Money(d.At("normalPrice").Str())!.Value), null));
         }
-        return [.. found.DistinctBy(o => o.Key)];
+        return [.. found.DistinctBy(o => (o.Store, o.Key))];
     }
     private static decimal? Money(string? s) => decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : null;
 }

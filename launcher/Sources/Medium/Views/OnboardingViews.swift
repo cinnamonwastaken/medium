@@ -104,26 +104,31 @@ struct WelcomeView: View {
     @Environment(\.lessMotion) private var reduceMotion
     @AppStorage("didOnboard") private var didOnboard = false
     @State private var step = Step.hello
-    @State private var forward = true
     @State private var signedIn = false
     @State private var searching = false
     @State private var settingUpJunior = false
     /// The answer the trackpad preset was last matched to.
     @State private var input: Taste.Input?
     @FocusState private var typing: Bool
+    /// Where the page's parts stand: 0 = in place, -1 and 1 = gone to the left and right.
+    @State private var slide: CGFloat = 0
+    @State private var ready = NextGuard()
+    /// The page has been there long enough for a press to be meant for it.
+    @State private var settled = false
+    @State private var asksToSkip = false
+    /// How much of the first page has come: the words before the name, the sentence, the field, the button.
+    @State private var greeted = 0
+    private let hand = WordHandover.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            ZStack(alignment: .topLeading) {
-                page
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .id(step)
-                    .transition(reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(x: forward ? 48 : -48)),
-                                                                      removal: .opacity.animation(.smooth(duration: 0.12))))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.top, 30)
+            page
+                .environment(\.pageSlide, slide)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .id(step)
+                .transition(.identity)   // `slide` moves the parts
+                .padding(.top, 30)
             footer
         }
         .frame(maxWidth: 900, maxHeight: 700)
@@ -131,9 +136,23 @@ struct WelcomeView: View {
         .frame(minWidth: 720, idealWidth: 860, maxWidth: .infinity, minHeight: 540, idealHeight: 620, maxHeight: .infinity)
         .background {
             HomeScene(image: nil, tint: Self.tints[step.rawValue % Self.tints.count], moving: !reduceMotion, alone: true).ignoresSafeArea()
+                .overlay {
+                    if step == .hello, !short, !known.isEmpty {
+                        PassingCovers(entries: known, moving: motion).opacity(slide == 0 && greeted > 1 ? 1 : 0)
+                            .animation(.smooth(duration: slide == 0 ? 1.2 : 0.2), value: slide == 0 && greeted > 1)
+                            .ignoresSafeArea().transition(.opacity).accessibilityHidden(true)
+                    }
+                }
         }
+        .background { Button("Alles überspringen") { ask() }.keyboardShortcut(.cancelAction).opacity(0).focusable(false).accessibilityHidden(true) }
+        .sheet(isPresented: $asksToSkip) { SkipSheet { finish() } }
         .startsWithKeys(step.rawValue)
-        .onAppear { input = store.taste.input; PadInput.shared.welcoming = true }
+        .onAppear {
+            input = store.taste.input; PadInput.shared.welcoming = true
+            if let s = Showing.what, s.name == "intro", let at = Step.allCases.first(where: { "\($0)" == s.detail || "\($0.rawValue)" == s.detail }) { step = at }
+            if short || step != .hello { arrived() }
+        }
+        .task { if !short, step == .hello { await greet() } }
         .onDisappear { PadInput.shared.welcoming = false }
         .task { await store.checkForRuntime() }
         .task { signedIn = await Task.detached { SteamAuth.isSignedIn }.value }   // asks the keychain
@@ -151,6 +170,43 @@ struct WelcomeView: View {
 
     // MARK: Frame
 
+    /// The page is there: from a moment later on a press means it.
+    private func arrived() {
+        ready.shows(at: ProcessInfo.processInfo.systemUptime)
+        let page = step
+        Task { try? await Task.sleep(for: .seconds(NextGuard.wait)); if step == page, ready.shownAt != nil { settled = true } }
+    }
+
+    /// Whether the press that is being handled may lead to the next page.
+    private var meant: Bool {
+        let p = NextGuard.press
+        return ready.takes(at: ProcessInfo.processInfo.systemUptime, held: p.held, clicks: p.clicks)
+    }
+
+    /// The first page comes part by part, after the word from the opening has landed in its headline.
+    private func greet() async {
+        for _ in 0..<250 where hand.isComing { try? await Task.sleep(for: .milliseconds(16)) }
+        if Task.isCancelled { return }
+        hand.isComing = false
+        arrived()
+        for n in 1...4 {
+            withAnimation(.smooth(duration: 0.45)) { greeted = reduceMotion ? 4 : n }
+            if !reduceMotion { try? await Task.sleep(for: .milliseconds(120)) }
+        }
+        typing = true
+        if Showing.what?.name == "skip" { try? await Task.sleep(for: .milliseconds(500)); asksToSkip = true }
+    }
+
+    /// Esc, a controller's B and "Skip everything". With nothing left to lose nobody is asked.
+    private func ask() {
+        guard ready.shownAt != nil, !NextGuard.press.held else { return }
+        if short || step == .picks { if meant { finish() } } else { asksToSkip = true }
+    }
+
+    /// The games Medium knows already, for the first page.
+    private var known: [CatalogEntry] { Array(store.homeGames.filter { ($0.gameID != nil || $0.installed) && !$0.art.isEmpty }.prefix(8)) }
+    @MotionAllowed private var motion: Bool
+
     private var header: some View {
         HStack(spacing: 20) {
             Capsule().fill(.white.opacity(0.14))
@@ -163,7 +219,7 @@ struct WelcomeView: View {
                 .accessibilityElement()
                 .accessibilityLabel("Seite \(step.rawValue + 1) von \(Step.allCases.count)")
             if step != .picks {
-                Button("Später") { finish() }
+                Button(short ? "Später" : "Alles überspringen") { ask() }
                     .buttonStyle(QuietButtonStyle())
                     .help("Willkommensbildschirm schließen. Die Fragen stehen auch in den Einstellungen.")
             }
@@ -174,7 +230,7 @@ struct WelcomeView: View {
     private var footer: some View {
         HStack(spacing: 16) {
             if step != .hello {
-                Button("Zurück") { go(-1) }.buttonStyle(QuietButtonStyle()).keyboardShortcut(.cancelAction)
+                Button("Zurück") { go(-1) }.buttonStyle(QuietButtonStyle())
             }
             Spacer()
             if step == .genres || step == .tags {
@@ -182,18 +238,19 @@ struct WelcomeView: View {
             }
             // The page has its own main action: installing.
             if step == .runtime, needsInstall {
-                Button("Später") { go(1) }.buttonStyle(SoftButtonStyle())
+                Button("Später") { if meant { go(1) } }.buttonStyle(SoftButtonStyle())
             } else if short, step == .hello {
-                Button("Einrichtung noch einmal ansehen") { Haptics.snap(); withAnimation(.smooth(duration: 0.4)) { all = true } }.buttonStyle(SoftButtonStyle())
-                Button("Los geht’s") { finish() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+                Button("Einrichtung noch einmal ansehen") { Haptics.snap(); withAnimation(.smooth(duration: 0.4)) { all = true }; greeted = 0; ready.shows(at: nil); settled = false; Task { await greet() } }.buttonStyle(SoftButtonStyle())
+                Button("Los geht’s") { if meant { finish() } }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
             } else {
-                Button(nextTitle) { step == .picks ? finish() : go(1) }
+                Button(nextTitle) { if meant { step == .picks ? finish() : go(1) } }
                     .buttonStyle(PrimaryCapsuleButtonStyle())
                     .keyboardShortcut(.defaultAction)
             }
         }
         .frame(height: 40)
         .padding(.top, 20)
+        .opacity(step == .hello && !short && greeted < 4 ? 0 : 1)
     }
 
     private var nextTitle: String {
@@ -208,16 +265,26 @@ struct WelcomeView: View {
     }
 
     private func go(_ by: Int) {
-        guard let next = Step(rawValue: step.rawValue + by) else { return }
+        // One page leaves at a time.
+        guard let next = Step(rawValue: step.rawValue + by), ready.shownAt != nil else { return }
         if step == .input { matchTrackpad() }
         if step == .steam { Task { await store.refreshPicks() } }   // ready when the last page shows
-        forward = by > 0
         Haptics.snap()
-        withAnimation(.smooth(duration: 0.4)) { step = next }
+        ready.shows(at: nil); settled = false; typing = false
+        slide = by > 0 ? -1 : 1   // the parts move by themselves (`PagePart`)
+        Task {
+            try? await Task.sleep(for: .milliseconds(reduceMotion ? 120 : 190))
+            withAnimation(.smooth(duration: 0.4)) { step = next }
+            slide = by > 0 ? 1 : -1
+            try? await Task.sleep(for: .milliseconds(20))   // laid out once on its side
+            slide = 0
+            arrived()
+        }
     }
 
     /// Goes on by itself after a click on the one answer, once it could be seen.
     private func goOn(from here: Step) {
+        guard meant else { return }   // the answer counts, the page stays
         Task {
             try? await Task.sleep(for: .milliseconds(320))
             if step == here { go(1) }
@@ -345,7 +412,20 @@ struct WelcomeView: View {
 
     private var hello: some View {
         @Bindable var store = store
-        return Question(title: L("Willkommen bei Medium"), text: L("Ein paar kurze Fragen, dann sucht Medium Spiele aus, die zu dir passen.")) {
+        return VStack(alignment: .leading, spacing: 0) {
+            // The name is the word the opening brings.
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                Text("Willkommen bei").opacity(greeted > 0 ? 1 : 0)
+                Text(verbatim: " ")
+                Text(verbatim: "Medium")
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if slide == 0 { hand.spot = $0 } }
+                    .opacity(hand.landed > 0 || greeted > 0 ? 1 : 0)
+            }
+            .font(.ui(38, .bold)).fixedSize()
+            .accessibilityElement(children: .ignore).accessibilityLabel("Willkommen bei Medium").accessibilityAddTraits(.isHeader)
+            .modifier(PagePart(0))
+            Text("Ein paar kurze Fragen, dann sucht Medium Spiele aus, die zu dir passen.").font(.ui(14)).foregroundStyle(QuietStyle()).padding(.top, 6)
+                .modifier(Greeted(greeted > 1)).modifier(PagePart(1))
             VStack(alignment: .leading, spacing: 10) {
                 Text("Wie heißt du?").font(.ui(20, .bold)).padding(.top, 20)
                 TextField("Wie heißt du?", text: $store.taste.name, prompt: Text("Dein Name"))
@@ -358,8 +438,10 @@ struct WelcomeView: View {
                 Text("Du kannst das Feld auch leer lassen. Dein Name bleibt auf diesem Mac.").font(.ui(12)).foregroundStyle(QuietStyle())
             }
             .frame(maxWidth: 420, alignment: .leading)
+            .padding(.top, 24)
+            .modifier(Greeted(greeted > 2)).modifier(PagePart(2))
         }
-        .onAppear { typing = true }
+        .onAppear { if greeted > 3 { typing = true } }
     }
 
     private var steam: some View {
@@ -432,7 +514,7 @@ struct WelcomeView: View {
     }
 
     private var installButton: some View {
-        RosettaInstallButton().buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+        RosettaInstallButton().buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(settled ? .defaultAction : nil)
     }
 
     /// The pieces a Windows game runs on here.
@@ -453,7 +535,7 @@ struct WelcomeView: View {
                 if found.isEmpty, searching {
                     ProgressView().controlSize(.small)
                 } else if !found.isEmpty {
-                    CoverChoices(entries: found, takesFocus: true) { _ in false } pick: { e in finish(); nav.open(e) }
+                    CoverChoices(entries: found, takesFocus: true, dealt: true) { _ in false } pick: { e in if meant { finish(); nav.open(e) } }
                         .fadesOutBelow()
                 }
                 if !store.canRunWindows, !store.runtimeInstall.isBusy, !store.rosetta.isBusy {
@@ -491,9 +573,130 @@ private struct Question<Answers: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.ui(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
-            if !text.isEmpty { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).padding(.top, 6) }
-            answers.padding(.top, 24)
+            Text(title).font(.ui(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader).modifier(PagePart(0))
+            if !text.isEmpty { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).padding(.top, 6).modifier(PagePart(1)) }
+            answers.padding(.top, 24).modifier(PagePart(2))
+        }
+    }
+}
+
+extension EnvironmentValues { @Entry fileprivate var pageSlide: CGFloat = 0 }
+
+/// One part of a page: they leave and come one after another, to and from the side the page goes.
+private struct PagePart: ViewModifier {
+    var place: Int
+    @Environment(\.pageSlide) private var slide
+    @Environment(\.lessMotion) private var reduceMotion
+    init(_ place: Int) { self.place = place }
+
+    func body(content: Content) -> some View {
+        content
+            .offset(x: reduceMotion ? 0 : slide * 48)
+            .opacity(slide == 0 ? 1 : 0)
+            .animation(.smooth(duration: slide == 0 ? 0.38 : 0.14).delay(reduceMotion ? 0 : 0.04 * Double(place)), value: slide)
+    }
+}
+
+/// A part of the first page that is not there yet stands a little lower.
+private struct Greeted: ViewModifier {
+    var here: Bool
+    @Environment(\.lessMotion) private var reduceMotion
+    init(_ here: Bool) { self.here = here }
+    func body(content: Content) -> some View { content.opacity(here ? 1 : 0).offset(y: here || reduceMotion ? 0 : 14) }
+}
+
+/// Nobody passes over the whole introduction by accident.
+private struct SkipSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    var skip: () -> Void
+
+    var body: some View {
+        SheetFrame(L("Einführung überspringen?"), width: 460) {
+            Text("Du kannst sie dir in den Einstellungen jederzeit noch einmal ansehen.").foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+        } footer: {
+            Button("Überspringen") { if !NextGuard.press.held { dismiss(); skip() } }.buttonStyle(SoftButtonStyle())
+            Button("Weitermachen") { dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+/// The covers of the games that are there already, passing slowly behind the first page. The window server moves them.
+private struct PassingCovers: NSViewRepresentable {
+    var entries: [CatalogEntry]
+    var moving: Bool
+    func makeNSView(context: Context) -> BeltView { BeltView() }
+    func updateNSView(_ v: BeltView, context: Context) { v.show(entries); setRunning(v.belt, moving) }
+
+    final class BeltView: NSView {
+        let belt = CALayer()
+        private let row = CALayer(), shade = CAGradientLayer()
+        private var pictures: [CGImage] = [], shown: [String] = []
+        private var load: Task<Void, Never>?
+        private var laid = CGSize.zero, count = 0
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layer?.masksToBounds = true
+            belt.addSublayer(row)
+            layer?.addSublayer(belt)
+            layer?.opacity = 0.3
+            // The words stand on the left.
+            shade.colors = [0, 0.25, 1].map { NSColor.black.withAlphaComponent($0).cgColor }
+            shade.locations = [0.1, 0.45, 0.85]
+            shade.startPoint = CGPoint(x: 0, y: 0.5); shade.endPoint = CGPoint(x: 1, y: 0.5)
+            layer?.mask = shade
+            setRunning(belt, false)
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { load?.cancel() } }
+
+        func show(_ entries: [CatalogEntry]) {
+            guard entries.map(\.id) != shown else { return }
+            shown = entries.map(\.id)
+            load?.cancel()
+            load = Task { [weak self] in
+                var found: [CGImage] = []
+                for e in entries {
+                    let art = await SteamArt.assets(e.art)
+                    guard let i = await ArtworkCache.shared.first(of: art.portrait, .poster)?.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
+                    if Task.isCancelled { return }
+                    found.append(i)
+                }
+                guard let self, !Task.isCancelled, !found.isEmpty else { return }
+                self.pictures = found
+                self.lay()
+            }
+        }
+
+        override func layout() { super.layout(); if bounds.size != laid || count != pictures.count { lay() } }
+
+        private func lay() {
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            shade.frame = bounds
+            guard !pictures.isEmpty, bounds.width > 0 else { return }
+            laid = bounds.size; count = pictures.count
+            let h = bounds.height * 0.5, w = h * 2 / 3, n = CGFloat(pictures.count)
+            // Few games stand further apart: none shows twice at a time.
+            let step = max(w * 1.16, (bounds.width + w) / n), length = step * n
+            belt.frame = bounds
+            row.removeAllAnimations()
+            row.sublayers = (0..<2).flatMap { turn in
+                pictures.enumerated().map { i, p in
+                    let l = CALayer()
+                    l.frame = CGRect(x: length * CGFloat(turn) + step * CGFloat(i), y: bounds.midY - h / 2, width: w, height: h)
+                    l.contents = SharedPixels.contents(p); l.contentsGravity = .resizeAspectFill
+                    l.masksToBounds = true; l.cornerRadius = 14; l.cornerCurve = .continuous
+                    return l
+                }
+            }
+            let way = CABasicAnimation(keyPath: "transform.translation.x")
+            way.fromValue = 0; way.toValue = -length
+            way.duration = length / 16; way.repeatCount = .infinity; way.isRemovedOnCompletion = false
+            way.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
+            row.add(way, forKey: "pass")
         }
     }
 }

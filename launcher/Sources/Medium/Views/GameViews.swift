@@ -126,8 +126,8 @@ private struct GamePage: View {
     private var facts: String {
         var parts: [String] = []
         let m = max(steamID.flatMap(store.steamPlaytime) ?? 0, store.countedMinutes[store.entry(game).playKey] ?? 0)
+        if let d = game.lastPlayed { parts.append(playedText(d)) }   // the order of the start page
         if m > 0 { parts.append(L("\(playtimeText(m)) Spielzeit")) }
-        if let d = game.lastPlayed { parts.append(playedText(d)) }
         return parts.isEmpty ? L("Noch nicht gespielt") : parts.joined(separator: " · ")
     }
 
@@ -284,10 +284,7 @@ private struct GameSettingsSheet: View {
         let own = game.steamAppID == nil
         SettingsRow(title: L("Flasche"), text: own ? L("Die Windows-Umgebung, in der das Spiel läuft.") : L("Das Spiel ist in dieser Flasche installiert.")) {
             if own || store.bottle(game.bottleID) == nil {
-                Picker("Flasche", selection: $game.bottleID) {
-                    ForEach(store.bottles) { Text($0.name).tag($0.id) }
-                }
-                .labelsHidden().fixedSize().menuStop()
+                MenuChoice(title: L("Flasche"), selection: $game.bottleID, choices: store.bottles.map { ($0.id, $0.name) })
             } else {
                 Text(store.bottle(game.bottleID)?.name ?? "").foregroundStyle(QuietStyle())
             }
@@ -333,12 +330,10 @@ private struct GameSettingsSheet: View {
         graphics
         SettingsRow(title: L("Direct3D 9–11")) { ChoiceChips(selection: $game.profile.d3d11, choices: D3D11Backend.allCases.map { ($0, $0.title) }) }
         SettingsRow(title: L("Vulkan-Treiber"), text: L("Direct3D 12 läuft auch darüber.")) {
-            Picker("Vulkan-Treiber", selection: $game.profile.vulkanDriver) { ForEach(VulkanDriver.allCases) { Text($0.title).tag($0) } }
-                .labelsHidden().fixedSize().menuStop()
+            MenuChoice(title: L("Vulkan-Treiber"), selection: $game.profile.vulkanDriver, choices: VulkanDriver.allCases.map { ($0, $0.title) })
         }
         SettingsRow(title: L("x86-Speicherordnung"), text: game.profile.tso.help) {
-            Picker("x86-Speicherordnung", selection: $game.profile.tso) { ForEach(TSOMode.allCases) { Text($0.title).tag($0) } }
-                .labelsHidden().fixedSize().menuStop()
+            MenuChoice(title: L("x86-Speicherordnung"), selection: $game.profile.tso, choices: TSOMode.allCases.map { ($0, $0.title) })
         }
         SettingsToggle(title: L("Multiblock-JIT"), text: L("Übersetzt größere Code-Blöcke auf einmal. Selten instabil."), isOn: $game.profile.multiblock)
         SettingsToggle(title: L("Msync"), text: L("Spiele warten über Mach-Semaphoren statt über den Wine-Server."), isOn: $game.profile.msync)
@@ -408,15 +403,13 @@ struct AddGameSheet: View {
                 } else {
                     if programs.count > 1 {
                         SettingsRow(title: L("Gefunden"), text: L("Mehrere Programme sind neu. Welches ist das Spiel?")) {
-                            Picker("Gefunden", selection: Binding { exe } set: { self.exe = $0 }) { ForEach(programs.prefix(12), id: \.self) { Text($0.lastPathComponent).tag($0) } }
-                                .labelsHidden().fixedSize().menuStop()
+                            MenuChoice(title: L("Gefunden"), selection: Binding { exe } set: { self.exe = $0 }, choices: programs.prefix(12).map { ($0, $0.lastPathComponent) })
                         }
                     }
                     SheetField(title: L("Name")) { PlainTextField(title: L("Name"), prompt: L("Name des Spiels"), text: $name) }
                     if store.bottles.count > 1 {
                         SettingsRow(title: L("Flasche"), text: L("Die Windows-Umgebung, in der das Spiel läuft.")) {
-                            Picker("Flasche", selection: $bottleID) { ForEach(store.bottles) { Text($0.name).tag(Optional($0.id)) } }
-                                .labelsHidden().fixedSize().menuStop()
+                            MenuChoice(title: L("Flasche"), selection: $bottleID, choices: store.bottles.map { (Optional($0.id), $0.name) })
                         }
                     }
                 }

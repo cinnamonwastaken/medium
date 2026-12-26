@@ -34,7 +34,7 @@ struct DownloadsView: View {
                                 DownloadCard(download: d, large: true)
                                 if store.usesRosetta, !store.family.isOn, d.stage != .queued || i == 0 {
                                     if d.stage == .paused { RowButton(title: L("Weiterladen"), symbol: "play.fill") { Task { await store.resumeSteamDownload(d) } } }
-                                    else if i == 0 { RowButton(title: L("Downloads von Steam anhalten"), symbol: "pause.fill") { store.holdSteamDownloads() } }
+                                    else if i == 0, !store.anyGameRunning, store.launching.isEmpty { RowButton(title: L("Downloads von Steam anhalten"), symbol: "pause.fill") { store.holdSteamDownloads() } }
                                 }
                             }
                             .padding(.vertical, 16)
@@ -54,9 +54,8 @@ struct DownloadsView: View {
                 if isEmpty, finished.isEmpty, !store.steamSettingUp { empty }
             }
             .animation(.smooth, value: store.steamDownloads.map(\.id))
-            .frame(maxWidth: 900, alignment: .leading)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 40).padding(.top, 10).padding(.bottom, 48)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, HomeLayout.margin).padding(.top, 10).padding(.bottom, 48)
         }
         .scrollIndicators(.never)
         .keyScrolls()
@@ -81,6 +80,7 @@ struct DownloadsView: View {
 
     private var empty: some View {
         VStack(spacing: 8) {
+            EmptyIcon("tray.and.arrow.down").padding(.bottom, 6)
             Text("Gerade wird nichts geladen").font(.ui(20, .bold))
             Text("Installiere ein Spiel, dann siehst du hier, wie weit es ist.").font(.ui(14)).foregroundStyle(QuietStyle())
             Button("Zur Mediathek") { nav.go(.allGames) }.buttonStyle(PrimaryCapsuleButtonStyle()).padding(.top, 14)
@@ -199,7 +199,7 @@ private struct DownloadRow: View {
                     Text(line).foregroundStyle(QuietStyle()).monospacedDigit().lineLimit(failed ? 3 : 1)
                     Spacer(minLength: 12)
                     if let fraction, moving {
-                        Text(fraction.formatted(.percent.precision(.fractionLength(0)))).fontWeight(.semibold).monospacedDigit()
+                        Text(fraction.formatted(.percent.precision(.fractionLength(0)))).fontWeight(.semibold).rolls(fraction)
                     }
                 }
                 .font(.ui(13))

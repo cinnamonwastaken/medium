@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace Medium;
@@ -6,7 +7,7 @@ namespace Medium;
 /// <summary>Everything the user has, from all stores, in one list. Lives on the window's thread.</summary>
 public sealed class Library
 {
-    public sealed class Own { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public string Exe { get; set; } = ""; public string Arguments { get; set; } = ""; }
+    public sealed class Own { public string Id { get; set; } = ""; public string Name { get; set; } = ""; public string Exe { get; set; } = ""; public string Arguments { get; set; } = ""; public string? Work { get; set; } }
     public sealed class Played { public int Seconds { get; set; } public DateTime Last { get; set; } }
     /// <summary>Games the user put together under a name.</summary>
     public sealed class Group { public string Name { get; set; } = ""; public List<string> Games { get; set; } = []; }
@@ -37,8 +38,17 @@ public sealed class Library
     /// <summary>With the hidden ones: a hidden game must not be offered for sale.</summary>
     private HashSet<string> had = [];
     private bool scanning;
+    private int asked, taken;
 
-    public void SaveNotes() => Paths.Save(Paths.File("library.json"), Mine);
+    /// <summary>Favourites, wishes and collections could not be written. Told once, until it works again.</summary>
+    public event Action? NotSaved;
+    private bool failed;
+    public bool SaveNotes()
+    {
+        var ok = Paths.Save(Paths.File("library.json"), Mine);
+        if (!ok && !failed) NotSaved?.Invoke();
+        failed = !ok; return ok;
+    }
 
     /// <summary>Looks at the stores' files again, beside the window's thread.</summary>
     public async Task Refresh(bool online = false)
@@ -50,15 +60,27 @@ public sealed class Library
             {
                 var own = Mine.Own.Select(o => o.Exe).ToList();
                 // A program on a network drive that is away can take Windows many seconds.
-                (Scan, found, there) = await Task.Run(() => { var s = new StoreScan(new WindowsRegistry()); return (s, s.All(), own.Distinct().ToDictionary(e => e, File.Exists)); });
+                Dictionary<string, (string, string, string?)> behind;
+                (Scan, found, there, behind) = await Task.Run(() =>
+                {
+                    var s = new StoreScan(new WindowsRegistry());
+                    // Shortcuts saved by an earlier version are followed to their programs.
+                    var links = own.Where(e => e.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase)).Distinct().ToDictionary(e => e, Behind);
+                    return (s, s.All(), own.Distinct().ToDictionary(e => e, File.Exists), links);
+                });
+                if (Follow(Mine.Own, behind)) SaveNotes();
             }
             finally { scanning = false; }
             Rebuild();
             _ = FindTwins();
         }
+        if (!online) return;
         var who = SteamAccount.User;
-        if (online && await SteamAccount.Owned() is { Count: > 0 } fresh && SteamAccount.SignedIn && SteamAccount.User == who)
+        var mine = ++asked;
+        // An older answer that comes late never replaces a newer one.
+        if (await SteamAccount.Owned() is { Count: > 0 } fresh && SteamAccount.SignedIn && SteamAccount.User == who && mine > taken)
         {
+            taken = mine;
             owned = fresh;
             Paths.Save(Paths.File("steam-owned.json"), owned);
             Rebuild();
@@ -83,7 +105,7 @@ public sealed class Library
         foreach (var o in owned)
             all[o.Id] = all.TryGetValue(o.Id, out var here) ? here with { Minutes = Math.Max(here.Minutes, o.Minutes), LastPlayed = Later(here.LastPlayed, o.LastPlayed) } : o;
         foreach (var o in notes.Own)
-            all[o.Id] = new Game { Id = o.Id, Name = o.Name, Store = Store.Own, Installed = (exists ?? File.Exists)(o.Exe), Exe = o.Exe, Arguments = o.Arguments, Folder = Path.GetDirectoryName(o.Exe) };
+            all[o.Id] = new Game { Id = o.Id, Name = o.Name, Store = Store.Own, Installed = (exists ?? File.Exists)(o.Exe), Exe = o.Exe, Arguments = o.Arguments, WorkingFolder = o.Work, Folder = Path.GetDirectoryName(o.Exe) };
         var hidden = notes.Hidden.ToHashSet();
         return [.. all.Values.Where(g => !hidden.Contains(g.Id)).Select(g => g with
         {
@@ -98,14 +120,14 @@ public sealed class Library
     /// <summary>Games of other stores borrow Steam's pictures and texts when Steam has a game of the same name.</summary>
     private async Task FindTwins()
     {
-        if (twinning) return;
+        if (twinning || DateTime.UtcNow < twinsAfter) return;
         twinning = true;
         var news = false;
         try
         {
             foreach (var g in Games.Where(g => g.SteamId is null && !Mine.Twins.ContainsKey(g.Id)).ToList())
             {
-                if (await SteamShop.Twin(g.Name) is not { } id) break;   // no answer: next time
+                if (await SteamShop.Twin(g.Name) is not { } id) { twinsAfter = DateTime.UtcNow.AddMinutes(10); break; }   // no answer: not at every look
                 Mine.Twins[g.Id] = id; news = true; SaveNotes();
             }
         }
@@ -113,6 +135,7 @@ public sealed class Library
         if (news) Rebuild();
     }
     private bool twinning;
+    private DateTime twinsAfter;
     public Game? this[string id] => Games.FirstOrDefault(g => g.Id == id);
     public Game? Steam(int id) => this[$"steam:{id}"];
     /// <summary>Also true for a hidden game.</summary>
@@ -125,7 +148,7 @@ public sealed class Library
     /// <summary>A new collection, or the one that already has the name.</summary>
     public void Collect(string name, Game g)
     {
-        var c = Mine.Collections.FirstOrDefault(c => c.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase));
+        var c = Mine.Collections.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
         if (c is null) Mine.Collections.Add(c = new Group { Name = name });
         if (!c.Games.Contains(g.Id)) c.Games.Add(g.Id);
         SaveNotes(); Changed?.Invoke();
@@ -134,17 +157,58 @@ public sealed class Library
     public void Hide(Game g) { if (!Mine.Hidden.Contains(g.Id)) Mine.Hidden.Add(g.Id); SaveNotes(); Rebuild(); }
     public void ShowAll() { Mine.Hidden.Clear(); SaveNotes(); Rebuild(); }
 
-    public Game Add(string exe, string? name = null)
+    public Game Add(string file, string? name = null)
     {
+        var (exe, arguments, work) = Behind(file);
         if (Mine.Own.FirstOrDefault(o => o.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase)) is not { } own)
         {
-            own = new Own { Id = "own:" + Guid.NewGuid().ToString("N")[..12], Exe = exe, Name = name ?? NameOf(exe) };
+            own = new Own { Id = "own:" + Guid.NewGuid().ToString("N")[..12], Exe = exe, Arguments = arguments, Work = work, Name = name ?? NameOf(file) };
             Mine.Own.Add(own);
         }
         there.Remove(exe); SaveNotes(); Rebuild(); _ = FindTwins();
         return this[own.Id]!;
     }
     public void Remove(Game g) { Mine.Own.RemoveAll(o => o.Id == g.Id); SaveNotes(); Rebuild(); }
+
+    /// <summary>Games added as shortcuts get their program. Name, cover and play time hang on the id and stay.</summary>
+    public static bool Follow(List<Own> own, IReadOnlyDictionary<string, (string Exe, string Arguments, string? Work)> behind)
+    {
+        var news = false;
+        foreach (var o in own)
+            if (behind.TryGetValue(o.Exe, out var b) && b.Exe != o.Exe) { (o.Exe, o.Arguments, o.Work) = (b.Exe, b.Arguments, b.Work); news = true; }
+        return news;
+    }
+
+    /// <summary>A shortcut is followed to its program: only that one can be seen running. Store apps and addresses stay shortcuts.</summary>
+    private static (string Exe, string Arguments, string? Work) Behind(string file)
+    {
+        if (!file.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase) || !OperatingSystem.IsWindows() || Type.GetTypeFromProgID("WScript.Shell") is not { } kind) return (file, "", null);
+        object? shell = null, link = null;
+        try
+        {
+            shell = Activator.CreateInstance(kind);
+            link = kind.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, [file])!;
+            string Get(string what) => link.GetType().InvokeMember(what, BindingFlags.GetProperty, null, link, null) as string ?? "";
+            var target = Get("TargetPath");
+            // Windows' own programs only pass on to the game, and everything beside them would count as it.
+            if (target.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && File.Exists(target) && !target.StartsWith(Environment.GetFolderPath(Environment.SpecialFolder.Windows) + "\\", StringComparison.OrdinalIgnoreCase))
+                return (target, Get("Arguments"), Get("WorkingDirectory") is { Length: > 0 } w ? w : null);
+        }
+        catch (Exception e) when (e is COMException or TargetInvocationException or UnauthorizedAccessException or IOException) { Log.Write("shortcut", e.Message); }
+        finally { if (link is not null) Marshal.FinalReleaseComObject(link); if (shell is not null) Marshal.FinalReleaseComObject(shell); }
+        return (file, "", null);
+    }
+
+    /// <summary>The user's own picture for a game, or none. The copy it replaces goes.</summary>
+    public void SetCover(Game g, string? file)
+    {
+        var old = Mine.Covers.GetValueOrDefault(g.Id);
+        if (file is null) Mine.Covers.Remove(g.Id); else Mine.Covers[g.Id] = file;
+        var saved = SaveNotes();
+        Rebuild();   // at once, also while the stores are still being read
+        if (!saved || old is null || Path.GetDirectoryName(old) != Paths.Covers || Mine.Covers.ContainsValue(old)) return;
+        try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("cover", e.Message); }
+    }
 
     /// <summary>What the program calls itself, else its file name.</summary>
     public static string NameOf(string exe)
@@ -191,6 +255,14 @@ public sealed partial class Launcher
     /// <summary>null = on its way; else what went wrong.</summary>
     public async Task<string?> Play(Game g)
     {
+        coming = g.Id;
+        try { return await Begin(g); } finally { coming = null; }
+    }
+    private string? coming;
+    /// <summary>The game runs, or is on its way.</summary>
+    public bool Holds(Game g) => Running?.Id == g.Id || coming == g.Id;
+    private async Task<string?> Begin(Game g)
+    {
         // Started, but nothing came of it (cancelled in the store, crashed at once): then it may be tried again.
         if (Running?.Id == g.Id && !lost && (!Starting || Environment.TickCount64 - began < 10_000)) return null;
         var before = DateTime.Now;
@@ -205,13 +277,14 @@ public sealed partial class Launcher
             try
             {
                 // A drive that wakes up or Windows' own question may take a while: the window must not stand still.
-                fresh = await Task.Run(() => Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(exe) ?? "" }));
+                fresh = await Task.Run(() => Boost.Plainly(() => Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(exe) ?? "" })));
             }
             catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return ""; }   // the user said no to Windows' question
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("play", e.Message); return Text.L("Windows konnte das Spiel nicht starten: ", "Windows could not start the game: ") + e.Message; }
         }
         Settle(); Boost.End();   // the game before this one keeps its time
         process?.Dispose(); process = fresh;
+        seen = null;
         Running = g; Starting = true; lost = false; launched = before; began = looked = saved = Environment.TickCount64; played = TimeSpan.Zero;
         Changed?.Invoke();
         watch?.Cancel();
@@ -228,7 +301,8 @@ public sealed partial class Launcher
         if (g.Store != Store.Steam) Library.Now.CountPlay(g.Id, time);
     }
 
-    public static void Install(Game g) { if (g.SteamId is { } id && g.Store == Store.Steam) Opener.Open($"steam://install/{id}"); else if (g.Link is not null) Opener.Open(g.Link); }
+    /// <summary>false: Windows knows no program for it, so the store itself is missing.</summary>
+    public static bool Install(Game g) => g.SteamId is { } id && g.Store == Store.Steam ? Opener.Open($"steam://install/{id}") : g.Link is not null && Opener.Open(g.Link);
     public static void Uninstall(Game g) { if (g.Store == Store.Steam && g.SteamId is { } id) Opener.Open($"steam://uninstall/{id}"); }
 
     private async Task Watch(Game g, CancellationToken stop)
@@ -289,8 +363,13 @@ public sealed partial class Launcher
             return r.Text("HKCU", @"Software\Valve\Steam", "RunningAppID") == $"{g.SteamId}" || r.Text("HKCU", $@"Software\Valve\Steam\Apps\{g.SteamId}", "Running") == "1";
         }
         try { if (process is { HasExited: false }) return true; } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
-        return Programs(g).Count > 0;
+        // While the program seen last still runs, there is no need to go through every process on the PC.
+        if (seen is { } s && ReferenceEquals(s.Game, g) && Program(s.Id) == s.Path) return true;
+        var found = Programs(g);
+        seen = found.Count > 0 && Program(found[0]) is { } path ? (g, found[0], path) : null;
+        return found.Count > 0;
     }
+    private (Game Game, int Id, string Path)? seen;
 
     /// <summary>The game's running programs.</summary>
     private List<int> Programs(Game g)

@@ -59,7 +59,7 @@ struct MoreActionsMenu: View {
                 list.append(ArtMenuItem(title: L("Für Medium Mini sperren"), symbol: "lock.fill") { store.family.block(store.entry(game)); store.refreshJunior() })
             }
             let own = store.collections.filter { $0.rule == nil }.map { c in
-                ArtMenuItem(title: c.name, checked: c.gameIDs.contains(game.id)) { store.toggle(game.id, in: c.id) }
+                ArtMenuItem(title: c.name, checked: c.gameIDs.contains(game.id)) { store.toggle(store.entry(game), in: c.id) }
             }
             list.append(ArtMenuItem(title: L("Sammlungen"), symbol: "folder.badge.plus",
                                     children: own + [.separator, ArtMenuItem(title: L("Neue Sammlung …")) { newCollection = true }]))

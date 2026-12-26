@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-25, version 1.0.3
+← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.0.4
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["111 automatic tests"]
+        A["153 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -27,7 +27,7 @@ flowchart TB
 
 | What | How | Result |
 |---|---|---|
-| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection | automatic tests with made-up files | 111 of 111 pass, on the Mac (104 of them earlier on Windows) |
+| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection, updates | automatic tests with made-up files | 153 of 153 pass on the Mac (2026-12-26). On Windows only an earlier, smaller set of 104 ran |
 | Pairing a phone, its library, steering Medium with it | the Android app in an emulator, the Windows edition run on a Mac | works |
 | Every page, dialogs, Big Picture | pictures on the PC above at 760 × 560, 1280 × 800 and 1920 × 1080, German and English; each looked at | fine after fixes |
 | Every change of pages and the disc | slow motion, picture by picture | nothing blinks or jumps |
@@ -60,6 +60,14 @@ flowchart TB
 - [ ] The phone in a game through the ViGEmBus driver: written after its public interface, **never tried with the driver**
 - [ ] Copying a game from the PC onto the phone
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
+- [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
+- [ ] A real update from GitHub, and the swap of `Medium.exe` on a real Windows PC
+- [ ] Whether a virus scanner or "Windows protected your PC" gets in the way of an update
+- [ ] A game added through a `.lnk` shortcut is seen running and can be quit
+- [ ] The power plan comes back after shutting down or signing off during a game
+- [ ] A helper that stays open after a game has its normal priority again
+- [ ] With a Medium folder that can't be written to, the Steam sign-in says so
+- [ ] Two phones: the controller goes to the other one when the first lets go
 - [ ] Ending a game from the phone (asks its window to close)
 - [ ] Friends for the phone, with a real account
 - [ ] The opening's sound
@@ -96,6 +104,19 @@ One of the two runs was free of late pictures, the other had single ones (26 to 
 Changing pages in 1.0.3, on a Mac (M5, 60 Hz, debug build, one run), so not comparable with the table above: 14 changes, longest pause 36 ms,
 twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at 18 ms, where 16.7 is the least possible.
 
+## New in 1.0.4
+
+| Change | Checked |
+|---|---|
+| Updates from inside Medium ([build.md](build.md#updates)) | tests with made-up answers |
+| Prices for the chosen country (Settings → General); Epic's and GOG's dollars converted and marked ≈ | tests |
+| Medium's own lowered priority no longer passes on to the games it starts | code and tests, **not on Windows** |
+| More anti-cheat names are left alone (GameGuard, XIGNCODE, among others) | tests |
+| The thread that passes on a phone's buttons does not wait behind the game | **not on Windows** |
+| Games added as shortcuts are followed to their program | **not on Windows** |
+| Windows' "Animation effects" off also stops Medium's movement | **not on Windows** |
+| Fixes of two bug sweeps | tests and pictures on a Mac |
+
 ## New in 1.0.3
 
 | Change | Checked |
@@ -116,7 +137,9 @@ twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at
 | Play time outside Steam counts only starts from Medium | Medium isn't there otherwise |
 | Games in Epic's launcher, if it needs updating, may take longer than 3 minutes | Medium then stops waiting; the game still starts |
 | A game that asks for administrator rights may not be noticed | Windows hides such programs from others |
-| No automatic updates | there is no download page yet |
+| Updates only from 1.0.4 on | 1.0.3 and older have to be updated by hand once |
+| Updates replace `Medium.exe` only | if Medium can't write there, it opens the checked download for you to copy |
+| Not yet seen on real Windows (2026-12-25): older shortcut entries get their program; nothing moves with Windows' "Animation effects" off; the end of Epic and own games is still noticed; a running game cannot be removed; a new cover shows at once; another country while the shop loads; a missing store and a full drive are named | written and tested on a Mac only |
 
 ## Not in this edition
 

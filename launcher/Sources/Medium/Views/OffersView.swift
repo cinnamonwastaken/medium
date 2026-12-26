@@ -238,15 +238,18 @@ struct ShopSearchPart: View {
         } else if answered?.isEmpty == true {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Gerade im Angebot").font(.ui(22, .bold))
-                Text("Medium vergleicht Steam, Epic Games und GOG. Preise in Dollar kommen von CheapShark.").font(.ui(14)).foregroundStyle(QuietStyle())
+                Text("Medium vergleicht Steam, Epic Games und GOG. Preise mit ≈ kommen in Dollar von CheapShark und sind umgerechnet: Im Shop können sie abweichen.").font(.ui(14)).foregroundStyle(QuietStyle())
             }
             .padding(.horizontal, HomeLayout.margin)
         }
         OfferGrid(offers: found).opacity(asking ? 0.5 : 1)
+        if !asking, !store.family.isOn, !Offers.canLimit(answered?.upTo) {
+            Text("Die Preisgrenze lässt sich gerade nicht umrechnen, darum steht hier nur Steam.").font(.ui(13)).foregroundStyle(QuietStyle()).padding(.horizontal, HomeLayout.margin)
+        }
         if !missing.isEmpty, missing.count < 3, !asking {
             Text("Nicht erreichbar: \(missing.map(\.title).joined(separator: ", "))").font(.ui(13)).foregroundStyle(QuietStyle()).padding(.horizontal, HomeLayout.margin)
         }
     }
 
-    static func money(_ n: Int) -> String { n.formatted(.currency(code: Locale.current.currency?.identifier ?? "USD").precision(.fractionLength(0))) }
+    static func money(_ n: Int) -> String { n.formatted(.currency(code: PriceRegion.currency).precision(.fractionLength(0))) }
 }

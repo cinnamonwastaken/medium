@@ -85,7 +85,7 @@ import kotlin.math.roundToInt
 @Composable fun Disc(app: Int?, size: Dp, turning: Boolean, modifier: Modifier = Modifier) {
     val a by art(app, Kind.Hero, 900); val px = with(LocalDensity.current) { size.roundToPx() }
     val print by produceState<ImageBitmap?>(null, a, px) { value = withContext(Dispatchers.Default) { print(a, px) } }
-    val light by produceState(light[px], px) { if (value == null) value = withContext(Dispatchers.Default) { shine(px) }.also { light[px] = it } }
+    val light by produceState(light[px], px) { if (value == null) value = withContext(Dispatchers.Default) { shine(px) }.also { if (light.size >= 4) light.clear(); light[px] = it } }
     // The angle goes on where it stopped, instead of jumping back.
     // Straight from the screen's own clock: an animation that starts over after each turn loses a frame there.
     val angle = remember { mutableFloatStateOf(0f) }
@@ -119,7 +119,7 @@ private fun shine(px: Int) = drawn(px) {
 const val Aside = 0.09f; const val Out = 0.37f
 
 /** Covers one flicks through, the chosen one in the middle with its disc. */
-@Composable fun Flow(games: List<Game>, start: Int, modifier: Modifier = Modifier, chosen: (Int, Int) -> Unit, open: (Game) -> Unit) {
+@Composable fun Flow(games: List<Game>, start: Int, modifier: Modifier = Modifier, chosen: (Int, Int) -> Unit, jump: androidx.compose.runtime.MutableState<Int?>, open: (Game) -> Unit) {
     val at = remember(games.map { it.id }.hashCode()) { Animatable(start.coerceIn(0, maxOf(0, games.lastIndex)).toFloat()) }
     val scope = rememberCoroutineScope(); val feel = LocalHapticFeedback.current; val density = LocalDensity.current
     val middle by remember(at) { derivedStateOf { at.value.roundToInt().coerceIn(0, maxOf(0, games.lastIndex)) } }
@@ -129,6 +129,7 @@ const val Aside = 0.09f; const val Out = 0.37f
     BoxWithConstraints(modifier, Alignment.Center) {
         val high = minOf(maxHeight * 0.92f, maxWidth * 0.94f); val wide = high / 1.5f; val step = with(density) { (wide * 0.62f).toPx() }
         fun go(to: Int, speed: Float = 0f) { scope.launch { resting = false; at.animateTo(to.coerceIn(0, games.lastIndex).toFloat(), spring(0.86f, 170f), speed); resting = true } }
+        LaunchedEffect(jump.value) { jump.value?.let { go(it); jump.value = null } }
         Box(Modifier.fillMaxSize().draggable(rememberDraggableState { d -> scope.launch { val v = at.value; val over = v < 0 || v > games.lastIndex; at.snapTo((v - d / step * if (over) 0.3f else 1f).coerceIn(-0.4f, games.lastIndex + 0.4f)) } }, Orientation.Horizontal,
             onDragStarted = { resting = false }, onDragStopped = { v -> go((at.value - v / step * 0.16f).roundToInt(), -v / step) }), Alignment.Center) {
             val out by animateFloatAsState(if (resting) 1f else 0f, if (resting) spring(0.75f, 160f) else tween(160), label = "disc")
@@ -143,7 +144,7 @@ const val Aside = 0.09f; const val Out = 0.37f
                     val s = 1f - 0.2f * abs(n); scaleX = s; scaleY = s
                     alpha = (3.2f - abs(d)).coerceIn(0f, 1f)
                 }, Alignment.Center) {
-                    if (i == middle) Disc(g.app, size, resting && Nav.over == 0, Modifier.graphicsLayer { translationX = out * wide.toPx() * Out; rotationZ = (1 - out) * -150f; alpha = if (out < 0.02f) 0f else 1f })
+                    if (i == middle) Disc(g.app, size, resting && Nav.over == 0 && Nav.tab == Tab.Home, Modifier.graphicsLayer { translationX = out * wide.toPx() * Out; rotationZ = (1 - out) * -150f; alpha = if (out < 0.02f) 0f else 1f })
                     Case(g.app, g.name, Modifier.size(wide, high).tap(g.name) { if (i == middle) open(g) else go(i) }.drawWithContent {
                         drawContent(); drawRect(Color.Black.copy(alpha = (abs(i - at.value) * 0.22f).coerceIn(0f, 0.55f)))
                     })

@@ -65,7 +65,7 @@ final class ArtworkCache {
         if loading[key]?.id == load.id { loading[key] = nil }
         guard let cg = decoded?.cg else { return nil }
         if let img = shelf(size).object(forKey: key as NSString) { return img }
-        let img = NSImage(cgImage: cg, size: .zero)
+        let img = SharedPixels.image(cg)
         if keep { shelf(size).setObject(img, forKey: key as NSString, cost: cg.bytesPerRow * cg.height) }
         return img
     }
@@ -159,6 +159,7 @@ final class ArtworkCache {
         guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               var cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
         if maxPixels == Size.logo.rawValue { cg = withoutMargin(cg) }
+        if maxPixels == Size.hero.rawValue { cg = SharedPixels.moved(cg) }
         return DecodedImage(cg: cg)
     }
 
@@ -199,7 +200,7 @@ struct SteamArtImage: View {
     @State private var shownFor: ArtSource?
 
     var body: some View {
-        let picture = image ?? ArtworkCache.shared.instant(source, size)?.image
+        let picture = (shownFor == source ? image : nil) ?? ArtworkCache.shared.instant(source, size)?.image   // never the last game's
         // The picture sits in an overlay, so its own size never widens the row.
         Rectangle().fill(.quaternary)
             .overlay {
@@ -587,8 +588,8 @@ private struct KeyArtView: View {
             art = new
             if !new.isEmpty {
                 still {
-                    soft.contents = new.soft?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-                    sharp.contents = new.sharp?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                    soft.contents = SharedPixels.contents(new.soft)
+                    sharp.contents = SharedPixels.contents(new.sharp)
                 }
             }
             // Only fades: a picture that also moved looked like a jerk of the whole background.
@@ -620,6 +621,7 @@ private struct GameCase: View {
         let from = here ? nil : start?.frame, still = here || reduceMotion || start != nil
         CaseFace(image: picture ?? known, height: height)
             .background { if let print { disc(print).transition(.identity) } }
+            .lifts(art)
             .visualEffect { c, p in
                 let f = p.frame(in: .global)
                 return c.scaleEffect(from.map { $0.width / max(f.width, 1) } ?? 1)
@@ -802,10 +804,11 @@ struct ArtCircleButton: View {
     var tint: Color? = nil
     var help: String? = nil
     var action: () -> Void
+    @State private var presses = 0
 
     var body: some View {
-        Button(action: action) {
-            Icon(systemImage).foregroundStyle(.white)
+        Button { presses += 1; action() } label: {
+            Icon(systemImage).foregroundStyle(.white).modifier(IconAnswer(symbol: systemImage, presses: presses))
         }
         .buttonStyle(RoundButtonStyle())
         .accessibilityLabel(title)

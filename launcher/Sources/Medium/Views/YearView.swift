@@ -12,7 +12,7 @@ struct YearReview: Equatable {
     /// Counted by Medium itself, in this year only.
     var measured = 0
 
-    init(year: Int, stats: PlayStats, days: [String: [String: Int]], calendar: Calendar = .current) {
+    init(year: Int, stats: PlayStats, days: [String: [String: Int]], calendar: Calendar = .western()) {
         self.year = year
         // Played again in January, a game still belongs to the year before.
         let counted = Set(days.filter { $0.key.hasPrefix("\(year)-") }.values.flatMap(\.keys))
@@ -135,7 +135,8 @@ private struct YearPoster: View {
 
     private var facts: String {
         let n = review.games == 1 ? L("1 Spiel gespielt") : L("\(review.games) Spiele gespielt")
-        return review.measured >= 60 ? n + " · " + L("\((review.measured / 60).formatted()) Stunden mit Medium") : n
+        let hours = review.measured / 60
+        return hours == 0 ? n : n + " · " + (hours == 1 ? L("1 Stunde mit Medium") : L("\(hours.formatted()) Stunden mit Medium"))
     }
 
     private func cover(_ l: YearReview.Line, _ w: CGFloat) -> some View {

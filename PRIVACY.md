@@ -1,6 +1,6 @@
 # Privacy
 
-Medium has no server, no account of its own, no statistics and no crash reports. Both editions talk to the stores directly.
+Medium has no server, no account of its own, no statistics and no crash reports. It talks to the stores directly, and to GitHub to look for updates.
 
 > For Medium for Windows every request is listed in [windows/docs/privacy.md](windows/docs/privacy.md). This page is about the Mac edition.
 
@@ -10,24 +10,34 @@ Medium has no server, no account of its own, no statistics and no crash reports.
 | Search text and price limit from the shop's search | CheapShark | prices of Epic Games and GOG, free games |
 | Your Steam sign-in | only Steam | library, friends, wishlist, achievements, downloads |
 | The Steam number of a game | CheapShark | lowest price so far; its offer link opens only on your click |
+| Nothing but the request itself | European Central Bank | exchange rates, at most twice a day; the country chosen under Settings → General goes only to Steam |
+| Nothing but the request itself (the program calls itself "Medium") | GitHub | at most once a day (and when you press "Look now"), for `medium-update.json`; the new version only when you press "Update". No version number and no id go along. From 1.0.4 on |
 | Invitations you send | Steam | only when you press the button |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
 | Your IP address | every server asked | unavoidable |
 
 - The Steam sign-in is kept in the macOS Keychain. There is no sign-in for Epic Games, GOG or itch.io. Medium never sees your Steam password: you sign in by QR code.
+- The look for updates can be switched off: Settings → General.
 - Play time, taste answers, collections and the settings of Medium Mini stay on the Mac, in `~/Library/Application Support/Medium`.
+- Signing out of Steam also removes the list of your games and a saved Web API key.
 - Wine, DXMT and the Linux VM are downloaded from their makers' pages when you install them.
 - Steam's data is shown as it comes, without any warranty. Nothing is passed on or sold.
 
 ## The Android app
 
-The app talks to three places: your own Medium in the local network, Steam, and CheapShark.
+The app talks to four places: your own Medium in the local network, Steam, CheapShark and GitHub.
 
 - **Your computer.** Medium listens for phones (port 47630) only while one is paired or a pairing code is on the screen. Everything after the first
-  greeting is encrypted with a key that only the two know; the greeting shows a random number of the phone. No server lies in between. The phone gets your
+  greeting is encrypted with a key that only the two know; the greeting shows the phone's Medium id and a random number. No server lies in between. The phone gets your
   games, play times, wishlist, achievements and friends' names from there, but never your Steam sign-in.
 - **Steam and CheapShark** see numbers of games, search text, language, country and your IP address when you use the shop. With "Sale alerts" on, the
   phone asks Steam for the prices of your wishes about twice a day.
+- **GitHub** gets one request a day at most by itself (and when you press "Look now") for `medium-update.json`, while the app is in front, and the new app only when you press "Update". The app calls
+  itself "Medium"; no version and no id go along. Android itself asks you to confirm the installation. Switch it off in Settings. From 0.5.0 on.
+- **Steam on the phone** (only if you sign in there). The yes is given in Steam's own app, so Medium never sees your password. Medium then talks to Steam's
+  servers directly, names itself with the phone's model ("Medium (A024)"), and gets your library, wish list, friends, achievements and the games you download.
+  The key Steam hands out lies encrypted by Android's Keystore; the list of games lies in the app's folder. "Sign out" deletes both from the phone; in Steam's app, under
+  authorised devices, you can take the permission back as well. News of a game come from Steam, its lowest price ever from CheapShark (only the game's number is sent).
 - **Windows games on the phone** lie in the app's own folder, where other apps cannot read them. With "Put on this phone" the phone asks your computer for that
   one game's folder, encrypted like everything else; Medium hands out nothing outside of it. A game itself may use the internet, as on any computer. Deleting the
   app deletes the games and their saves.

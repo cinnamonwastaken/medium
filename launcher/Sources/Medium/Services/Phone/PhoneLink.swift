@@ -123,6 +123,8 @@ final class PhoneLink {
         guard let store, let id = l.phone?.id, let m = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let t = m["t"] as? String else { return }
         switch t {
         case "hello":
+            // Back on a new connection: the old one must not keep the controller, or its last buttons stay pressed.
+            if let old = links[id], old !== l { setPad(false, old) }
             links[id] = l; connected.insert(id); told[id] = nil
             if let i = phones.firstIndex(where: { $0.id == id }) { phones[i].seen = .now; save() }
             follow()
@@ -144,7 +146,8 @@ final class PhoneLink {
             guard store.canRunWindows else { return send(note(RosettaError.notInstalled.localizedDescription), l) }
             store.play(e)
         case "install":
-            guard let e = entry(m, store), let app = e.appID, let b = store.steamHome?.id else { return }
+            guard let e = entry(m, store), let app = e.appID else { return }
+            guard let b = store.steamHome?.id else { return send(note(RosettaError.noSteam.localizedDescription), l) }
             if store.lock(e) != nil { return send(note("parents"), l) }
             guard store.canRunWindows else { return send(note(RosettaError.notInstalled.localizedDescription), l) }
             if !Couch.shared.on { send(note("confirm"), l) }   // Steam asks on the Mac, except from the sofa
@@ -152,6 +155,11 @@ final class PhoneLink {
         case "files":
             guard let e = entry(m, store) else { return }
             if store.lock(e) != nil { return send(note("parents"), l) }
+            // The phone counts no time and knows no bedtime.
+            let rules = store.family.rules
+            if store.family.isOn, rules.weekday > 0 || rules.weekend > 0 || rules.bedtime {
+                return send(note(L("Medium Mini kann die Spielzeit auf dem Telefon nicht begrenzen. Deshalb kommen gerade keine Spiele aufs Telefon.")), l)
+            }
             let game = store.games.first { $0.id == e.gameID } ?? store.games.first { $0.steamAppID != nil && $0.steamAppID == e.appID }
             let steam = e.appID.flatMap { store.steamInstalled[$0] }
             let exe = game.map { URL(filePath: $0.exePath) }.flatMap { $0.pathExtension.lowercased() == "exe" ? $0 : nil }
@@ -159,7 +167,7 @@ final class PhoneLink {
             let args = game?.arguments ?? "", server = server
             Task.detached(priority: .userInitiated) {
                 guard let f = PhoneFiles.read(root, exe: exe),
-                      let d = try? JSONSerialization.data(withJSONObject: ["t": "files", "exe": f.exe, "args": args, "list": f.list.map { [$0.path, $0.size] as [Any] }] as [String: Any]) else {
+                      let d = try? JSONSerialization.data(withJSONObject: ["t": "files", "exe": f.exe, "args": args, "list": f.list.map { [$0.path, $0.size, $0.date] as [Any] }] as [String: Any]) else {
                     server.post(Data(#"{"t":"note","text":"files"}"#.utf8), to: l); return
                 }
                 server.allow(f, l); server.post(d, to: l)

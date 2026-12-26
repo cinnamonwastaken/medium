@@ -12,23 +12,58 @@ public enum SteamHead { Never, Page, Start }
 /// </summary>
 public static partial class Boost
 {
-    private static readonly HashSet<int> lifted = [];
-    private static bool on;
-    private static bool? guarded;
+    /// <summary>The game's programs, and whether Medium raised their priority.</summary>
+    private static readonly Dictionary<int, bool> lifted = [];
+    private static volatile bool on;
+    private static (Game? Game, bool Is) guarded;
 
     /// <summary>The game is there.</summary>
     public static void Begin()
     {
         if (on || !OperatingSystem.IsWindows()) return;
-        on = true; guarded = null; lock (lifted) lifted.Clear();
-        if (Settings.Now.Favor) Self(ProcessPriorityClass.BelowNormal);
+        on = true; lock (lifted) lifted.Clear();
+        lock (self) Stand();
         if (Settings.Now.FastPlan) Fast();
     }
     public static void End()
     {
         if (!on) return;
         on = false;
-        if (OperatingSystem.IsWindows()) { Self(ProcessPriorityClass.Normal); Recover(); }
+        if (OperatingSystem.IsWindows()) { lock (self) Self(ProcessPriorityClass.Normal); Lower(); Recover(); }
+    }
+    private static readonly object self = new();
+    private static int starting;
+    private static void Stand() { if (on && Settings.Now.Favor) Self(starting > 0 ? ProcessPriorityClass.Normal : ProcessPriorityClass.BelowNormal); }
+    /// <summary>Windows hands a lowered priority on to what a program starts: for a start Medium stands up again.</summary>
+    public static T Plainly<T>(Func<T> start)
+    {
+        lock (self) { starting++; Stand(); }
+        try { return start(); }
+        finally { lock (self) { starting--; Stand(); } }
+    }
+
+    /// <summary>
+    /// For the thread that passes on a phone's buttons: it sleeps nearly all the time, and must not wait behind the game
+    /// while Medium stands back. Only "time critical" gets it there from a lowered program.
+    /// </summary>
+    public static void FirstInLine() { if (OperatingSystem.IsWindows()) SetThreadPriority(GetCurrentThread(), 15); }
+    [LibraryImport("kernel32.dll")] private static partial IntPtr GetCurrentThread();
+    [LibraryImport("kernel32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool SetThreadPriority(IntPtr thread, int priority);
+
+    /// <summary>A helper may outlive its game: it gets its old place back.</summary>
+    private static void Lower()
+    {
+        KeyValuePair<int, bool>[] all;
+        lock (lifted) { all = [.. lifted]; lifted.Clear(); }
+        foreach (var (id, raised) in all)
+            try
+            {
+                using var p = Process.GetProcessById(id);
+                if (raised && p.PriorityClass == ProcessPriorityClass.AboveNormal) p.PriorityClass = ProcessPriorityClass.Normal;
+                var free = new Throttling { Version = 1 };   // Windows decides again
+                SetProcessInformation(p.Handle, 4, free, Marshal.SizeOf<Throttling>());
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
     }
     private static void Self(ProcessPriorityClass p)
     {
@@ -40,18 +75,25 @@ public static partial class Boost
     {
         if (!on || !Settings.Now.Favor || !OperatingSystem.IsWindows()) return;
         // Protection against cheating does not like other programs touching the game.
-        if (guarded ??= Guarded(g.Folder)) return;
+        // Looked up once for a start, also when the game is lost from sight for a moment.
+        if (!ReferenceEquals(guarded.Game, g)) guarded = (g, Guarded(g.Folder));
+        if (guarded.Is) return;
         foreach (var id in programs)
         {
-            lock (lifted) if (!lifted.Add(id)) continue;
-            try
+            // Under the lock as a whole: End, which may come from a newer start, then finds either all of it or nothing.
+            lock (lifted)
             {
-                using var p = Process.GetProcessById(id);
-                if (p.PriorityClass == ProcessPriorityClass.Normal) p.PriorityClass = ProcessPriorityClass.AboveNormal;
-                var full = new Throttling { Version = 1, Control = 1, State = 0 };   // never slowed down to save energy
-                SetProcessInformation(p.Handle, 4, full, Marshal.SizeOf<Throttling>());
+                if (!on) return;
+                if (!lifted.TryAdd(id, false)) continue;
+                try
+                {
+                    using var p = Process.GetProcessById(id);
+                    if (p.PriorityClass == ProcessPriorityClass.Normal) { p.PriorityClass = ProcessPriorityClass.AboveNormal; lifted[id] = true; }
+                    var full = new Throttling { Version = 1, Control = 1, State = 0 };   // never slowed down to save energy
+                    SetProcessInformation(p.Handle, 4, full, Marshal.SizeOf<Throttling>());
+                }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }   // gone, or it belongs to somebody else
             }
-            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }   // gone, or it belongs to somebody else
         }
     }
     public static bool Guarded(string? folder)
@@ -61,7 +103,8 @@ public static partial class Boost
         {
             var deep = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true };
             return Directory.EnumerateFileSystemEntries(folder, "*", deep).Take(20_000).Select(p => Path.GetFileName(p).ToLowerInvariant())
-                .Any(n => n.Contains("easyanticheat") || n.Contains("battleye") || n.Contains("anticheat") || n.Contains("anti-cheat") || n.StartsWith("start_protected_game"));
+                .Any(n => n.Contains("easyanticheat") || n.Contains("battleye") || n.Contains("anticheat") || n.Contains("anti-cheat")
+                    || n == "gameguard" || n.Contains("xigncode") || n == "x3.xem" || n.StartsWith("start_protected_game"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }   // not sure: hands off
     }
@@ -122,7 +165,7 @@ public static partial class Boost
             var running = Process.GetProcessesByName("steam");
             foreach (var p in running) p.Dispose();
             if (running.Length > 0 || new WindowsRegistry().Text("HKCU", @"Software\Valve\Steam", "SteamExe") is not { } exe || !File.Exists(exe)) return;
-            try { Process.Start(new ProcessStartInfo(Path.GetFullPath(exe), "-silent") { UseShellExecute = true })?.Dispose(); }
+            try { Plainly(() => Process.Start(new ProcessStartInfo(Path.GetFullPath(exe), "-silent") { UseShellExecute = true }))?.Dispose(); }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("steam", e.Message); }
         });
     }

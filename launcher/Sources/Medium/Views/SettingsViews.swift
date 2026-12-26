@@ -211,13 +211,15 @@ struct SettingsRow<Control: View>: View {
     var title: String
     var text: String? = nil
     var symbol: String? = nil
+    /// Told about clicks on the title.
+    var tapped: (() -> Void)? = nil
     @ViewBuilder var control: Control
 
     var body: some View {
         HStack(spacing: 14) {
             if let symbol { Icon(symbol).font(.ui(17)).foregroundStyle(.white).frame(width: 24) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.ui(15, .semibold))
+                if let tapped { Text(title).font(.ui(15, .semibold)).contentShape(Rectangle()).onTapGesture(perform: tapped) } else { Text(title).font(.ui(15, .semibold)) }
                 if let text { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(minWidth: 190, alignment: .leading)
@@ -314,7 +316,7 @@ struct ChoiceChips<Value: Hashable>: View {
                 Button { if !on { Haptics.tick() }; selection = c.value } label: {
                     Text(c.title).font(.ui(13.5 * scale, .medium)).lineLimit(1)
                         .opacity(on ? 1 : 0.6)
-                        .padding(.horizontal, 13).padding(.vertical, 6)
+                        .padding(.horizontal, 13 * scale).padding(.vertical, 6)
                         .keyStop(corner: 7)
                         .background {
                             if on {
@@ -363,14 +365,24 @@ struct MoreOptions<Content: View>: View {
     }
 }
 
-/// "Aus, 30, 40 …", used here and in a game's settings.
-struct FPSLimitPicker: View {
-    @Binding var limit: Int
+/// A choice among many: a soft button with the chosen words, the list opens as a menu.
+struct MenuChoice<Value: Hashable>: View {
+    var title: String
+    @Binding var selection: Value
+    var choices: [(value: Value, title: String)]
 
     var body: some View {
-        Picker("Bildrate begrenzen", selection: $limit) {
-            Text("Aus").tag(0)
-            ForEach(Preferences.fpsChoices(saved: limit), id: \.self) { Text("\($0) FPS").tag($0) }
+        let now = choices.first { $0.value == selection }?.title ?? ""
+        Menu {
+            Picker(title, selection: $selection) { ForEach(choices, id: \.value) { Text($0.title).tag($0.value) } }
+                .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 6) {
+                Text(now)
+                Icon("chevron.down").font(.system(size: 9, weight: .semibold))
+            }
         }
+        .menuStyle(.button).buttonStyle(SoftButtonStyle()).menuIndicator(.hidden).fixedSize()
+        .accessibilityLabel(title).accessibilityValue(now)
     }
 }

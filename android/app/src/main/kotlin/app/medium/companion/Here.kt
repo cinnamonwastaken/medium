@@ -24,57 +24,69 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /** A Windows game that lies on this phone. `exe` is the way to its program inside the game's folder. `of`: the same game in Medium on the computer. */
-data class Own(val id: String, val name: String, val app: Int?, val exe: String, val args: String, val bytes: Long, val of: String?, val last: Long = 0, val min: Int = 0) {
-    fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("app", app ?: 0).put("exe", exe).put("args", args).put("bytes", bytes).put("of", of ?: "").put("last", last).put("min", min)
+data class Own(val id: String, val name: String, val app: Int?, val exe: String, val args: String, val bytes: Long, val of: String?, val last: Long = 0, val min: Int = 0, val steam: Boolean = false, val unfinished: Boolean = false) {
+    /** Came from Steam onto this phone: Steam also brings its updates. */
+    val fromSteam get() = id.startsWith("s")
+    fun json(): JSONObject = JSONObject().put("id", id).put("name", name).put("app", app ?: 0).put("exe", exe).put("args", args).put("bytes", bytes).put("of", of ?: "").put("last", last).put("min", min).put("steam", steam).put("unfinished", unfinished)
     val game get() = Game("here:$id", app, name, min, true, false, false, last)
-    companion object { fun of(o: JSONObject) = Own(o.getString("id"), o.getString("name"), o.optInt("app").takeIf { it > 0 }, o.getString("exe"), o.optString("args"), o.optLong("bytes"), o.text("of"), o.optLong("last"), o.optInt("min")) }
+    companion object { fun of(o: JSONObject) = Own(o.getString("id"), o.getString("name"), o.optInt("app").takeIf { it > 0 }, o.getString("exe"), o.optString("args"), o.optLong("bytes"), o.text("of"), o.optLong("last"), o.optInt("min"), o.optBoolean("steam"), o.optBoolean("unfinished")) }
 }
 data class Copying(val of: String, val name: String, val done: Long, val total: Long) { val part get() = if (total > 0) (done.toDouble() / total).toFloat().coerceIn(0f, 1f) else 0f }
 
 /** The games on this phone. */
 object Here {
     var games by mutableStateOf<List<Own>>(emptyList()); private set
+    /** The truth, changed only under the lock: the copy's thread and the main thread both do. `games` follows for the screen. */
+    @Volatile private var list = emptyList<Own>()
     var copying by mutableStateOf<Copying?>(null); private set
+    /** The copy that has just arrived, for the tick above the bar. */
+    var arrived by mutableStateOf<Copying?>(null)
     @Volatile private var stop = false
     private val file get() = File(App.now.filesDir, "here.json")
     private val played get() = File(App.now.filesDir, "played")
 
-    fun load() {
+    @Synchronized fun load() {
         var all = runCatching { JSONArray(file.readText()).objects().map(Own::of) }.getOrDefault(emptyList())
         // What the game's own window noted when it ended: "id minutes".
         val lines = runCatching { played.readLines() }.getOrDefault(emptyList())
         if (lines.isNotEmpty()) { played.delete(); for (l in lines) { val (id, m) = l.split(' ').takeIf { it.size == 2 } ?: continue; all = all.map { if (it.id == id) it.copy(min = it.min + (m.toIntOrNull() ?: 0)) else it } }; write(all) }
-        games = all
+        list = all; ui { games = list }
     }
     private fun write(all: List<Own>) { val t = File(file.path + ".new"); t.writeText(JSONArray(all.map { it.json() }).toString()); t.renameTo(file) }
-    private fun set(all: List<Own>) { write(all); ui { games = all } }
+    @Synchronized private fun set(change: (List<Own>) -> List<Own>) { list = change(list); write(list); ui { games = list } }
 
     fun of(g: Game?): Own? = g?.let { games.firstOrNull { o -> "here:${o.id}" == g.id || o.of == g.id || o.app != null && o.app == g.app } }
     /** Both libraries as one: a game that is here and on the computer shows once. */
-    fun all(): List<Game> { val own = games.associateWith { o -> Shelf.games.firstOrNull { it.id == o.of || o.app != null && it.app == o.app } }
-        return (own.map { (o, g) -> g?.copy(installed = true, last = maxOf(g.last, o.last)) ?: o.game } + Shelf.games.filter { g -> own.values.none { it?.id == g.id } }).sortedWith(compareByDescending<Game> { it.last }.thenByDescending { it.min }.thenBy { it.name.lowercase() }).distinctBy { it.id } }
+    fun all(): List<Game> {
+        val far = Shelf.games.mapNotNull { it.app }.toHashSet(); val steam = Me.games.associateBy { it.app }
+        // The computer's entry knows more; the account's fills in what is missing there.
+        val every = Shelf.games.map { g -> steam[g.app]?.let { s -> g.copy(min = maxOf(g.min, s.min), last = maxOf(g.last, s.last)) } ?: g } + Me.games.filter { it.app !in far }
+        val byId = every.associateBy { it.id }; val byApp = every.filter { it.app != null }.associateBy { it.app }
+        val own = games.associateWith { o -> byId[o.of] ?: o.app?.let { byApp[it] } }; val taken = own.values.mapNotNull { it?.id }.toHashSet()
+        return (own.map { (o, g) -> g?.copy(installed = true, last = maxOf(g.last, o.last), min = maxOf(g.min, o.min)) ?: o.game } + every.filter { it.id !in taken }).sortedWith(compareByDescending<Game> { it.last }.thenByDescending { it.min }.thenBy { it.name.lowercase() }).distinctBy { it.id } }
 
     private val now get() = File(App.now.filesDir, "playing")
     /** The game whose window is open right now. */
     private fun isPlaying(id: String) = runCatching { now.readText() }.getOrNull() == id && App.now.getSystemService(android.app.ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName.endsWith(":windows") }
     fun play(o: Own) {
-        val c = App.now; if (!isPlaying(o.id)) runCatching { now.writeText(o.id) }; set(games.map { if (it.id == o.id) it.copy(last = System.currentTimeMillis() / 1000) else it })
+        val c = App.now; if (!isPlaying(o.id)) runCatching { now.writeText(o.id) }; set { l -> l.map { if (it.id == o.id) it.copy(last = System.currentTimeMillis() / 1000) else it } }
         c.startActivity(Intent(c, WineActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WineActivity.EXTRA_PROGRAM, "g:\\${o.id}\\${o.exe.replace('/', '\\')}").putExtra(WineActivity.EXTRA_ARGUMENTS, words(o.args).toTypedArray())
             .putExtra(WineActivity.EXTRA_NAME, o.name).putExtra(WineActivity.EXTRA_APP, o.app ?: 0).putExtra(WineActivity.EXTRA_ID, o.id))
     }
-    fun choose(o: Own, exe: String) = set(games.map { if (it.id == o.id) it.copy(exe = exe) else it })
+    fun choose(o: Own, exe: String) = set { l -> l.map { if (it.id == o.id) it.copy(exe = exe) else it } }
     fun remove(o: Own) {
         if (isPlaying(o.id)) { Shelf.note = t("End the game first.", "Beende erst das Spiel."); return }
-        set(games.filter { it.id != o.id }); throwAway(o.id)
+        set { l -> l.filter { it.id != o.id } }; throwAway(o.id)
     }
     /** Renamed at once, so that a new copy of the same game never meets the old one's files; the rest takes its time. */
-    private fun throwAway(id: String) { val f = File(Windows.games(App.now), id); val t = File(f.parentFile, ".trash-$id-${System.nanoTime()}"); if (f.renameTo(t)) Thread { t.deleteRecursively() }.start() }
+    private fun throwAway(id: String) { val f = File(Windows.games(App.now), id); File(f.path + ".list").delete(); File(f.path + ".have").delete(); File(f.path + ".files").delete(); val t = File(f.parentFile, ".trash-$id-${System.nanoTime()}"); if (f.renameTo(t)) Thread { t.deleteRecursively() }.start() }
     /** What an interrupted removal or copy left behind. Half a game from the computer stays: its copy goes on there. */
-    fun tidy() { val own = games.map { it.id }.toSet(); for (f in Windows.games(App.now).listFiles().orEmpty()) if (f.name.startsWith(".trash-") || f.name.startsWith("f") && f.name !in own && !busy) f.deleteRecursively() }
+    fun tidy() { val own = list.map { it.id }.toSet(); for (f in Windows.games(App.now).listFiles().orEmpty()) if (f.name.startsWith(".trash-") || f.name.startsWith("f") && f.name !in own && !busy) f.deleteRecursively() }
     private fun folder(g: Game) = "g" + Wire.mac("medium".toByteArray(), g.id.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
     /** A copy that was stopped on its way. */
-    fun half(g: Game) = of(g) == null && copying == null && File(Windows.games(App.now), folder(g)).isDirectory
-    fun drop(g: Game) = throwAway(folder(g))
+    fun half(g: Game) = of(g) == null && copying == null && places(g).any { File(Windows.games(App.now), it).isDirectory }
+    fun drop(g: Game) = places(g).forEach(::throwAway)
+    private fun places(g: Game) = listOfNotNull(folder(g), g.app?.let { "s$it" })
     fun programs(o: Own): List<String> { val root = File(Windows.games(App.now), o.id); return root.walkTopDown().maxDepth(6).filter { it.isFile && it.extension.equals("exe", true) }.map { it.relativeTo(root).path }.filter(Programs::useful).sorted().take(12).toList() }
 
     fun cancel() { stop = true }
@@ -89,9 +101,11 @@ object Here {
         Thread({
             // With the screen off the phone would fall asleep in the middle of it.
             val awake = App.now.getSystemService(android.os.PowerManager::class.java).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "medium:copy")
-            val e = runCatching { awake.acquire(6 * 3600_000L); what() }.exceptionOrNull()
-            runCatching { awake.release() }
-            ui { copying = null; if (e != null && !stop) { android.util.Log.i("Medium", "copy: $e"); Shelf.note = (e as? Trouble)?.message ?: t("$name did not get here completely. Start it again: what is here already stays.", "$name ist nicht ganz angekommen. Starte es noch einmal: Was schon da ist, bleibt.") } }
+            // And Wi-Fi would save power. From Android 14 on this holds only while the screen is on: Android has nothing else.
+            @Suppress("DEPRECATION") val wifi = App.now.getSystemService(android.net.wifi.WifiManager::class.java).createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "medium:copy")
+            val e = runCatching { awake.acquire(6 * 3600_000L); wifi.acquire(); what() }.exceptionOrNull()
+            runCatching { wifi.release() }; runCatching { awake.release() }
+            ui { if (e == null) arrived = copying; copying = null; if (e != null && !stop) { android.util.Log.i("Medium", "copy: $e"); Shelf.note = (e as? Trouble)?.message ?: t("$name did not get here completely. Start it again: what is here already stays.", "$name ist nicht ganz angekommen. Starte es noch einmal: Was schon da ist, bleibt.") } }
             busy = false; CopyService.done()
         }, "medium-copy").start()
     }
@@ -101,14 +115,37 @@ object Here {
     private fun room(need: Long) { if (App.now.filesDir.usableSpace < need + (1L shl 30)) throw Trouble(t("Not enough space on the phone: the game needs ${size(need)}.", "Zu wenig Platz auf dem Handy: Das Spiel braucht ${size(need)}.")) }
     fun size(b: Long) = if (b >= 1L shl 30) "%.1f GB".format(b / 1073741824.0) else "${b shr 20} MB"
 
+    /**
+     * Gets a game of one's own from Steam, or brings it up to date. `check`: looks at every file again.
+     * Without Steam running beside it, games that insist on it do not start; Medium does not get around that.
+     */
+    fun steam(g: Game, check: Boolean = false) { val app = g.app ?: return; val old = of(g)?.takeIf { it.fromSteam }
+        if (old != null && isPlaying(old.id)) { Shelf.note = t("End the game first.", "Beende erst das Spiel."); return }
+        work(g.id, g.name) {
+            val id = "s$app"; val root = File(Windows.games(App.now), id); if (check) File(root.path + ".have").delete()
+            val cm = try { Me.line() } catch (e: SteamNo) { throw Trouble(if (Me.ended) t("Steam wants you to sign in again. You find it in the settings.", "Steam möchte, dass du dich neu anmeldest. Das geht in den Einstellungen.") else t("Steam does not let Medium in right now. Try again in a few minutes.", "Steam lässt Medium gerade nicht herein. Versuch es in ein paar Minuten noch einmal.")) }
+            val plan = cm.info(listOf(app))[app]?.let { Depot.plan(app, it, Steam.lang) } ?: throw Trouble(t("Steam has no Windows version of this game.", "Von diesem Spiel gibt es bei Steam keine Windows-Version."))
+            val files = try { Depot.fetch(cm, plan, root, { stop }, ::room, { a, b -> tell(g.id, g.name, a, b) }, change = { set { l -> l.map { if (it.id == id) it.copy(unfinished = true) else it } } }) } catch (e: SteamNo) { android.util.Log.i("Medium", "steam: $e"); throw Trouble(t("Steam does not hand out this game's files to your account.", "Steam gibt die Dateien dieses Spiels für dein Konto nicht heraus.")) }
+            val exe = plan.exe?.let { e -> files.firstOrNull { it.first.equals(e, true) }?.first } ?: Programs.best(files, g.name) ?: throw Trouble(t("Medium found no Windows program in this game.", "Medium hat in diesem Spiel kein Windows-Programm gefunden."))
+            val talks = files.any { it.first.substringAfterLast('/').lowercase().let { n -> n == "steam_api.dll" || n == "steam_api64.dll" } }
+            // What the user chose stays, as long as the file is still there.
+            val kept = old?.exe?.takeIf { e -> files.any { it.first == e } }
+            set { l -> l.filter { it.id != id } + Own(id, g.name, app, kept ?: exe, if (kept != null) old.args else plan.args, files.sumOf { it.second }, null, old?.last ?: 0, old?.min ?: 0, talks) }
+            ui { Shelf.note = if (old != null) t("${g.name} is up to date.", "${g.name} ist auf dem neuesten Stand.") else t("${g.name} is on this phone now.", "${g.name} ist jetzt auf diesem Handy.") }
+        } }
+
     /** Brings a game over from Medium on the computer. */
     fun fetch(g: Game) = work(g.id, g.name) {
         val id = folder(g)
         val root = File(Windows.games(App.now), id)
         Link.Copy().use { l ->
             root.mkdirs(); val m = l.list(g.id); val list = m.getJSONArray("list")
-            class F(val n: Int, val to: File, val size: Long)
-            val files = (0 until list.length()).map { n -> val a = list.getJSONArray(n); F(n, inside(root, a.getString(0)), a.getLong(1)) }
+            class F(val n: Int, val to: File, val size: Long, val stamp: String)
+            val files = (0 until list.length()).map { n -> val a = list.getJSONArray(n); F(n, inside(root, a.getString(0)), a.getLong(1), "${a.getLong(1)}:${a.optLong(2)}") }
+            // Half a copy goes on, but not with files of another version: what has changed on the computer since comes anew.
+            val notes = File(root.path + ".list"); val before = runCatching { JSONObject(notes.readText()) }.getOrNull()
+            if (before != null) for ((i, f) in files.withIndex()) if (before.optString(list.getJSONArray(i).getString(0)) != f.stamp) { f.to.delete(); File(f.to.path + ".part").delete() }
+            notes.writeText(JSONObject().apply { for ((i, f) in files.withIndex()) put(list.getJSONArray(i).getString(0), f.stamp) }.toString())
             val total = files.sumOf { it.size }; val have = files.associateWith { f -> if (f.to.length() >= f.size && f.to.isFile) f.size else 0L }
             room(total - have.values.sum()); var done = have.values.sum(); tell(g.id, g.name, done, total)
             for (f in files) {
@@ -120,13 +157,13 @@ object Here {
                         if (stop) throw IOException("stopped")
                         // Four pieces under way at once: waiting for each answer would cost half the speed.
                         while (asked < f.size && asked - at < 4L * PIECE) { val n = minOf(PIECE.toLong(), f.size - asked).toInt(); l.ask(f.n, asked, n); asked += n }
-                        val d = l.piece(); if (d.size <= 1) throw IOException("file changed"); o.write(d, 1, d.size - 1); at += d.size - 1; done += d.size - 1; tell(g.id, g.name, done, total)
+                        val d = l.piece(); if (d.size - 1 != minOf(PIECE.toLong(), f.size - at).toInt()) throw IOException("file changed"); o.write(d, 1, d.size - 1); at += d.size - 1; done += d.size - 1; tell(g.id, g.name, done, total)
                     }
                 }
                 f.to.delete(); if (!part.renameTo(f.to)) throw IOException("rename")
             }
             val exe = m.optString("exe").ifEmpty { Programs.best(files.map { it.to.relativeTo(root.canonicalFile).path to it.size }, g.name) ?: throw Trouble(t("Medium found no Windows program in this game.", "Medium hat in diesem Spiel kein Windows-Programm gefunden.")) }.let { inside(root, it).relativeTo(root.canonicalFile).path }
-            set(games.filter { it.id != id } + Own(id, g.name, g.app, exe, m.optString("args"), total, g.id))
+            set { l -> l.filter { it.id != id } + Own(id, g.name, g.app, exe, m.optString("args"), total, g.id) }; notes.delete()
         }
         ui { Shelf.note = t("${g.name} is on this phone now.", "${g.name} ist jetzt auf diesem Handy.") }
     }
@@ -153,15 +190,19 @@ object Here {
             }
             walk(top, "", 0)
             val exe = Programs.best(files.map { it.path to it.size }, name) ?: throw Trouble(t("There is no Windows program in this folder. Choose the folder of one game.", "In diesem Ordner liegt kein Windows-Programm. Wähle den Ordner eines Spiels."))
+            val app = runCatching { kotlinx.coroutines.runBlocking { Steam.search(name) } }.getOrNull()?.firstOrNull { it.name.filter(Char::isLetterOrDigit).equals(name.filter(Char::isLetterOrDigit), true) }
+            fun there() = app != null && list.any { it.app == app.app }
+            fun twice() = Trouble(t("${app?.name} is on this phone already.", "${app?.name} ist schon auf diesem Handy."))
+            // Asked before the copy, so that nobody waits gigabytes for this; and after it, for what came meanwhile.
+            if (there()) throw twice()
             val total = files.sumOf { it.size }; room(total); var done = 0L
             val id = "f" + Wire.random(8).joinToString("") { "%02x".format(it) }; val root = File(Windows.games(App.now), id); val buf = ByteArray(1 shl 18)
             try {
                 for (f in files) { val to = inside(root, f.path); to.parentFile!!.mkdirs()
                     (r.openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree, f.doc)) ?: throw IOException("open")).use { i -> to.outputStream().use { o -> while (true) { if (stop) throw IOException("stopped"); val n = i.read(buf); if (n < 0) break; o.write(buf, 0, n); done += n; tell("folder", name, done, total) } } } }
             } catch (e: Exception) { root.deleteRecursively(); throw e }
-            val app = runCatching { kotlinx.coroutines.runBlocking { Steam.search(name) } }.getOrNull()?.firstOrNull { it.name.filter(Char::isLetterOrDigit).equals(name.filter(Char::isLetterOrDigit), true) }
-            if (app != null && games.any { it.app == app.app }) { root.deleteRecursively(); throw Trouble(t("${app.name} is on this phone already.", "${app.name} ist schon auf diesem Handy.")) }
-            set(games + Own(id, app?.name ?: name, app?.app, exe, "", total, null))
+            if (there()) { root.deleteRecursively(); throw twice() }
+            set { it + Own(id, app?.name ?: name, app?.app, exe, "", total, null) }
             ui { Shelf.note = t("${app?.name ?: name} is on this phone now.", "${app?.name ?: name} ist jetzt auf diesem Handy.") }
         } finally { runCatching { r.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) } } }
     }
@@ -211,10 +252,10 @@ class CopyService : Service() {
         /** Only from inside: ending a service that has not shown its message yet makes Android end the whole app. */
         fun done() { self?.stopSelf() }
         private const val NUMBER = 7
+        private val channel by lazy { "copy".also { App.now.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel(it, t("Copying games", "Spiele kopieren"), NotificationManager.IMPORTANCE_LOW)) } }
         fun show(name: String, done: Long, total: Long) { runCatching { App.now.getSystemService(NotificationManager::class.java).let { m -> if (m.activeNotifications.any { it.id == NUMBER }) m.notify(NUMBER, note(App.now, name, done, total)) } } }
         private fun note(c: Context, name: String, done: Long, total: Long): Notification {
-            c.getSystemService(NotificationManager::class.java).createNotificationChannel(NotificationChannel("copy", t("Copying games", "Spiele kopieren"), NotificationManager.IMPORTANCE_LOW))
-            return Notification.Builder(c, "copy").setSmallIcon(R.drawable.ic_small).setContentTitle(name).setContentText(if (total > 0) "${Here.size(done)} / ${Here.size(total)}" else "").setOngoing(true).setOnlyAlertOnce(true)
+            return Notification.Builder(c, channel).setSmallIcon(R.drawable.ic_small).setContentTitle(name).setContentText(if (total > 0) "${Here.size(done)} / ${Here.size(total)}" else "").setOngoing(true).setOnlyAlertOnce(true)
                 .setProgress(1000, if (total > 0) (done * 1000 / total).toInt() else 0, total == 0L).setContentIntent(PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build()
         }
     }

@@ -40,6 +40,7 @@ public sealed class Recently<T>(long limit) where T : class
             while (total > limit && order.Last is { } last && order.Count > 1) { order.RemoveLast(); map.Remove(last.Value.Key); total -= last.Value.Cost; }
         }
     }
+    public void Remove(string key) { lock (map) if (map.Remove(key, out var n)) { order.Remove(n); total -= n.Value.Cost; } }
     public void Clear() { lock (map) { map.Clear(); order.Clear(); total = 0; } }
 }
 
@@ -64,7 +65,7 @@ public static class Pictures
             try
             {
                 var file = Name(a);
-                if (File.Exists(file)) return await File.ReadAllBytesAsync(file);
+                if (File.Exists(file)) { var old = await File.ReadAllBytesAsync(file); Seen(file); return old; }
                 var (data, missing) = await Web.Picture(a);
                 if (data is null) gone[a] = DateTime.UtcNow + (missing ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(30)); else Paths.Save(file, data);
                 return data;
@@ -85,6 +86,13 @@ public static class Pictures
             finally { decoding.Release(); }
         }
         return null;
+    }
+
+    /// <summary>`Tidy` goes by the date: what is looked at often counts as new. Once a day is enough.</summary>
+    private static void Seen(string file)
+    {
+        try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(file) > TimeSpan.FromDays(1)) File.SetLastWriteTimeUtc(file, DateTime.UtcNow); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>What was saved is no picture: away with it, or it would stand in the way for good.</summary>
@@ -163,5 +171,5 @@ public static class Pictures
         await Task.Run(() => Tidy(-1));
     }
     /// <summary>Drops what can be loaded again, e.g. while a game runs.</summary>
-    public static void MakeRoom() { shown.Clear(); Cases.Clear(); GC.Collect(2, GCCollectionMode.Optimized, false); }
+    public static void MakeRoom() { shown.Clear(); Cases.Rest(); GC.Collect(2, GCCollectionMode.Optimized, false); }
 }

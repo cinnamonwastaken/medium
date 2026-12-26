@@ -33,25 +33,29 @@ public sealed class PhoneLink
         server.Paired += p => Dispatcher.UIThread.Post(() => { Phones.RemoveAll(o => o.Id == p.Id); Phones.Add(p); offered = null; Offer = null; Save(); Renew(); Paired?.Invoke(p); });
         server.Pad += Buttons;
         follow.Tick += (_, _) => Follow();
+        retry.Tick += (_, _) => Retry();
     }
 
     /// <summary>Medium listens only when a phone is paired or a code is on the screen.</summary>
     public void Start()
     {
         if (Secrets.Read("phones") is { } text)
-            try { Phones = System.Text.Json.JsonSerializer.Deserialize<List<Phone>>(text) ?? []; } catch (System.Text.Json.JsonException) { }
+            try { Phones = PhoneServer.Usable(System.Text.Json.JsonSerializer.Deserialize<List<Phone>>(text) ?? []); } catch (System.Text.Json.JsonException) { }
         Renew();
     }
-    public void Stop() { follow.Stop(); server.Stop(); lock (pads) Unplug(); }
+    public void Stop() { follow.Stop(); retry.Stop(); server.Stop(); lock (pads) { players.Clear(); holder = null; Unplug(); } }
     private void Save() => Secrets.Write("phones", Phones.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(Phones));
     private void Renew()
     {
         server.Know(Phones, offered);
         if (Phones.Count > 0 || offered is not null) Blocked = !server.Start(); else { Blocked = false; server.Stop(); }
         // The port may be free again in a moment.
-        if (Blocked) DispatcherTimer.RunOnce(() => { if (Blocked) Renew(); }, TimeSpan.FromSeconds(3));
+        if (Blocked) retry.Start(); else retry.Stop();
         Changed?.Invoke();
     }
+    /// <summary>One for all tries: each call used to begin a chain of its own.</summary>
+    private readonly DispatcherTimer retry = new() { Interval = TimeSpan.FromSeconds(3) };
+    private void Retry() { if (server.Start()) Renew(); }
     public void BeginPairing() { offered = System.Security.Cryptography.RandomNumberGenerator.GetBytes(32); Offer = Wire.Link(Wire.Addresses(), Environment.MachineName, Me, offered); Renew(); }
     /// <summary>The network may come or change while the code is on the screen.</summary>
     public void LookAgain()
@@ -67,9 +71,9 @@ public sealed class PhoneLink
 
     private void Closed(PhoneServer.Link l)
     {
+        Hold(l, false);
         if (links.GetValueOrDefault(l.Phone.Id) != l) return;
         links.Remove(l.Phone.Id); told.Remove(l.Phone.Id); told.Remove("lib" + l.Phone.Id);
-        Hold(l, false);
         if (links.Count == 0) follow.Stop();
         Changed?.Invoke();
     }
@@ -84,6 +88,8 @@ public sealed class PhoneLink
         switch (m.At("t").Str())
         {
             case "hello":
+                // Back on a new connection: the old one must not keep the controller, or its last buttons stay pressed.
+                if (links.GetValueOrDefault(l.Phone.Id) is { } old && old != l) Hold(old, false);
                 links[l.Phone.Id] = l; told.Remove(l.Phone.Id); round = 0; follow.Start(); Follow(); Changed?.Invoke(); break;
             case "library": server.Post(l, Games()); break;
             case "wishes":
@@ -97,21 +103,21 @@ public sealed class PhoneLink
                     ["list"] = new JsonArray([.. (friends ?? []).Select(f => (JsonNode)new JsonObject { ["id"] = f.Id, ["name"] = f.Name, ["state"] = f.State, ["avatar"] = f.Avatar, ["game"] = f.Game, ["app"] = f.App, ["seen"] = f.Seen })])
                 }); break;
             case "achievements" when m.At("app").Int() is { } app:
-                if (await SteamShop.Achievements((int)app) is not { } all) break;
+                var all = await SteamShop.Achievements((int)app) ?? [];   // without an answer the phone would wait for good
                 server.Post(l, new JsonObject
                 {
                     ["t"] = "achievements", ["app"] = app,
                     ["list"] = new JsonArray([.. all.Select(a => (JsonNode)new JsonObject { ["name"] = a.Name, ["detail"] = a.Detail, ["icon"] = a.Icon ?? "", ["share"] = a.Share, ["done"] = a.Unlocked, ["at"] = a.When is { } w ? new DateTimeOffset(w).ToUnixTimeSeconds() : 0 })])
                 }); break;
             case "play" when Meant() is { } g: window.Play(g); if (!g.Installed) server.Post(l, Note("confirm")); break;
-            case "install" when Meant() is { } g: Launcher.Install(g); server.Post(l, Note("confirm")); break;
+            case "install" when Meant() is { } g: server.Post(l, Note(Launcher.Install(g) ? "confirm" : "nostore")); break;
             case "files" when Meant() is { } g:
                 if ((g.Store == Store.Own ? g.Exe is { } own ? PhoneFiles.RootOf(own) : null : g.Folder) is not { } root || await Task.Run(() => PhoneFiles.Read(root, g.Exe)) is not { } files) { server.Post(l, Note("files")); break; }
                 l.Files = files;
                 server.Post(l, new JsonObject
                 {
                     ["t"] = "files", ["exe"] = files.Exe, ["args"] = g.Store is Store.Own or Store.Gog ? g.Arguments ?? "" : "",
-                    ["list"] = new JsonArray([.. files.List.Select(f => (JsonNode)new JsonArray(f.Path, f.Size))])
+                    ["list"] = new JsonArray([.. files.List.Select(f => (JsonNode)new JsonArray(f.Path, f.Size, f.Date))])
                 }); break;
             case "stop": await Launcher.Now.Quit(); break;
             case "pad": Hold(l, m.At("on").Yes()); break;
@@ -151,12 +157,23 @@ public sealed class PhoneLink
     {
         Tell("", Status());
         if (round % 5 == 0) Tell("lib", Games());
-        if (round++ % 5 == 4 && Library.Now.Games.Any(g => g is { Installed: false, Progress: not null })) _ = Library.Now.Refresh();
+        if (round++ % 5 == 4 && Library.Now.Games.Where(g => g is { Installed: false, Progress: not null }).ToList() is { Count: > 0 } waiting) _ = Rescan(waiting, round % 30 == 0);
         void Tell(string kind, JsonObject o)
         {
             var text = o.ToJsonString();
             foreach (var (id, l) in links) if (told.GetValueOrDefault(kind + id) != text) { told[kind + id] = text; server.Post(l, o); }
         }
+    }
+
+    private string written = "";
+    /// <summary>While a game is played, the stores are read again only when Steam has written about a download, else every half minute.</summary>
+    private async Task Rescan(List<Game> waiting, bool due)
+    {
+        var manifests = waiting.Where(g => g is { Store: Store.Steam, Folder: not null }).Select(g => Path.GetFullPath(Path.Combine(g.Folder!, "..", "..", $"appmanifest_{g.SteamId}.acf"))).ToList();
+        var now = await Task.Run(() => string.Join(' ', manifests.Select(f => File.GetLastWriteTimeUtc(f).Ticks)));
+        if (Launcher.Now is { Running: not null, Starting: false } && now == written && !due) return;
+        written = now;
+        await Library.Now.Refresh();
     }
 
     // MARK: Controller
@@ -165,16 +182,26 @@ public sealed class PhoneLink
     private VirtualPad? pad;
     private PhoneServer.Link? holder;
     private PadState last;
-    /// <summary>Of several phones the one that took the controller last has it.</summary>
+    /// <summary>The phones whose controller is switched on, the newest last.</summary>
+    private readonly List<PhoneServer.Link> players = [];
+    /// <summary>Of several phones the one that took the controller last has it; when it lets go, the one before has it again.</summary>
     private void Hold(PhoneServer.Link l, bool on)
     {
         lock (pads)
         {
-            if (on) { holder = l; last = default; if (OperatingSystem.IsWindows() && pad is null && (pad = VirtualPad.Plug()) is { } p) p.Felt += Feel; }
-            else if (holder == l) { holder = null; Unplug(); }
-            else return;
+            if (!players.Remove(l) && !on) return;
+            if (on) players.Add(l);
+            var next = players.LastOrDefault();
+            if (next == holder && !on) return;
+            holder = next; last = default;
+            if (next is null) Unplug();
+            else if (OperatingSystem.IsWindows())
+            {
+                if (pad is null && on && (pad = VirtualPad.Plug()) is { } p) p.Felt += Feel;
+                pad?.Set(default);   // nothing the other phone held stays pressed
+            }
         }
-        MainWindow.Now.Pad.Phone(on && pad is null ? default(PadState) : null);
+        MainWindow.Now.Pad.Phone(holder is not null && pad is null ? default(PadState) : null);
         if (on && pad is null) server.Post(l, Note("driver"));
     }
     private void Unplug() { if (OperatingSystem.IsWindows()) pad?.Dispose(); pad = null; }

@@ -81,7 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         await MainActor.run { if let g = Notices.Goal(s) { Notices.follow(g) } }
     }
 
-    func applicationWillTerminate(_ n: Notification) { Notices.store?.playLog.save() }
+    func applicationWillTerminate(_ n: Notification) { Updater.shared.leaving(); Notices.store?.care.letGo(); Notices.store?.playLog.count(next: nil); Notices.store?.playLog.save() }
 
     /// With its icon in the menu bar Medium stays when the window closes. Said outright: SwiftUI decided it differently from time to time.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -93,7 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store = Notices.store else { return .terminateNow }
         let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
-        guard !mayQuit, !loggingOut, store.family.isOn, let g = store.games.first(where: { store.isRunning($0.id) }) else {
+        let allowed = mayQuit
+        mayQuit = false   // one PIN, one try
+        guard !allowed, !loggingOut, store.family.isOn, let g = store.games.first(where: { store.isRunning($0.id) || store.launching.contains($0.id) }) else {
             return Leaving.shared.reply(store, silent: loggingOut)
         }
         Notices.openWindow?()

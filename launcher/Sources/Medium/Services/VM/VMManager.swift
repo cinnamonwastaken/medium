@@ -70,7 +70,14 @@ final class VMManager {
 
     var isSetUp: Bool { layout.isSetUp }
     var isRunning: Bool { phase == .running }
-    var missingTools: [String] { layout.missingTools(chip: SystemInfo.chip) }
+    /// The bar on top asks each time it is drawn, and every answer looks for a dozen files.
+    var missingTools: [String] {
+        if let m = missing, m.at.timeIntervalSinceNow > -3 { return m.list }
+        let list = layout.missingTools(chip: SystemInfo.chip)
+        missing = (.now, list)
+        return list
+    }
+    @ObservationIgnored private var missing: (at: Date, list: [String])?
     var tools: [VMTool] { layout.tools(chip: SystemInfo.chip) }
 
     // MARK: Setup
@@ -506,7 +513,9 @@ final class VMManager {
                 do { try p.run() } catch { c.resume(throwing: error); return }
                 if let input {
                     DispatchQueue.global().async {
-                        inPipe.fileHandleForWriting.write(input)
+                        // When the other end is gone this is an error to pass over, not the end of Medium.
+                        _ = fcntl(inPipe.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
+                        try? inPipe.fileHandleForWriting.write(contentsOf: input)
                         try? inPipe.fileHandleForWriting.close()
                     }
                 }

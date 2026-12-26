@@ -8,10 +8,15 @@ public enum BackdropStyle { Picture, Blurred, Colors, Black }
 public sealed class Settings
 {
     public string Language { get; set; } = "";
+    /// <summary>Whose prices the shop shows; empty: Windows' own country.</summary>
+    public string PriceCountry { get; set; } = "";
     public CaseStyle Case { get; set; }
     public DiscStyle Disc { get; set; }
     public BackdropStyle Backdrop { get; set; }
     public bool Motion { get; set; } = true;
+    public OpeningStyle Opening { get; set; }
+    /// <summary>The one seen last, so the next start brings another.</summary>
+    public OpeningStyle LastOpening { get; set; } = OpeningStyle.Rise;
     public bool OpeningSound { get; set; } = true;
     public double TextSize { get; set; } = 1;
     public bool Minimize { get; set; } = true;
@@ -28,6 +33,10 @@ public sealed class Settings
     public string SteamAccount { get; set; } = "";
     /// <summary>What paired phones know this PC by.</summary>
     public string PhoneId { get; set; } = "";
+    public bool LookForUpdates { get; set; } = true;
+    public DateTime? LookedForUpdates { get; set; }
+    /// <summary>A version the user does not want to be asked about.</summary>
+    public string SkippedUpdate { get; set; } = "";
     public double Width { get; set; } = 1240;
     public double Height { get; set; } = 800;
     public bool Maximized { get; set; }

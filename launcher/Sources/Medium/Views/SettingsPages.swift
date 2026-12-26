@@ -116,6 +116,7 @@ struct LookSettings: View {
     @Environment(LibraryStore.self) private var store
     @AppStorage(Preferences.Key.caseStyle) private var style = CaseStyle.plain
     @AppStorage(Preferences.Key.sounds) private var sounds = true
+    @AppStorage(Preferences.Key.opening) private var opening = OpeningStyle.changing
     @AppStorage(Preferences.Key.haptics) private var haptics = true
     @AppStorage(Preferences.Key.backdropStyle) private var backdrop = BackdropStyle.picture
     @AppStorage(Preferences.Key.backdropMoves) private var moves = true
@@ -149,6 +150,7 @@ struct LookSettings: View {
             SettingsRow(title: L("Hintergrund")) { ChoiceChips(selection: $backdrop, choices: BackdropStyle.allCases.map { ($0, $0.title) }) }
             if backdrop != .black { SettingsToggle(title: L("Hintergrund bewegt sich"), isOn: $moves) }
             SettingsRow(title: L("Startseite")) { Button("Anordnen …") { arranges = true }.buttonStyle(SoftButtonStyle()) }
+            SettingsRow(title: L("Beim Öffnen")) { ChoiceChips(selection: $opening, choices: OpeningStyle.allCases.map { ($0, $0.title) }) }
             SettingsToggle(title: L("Ton beim Öffnen"), isOn: $sounds)
             if TrackpadHardware.isPresent { SettingsToggle(title: L("Tippen im Trackpad spüren"), isOn: $haptics) }
         }
@@ -173,7 +175,7 @@ struct LookSettings: View {
                     }
                     .mask { Rectangle().padding(.horizontal, -16).padding(.top, -16) }   // the reflection would lie behind the name
                     .opacity(on ? 1 : 0.5).scaleEffect(on ? 1.06 : 0.96)
-                Text(s.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(s.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.65)
             }
             .padding(.horizontal, 8).padding(.vertical, 8)
             .frame(maxWidth: .infinity)
@@ -195,7 +197,7 @@ struct LookSettings: View {
                 Color.clear.frame(width: 96, height: 96)
                     .overlay { if let p = discs[s] { Image(decorative: p, scale: 1).resizable().interpolation(.high) } }
                     .opacity(on ? 1 : 0.5).scaleEffect(on ? 1.06 : 0.96)
-                Text(s.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(s.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.65)
             }
             .padding(.horizontal, 8).padding(.vertical, 8)
             .frame(maxWidth: .infinity)
@@ -381,7 +383,8 @@ struct SteamSettings: View {
             .confirmationDialog("Von Steam abmelden?", isPresented: $confirmSignOut) {
                 Button("Abmelden", role: .destructive) { store.signOutOfSteam(); accountChanged() }
             } message: {
-                Text("Deine Spieleliste verschwindet aus Medium. Installierte Spiele bleiben.")
+                Text(hasKey ? L("Deine Spieleliste und der gespeicherte Schlüssel verschwinden aus Medium. Installierte Spiele bleiben.")
+                    : L("Deine Spieleliste verschwindet aus Medium. Installierte Spiele bleiben."))
             }
     }
 
@@ -389,7 +392,7 @@ struct SteamSettings: View {
 
     /// Signing in and out changes the saved ID too: an old one in the field would be written back.
     private func accountChanged() {
-        signedIn = SteamAuth.isSignedIn
+        signedIn = SteamAuth.isSignedIn; hasKey = Keychain.exists()
         steamID = UserDefaults.standard.string(forKey: "steamID") ?? ""
     }
 
@@ -571,6 +574,7 @@ private struct VMSettingsRows: View {
 struct StorageSettings: View {
     @Environment(LibraryStore.self) private var store
     @MotionAllowed private var motion
+    @State private var recount: Task<Void, Never>?
     private let sizes = FolderSizes.shared
     private static let caches = Paths.artCache.deletingLastPathComponent()
 
@@ -579,7 +583,7 @@ struct StorageSettings: View {
         list.append(.init(title: L("Windows-Unterstützung"), url: RosettaRuntime.root))
         list.append(.init(title: L("Linux-VM"), url: store.vm.layout.dir))
         list.append(.init(title: L("Spielbilder"), url: Self.caches, without: [Paths.shaderCache]))
-        list.append(.init(title: L("Vorbereitete Spielgrafik"), url: Paths.shaderCache))
+        list.append(.init(title: L("Vorbereitete Spielgrafik"), url: Paths.gameShaders, also: [Paths.shaderCache]))
         list.append(.init(title: L("Protokolle"), url: Paths.logs))
         list.append(.init(title: L("Sonstiges"), url: Paths.support, without: list.map(\.url)))
         return list
@@ -613,12 +617,15 @@ struct StorageSettings: View {
         }
         .animation(motion ? .smooth : nil, value: total)
         .task(id: all) { await sizes.count(all) }
+        .onChange(of: store.steamInstalled.count) { recount?.cancel(); recount = Task { await sizes.count(parts, again: true) } }
+        .onDisappear { recount?.cancel() }
         DustyGames(sizes: sizes)
     }
 
     private func note(_ p: FolderSizes.Folder) -> String? {
         switch p.url {
         case Self.caches: L("Kannst du löschen, Medium lädt sie bei Bedarf neu.")
+        case Paths.gameShaders: L("Damit Spiele flüssiger laufen. Gelöscht, ruckeln sie anfangs wieder.")
         case Paths.support: L("Mediathek, Titelbilder und Downloads.")
         default: nil
         }
@@ -674,6 +681,8 @@ fileprivate final class FolderSizes {
         var title: String, url: URL
         /// Folders inside that are listed on their own.
         var without: [URL] = []
+        /// Belongs to it, but lies elsewhere.
+        var also: [URL] = []
         var id: URL { url }
     }
 
@@ -698,9 +707,9 @@ fileprivate final class FolderSizes {
 
     private nonisolated static func size(of folder: Folder) -> Int64 {
         let keys: Set<URLResourceKey> = [.totalFileAllocatedSizeKey, .isRegularFileKey]
-        guard let files = FileManager.default.enumerator(at: folder.url, includingPropertiesForKeys: Array(keys)) else { return 0 }
+        var sum = folder.also.reduce(Int64(0)) { $0 + size(of: Folder(title: "", url: $1)) }
+        guard let files = FileManager.default.enumerator(at: folder.url, includingPropertiesForKeys: Array(keys)) else { return sum }
         let skip = Set(folder.without.map { $0.standardizedFileURL.path })
-        var sum: Int64 = 0
         for case let url as URL in files {
             if Task.isCancelled { break }
             if !skip.isEmpty, skip.contains(url.standardizedFileURL.path) { files.skipDescendants(); continue }
@@ -774,6 +783,8 @@ struct GeneralSettings: View {
     @AppStorage("didOnboard") private var didOnboard = false
     @AppStorage(Preferences.Key.menuBar) private var menuBar = true
     @State private var language = Preferences.language
+    @AppStorage(PriceRegion.key) private var priceCountry = ""
+    @Environment(LibraryStore.self) private var store
     /// The language this run of Medium started with; macOS reads the setting only then.
     private static let atLaunch = Preferences.language
 
@@ -782,7 +793,12 @@ struct GeneralSettings: View {
             SettingsRow(title: L("Sprache"), text: language == Self.atLaunch ? nil : L("Gilt, sobald du Medium neu öffnest.")) {
                 ChoiceChips(selection: $language, choices: Preferences.Language.allCases.map { ($0, $0.title) })
             }
+            SettingsRow(title: L("Preise"), text: L("Für welches Land der Shop Preise zeigt. Kaufen kannst du nur im Land deines Steam-Kontos.")) {
+                MenuChoice(title: L("Preise"), selection: $priceCountry,
+                           choices: [("", L("Wie macOS (\(PriceRegion.name(PriceRegion.home)))"))] + PriceRegion.choices.map { ($0, PriceRegion.name($0)) })
+            }
             SettingsToggle(title: L("Medium in der Menüleiste"), text: L("Spiele starten, ohne Medium vorher zu öffnen."), isOn: $menuBar)
+            UpdateSettings()
             SettingsRow(title: L("Willkommensbildschirm")) {
                 Button("Zeigen") { didOnboard = false }.buttonStyle(SoftButtonStyle())
             }
@@ -801,6 +817,7 @@ struct GeneralSettings: View {
             }
         }
         .onChange(of: language) { _, new in Preferences.language = new }
+        .onChange(of: priceCountry) { store.shop.forgetPrices(); store.free.forgetPrices(); Task { await store.shop.refreshWishes(store, force: true) } }
     }
 }
 

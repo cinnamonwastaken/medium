@@ -144,7 +144,7 @@ class Fingers {
     var leaving by remember { mutableStateOf(false) }
     BackHandler { if (leaving) Nav.playing = false else { leaving = true; Shelf.note = t("Go back again to leave the controller.", "Noch einmal zurück, um den Controller zu verlassen.") } }
     LaunchedEffect(leaving) { if (leaving) { kotlinx.coroutines.delay(3000); leaving = false } }
-    LaunchedEffect(Unit) { snapshotFlow { fingers.state }.collect { s -> val all = RealPad.with(s); if (Hid.connected != null) Hid.send(all) else Link.Pad.set(all) } }
+    LaunchedEffect(Unit) { snapshotFlow { fingers.state }.collect { s -> RealPad.touch = s; RealPad.send() } }
     LaunchedEffect(Unit) { var last = 0; snapshotFlow { fingers.pressed }.collect { p -> if (p and last.inv() != 0) feel.tick(); last = p } }
 
     val cut = WindowInsets.displayCutout.asPaddingValues(); val dir = LocalLayoutDirection.current; val density = LocalDensity.current
@@ -199,7 +199,7 @@ private fun DrawScope.sign(name: String, at: Offset, size: Float, ink: Color) {
 /** Ticks of the buttons and the shaking a game asks for. */
 class Feel(c: Context) {
     private val motor = c.getSystemService(VibratorManager::class.java).defaultVibrator
-    private var shaking = false
+    @Volatile private var shaking = false
     private val tick = if (motor.areAllPrimitivesSupported(VibrationEffect.Composition.PRIMITIVE_CLICK)) VibrationEffect.startComposition().addPrimitive(VibrationEffect.Composition.PRIMITIVE_CLICK, 0.45f).compose() else VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
     fun tick() { if (Keep.buzz && !shaking) motor.vibrate(tick) }
     /** The heavy motor counts more, as on a real controller. */
@@ -214,12 +214,14 @@ class Feel(c: Context) {
 /** A real controller plugged into or paired with the phone. */
 object RealPad {
     private var state = PadState()
-    fun clear() { state = PadState() }
+    /** What the fingers on the screen hold: both count, whichever moved last. */
+    var touch = PadState()
+    fun clear() { state = PadState(); touch = PadState() }
     private val keys = mapOf(KeyEvent.KEYCODE_BUTTON_A to Btn.A, KeyEvent.KEYCODE_BUTTON_B to Btn.B, KeyEvent.KEYCODE_BUTTON_X to Btn.X, KeyEvent.KEYCODE_BUTTON_Y to Btn.Y, KeyEvent.KEYCODE_BUTTON_L1 to Btn.LB, KeyEvent.KEYCODE_BUTTON_R1 to Btn.RB,
         KeyEvent.KEYCODE_BUTTON_THUMBL to Btn.LS, KeyEvent.KEYCODE_BUTTON_THUMBR to Btn.RS, KeyEvent.KEYCODE_BUTTON_START to Btn.START, KeyEvent.KEYCODE_BUTTON_SELECT to Btn.BACK, KeyEvent.KEYCODE_BUTTON_MODE to Btn.GUIDE,
         KeyEvent.KEYCODE_DPAD_UP to Btn.UP, KeyEvent.KEYCODE_DPAD_DOWN to Btn.DOWN, KeyEvent.KEYCODE_DPAD_LEFT to Btn.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Btn.RIGHT)
-    fun with(s: PadState) = if (state == PadState()) s else PadState(s.buttons or state.buttons, maxOf(s.lt, state.lt), maxOf(s.rt, state.rt), s.lx + state.lx, s.ly + state.ly, s.rx + state.rx, s.ry + state.ry)
-    private fun send() { if (Hid.connected != null) Hid.send(state) else Link.Pad.set(state) }
+    private fun with(s: PadState) = if (state == PadState()) s else PadState(s.buttons or state.buttons, maxOf(s.lt, state.lt), maxOf(s.rt, state.rt), s.lx + state.lx, s.ly + state.ly, s.rx + state.rx, s.ry + state.ry)
+    fun send() { val all = with(touch); if (Hid.connected != null) Hid.send(all) else Link.Pad.set(all) }
     fun key(e: KeyEvent): Boolean {
         val b = keys[e.keyCode] ?: return false
         if (e.source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD && e.source and InputDevice.SOURCE_DPAD != InputDevice.SOURCE_DPAD) return false

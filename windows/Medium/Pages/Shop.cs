@@ -60,7 +60,7 @@ public sealed class ShopPage : Page
                 if (!await Put(mine, () => new Shelf(Settings.Now.Taste.Name is { Length: > 0 } who ? L($"Für dich, {who}", $"For You, {who}") : L("Für dich", "For You"), mineToo.Select(p => (Control)Kit.Col(2, Tiles.Wide(p.Item), Kit.T(p.Why, 12, FontWeight.Medium, 0.55).With(t => t.Width = 268)))), wait)) return;
             }
             if (mine != asked) return;
-            (SteamShop.List, string)[] all = [(SteamShop.List.Top, L("Topseller", "Top Sellers")), (SteamShop.List.Deals, L("Angebote", "Deals")), (SteamShop.List.New, L("Neu und beliebt", "New and Popular")), (SteamShop.List.Soon, L("Bald", "Coming Soon"))];
+            (SteamShop.List, string)[] all = [(SteamShop.List.Top, L("Gerade beliebt", "Popular Now")), (SteamShop.List.Deals, L("Im Angebot", "On Sale")), (SteamShop.List.New, L("Neu erschienen", "New Releases")), (SteamShop.List.Soon, L("Erscheint bald", "Coming Soon"))];
             foreach (var (which, title) in all)
             {
                 var found = await SteamShop.Of(which);
@@ -83,7 +83,7 @@ public sealed class ShopPage : Page
         var free = await Offers.Free();
         await Window.Calm();
         if (mine != asked) return;
-        if (free.Missing.Count > 0) filled = default;
+        if (free.Missing.Count > 0 || free.Dollars) filled = default;
         body.Children.Clear();
         foreach (var s in new[] { Store.Epic, Store.Steam, Store.Gog })
         {
@@ -120,7 +120,7 @@ public sealed class ShopPage : Page
 public sealed class WishPage : Page
 {
     private readonly WrapPanel grid = new();
-    private readonly TextBlock none = Kit.T("", 15, FontWeight.Medium, 0.6, true);
+    private readonly Nothing none = new("heart");
     private int asked;
     private static int[]? steam;
     private static long heard = -60_001;
@@ -139,7 +139,7 @@ public sealed class WishPage : Page
     private async void Fill()
     {
         var mine = ++asked;
-        if (grid.Children.Count == 0) none.Text = L("Wird geladen …", "Loading…");
+        if (grid.Children.Count == 0 && !none.Empty) none.Say(L("Wird geladen …", "Loading…"), false);
         // Steam's list does not change by the minute, and one answer that failed must not empty the page.
         if (Environment.TickCount64 - heard > 60_000 || steam is null)
             if (await SteamAccount.Wishes() is { } now) { steam = now; heard = Environment.TickCount64; }
@@ -150,7 +150,7 @@ public sealed class WishPage : Page
         if (mine != asked) return;
         if (items is null && grid.Children.Count > 0) return;
         none.IsVisible = items is not { Length: > 0 };
-        none.Text = items is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L("Noch leer. Das Herz auf der Seite eines Spiels aus dem Shop setzt es auf diese Liste. Bist du mit Steam verbunden, steht auch deine Steam-Wunschliste hier.", "Still empty. The heart on a shop game’s page puts it on this list. If Steam is connected, your Steam wishlist is here too.");
+        none.Say(items is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L("Noch leer. Das Herz auf der Seite eines Spiels aus dem Shop setzt es auf diese Liste. Bist du mit Steam verbunden, steht auch deine Steam-Wunschliste hier.", "Still empty. The heart on a shop game’s page puts it on this list. If Steam is connected, your Steam wishlist is here too."), items is { Length: 0 });
         // What is on sale comes first.
         var all = (items ?? []).OrderByDescending(i => i.Price?.Discount > 0).ToList();
         var says = string.Join("|", all.Select(i => $"{i.Id} {i.PriceText} {i.Price?.Discount} {i.Name}"));
@@ -212,7 +212,7 @@ public sealed class SearchPage : Page
             {
                 var grid = new WrapPanel { Margin = new(48, 12, 28, 0) };
                 foreach (var i in fresh) grid.Children.Add(Tiles.Wide(i).With(t => t.Margin = new(0, 0, 20, 26)));
-                found.Children.Add(Kit.Col(0, Kit.T(L("Im Steam-Shop", "In the Steam Shop"), 19, FontWeight.Bold).Margin(48), grid));
+                found.Children.Add(Kit.Col(0, Kit.T(L("Im Steam-Shop", "In the Steam Store"), 19, FontWeight.Bold).Margin(48), grid));
             }
             else if (own.Count == 0) found.Children.Add(Kit.T(shop is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L($"Nichts gefunden für „{text}“.", $"Nothing found for “{text}”."), 15, FontWeight.Medium, 0.6).Margin(48));
         }

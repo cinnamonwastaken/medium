@@ -26,7 +26,7 @@ final class CoverStageView: NSView {
                 rest = Task { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                     guard let self else { return }
-                    self.rest = nil; self.closeDisc(now: true); self.flight = nil; self.place(); self.link?.isPaused = true
+                    self.rest = nil; self.closeDisc(now: true); self.flight = nil; self.entrance = nil; self.turning = nil; self.place(); self.link?.isPaused = true
                 }
             }
         }
@@ -64,6 +64,12 @@ final class CoverStageView: NSView {
     private var moved = false
     /// The choice came from the page, e.g. while the library loads: stand there at once instead of swiping past everything.
     var leaps = false
+
+    // Seconds since the covers began to come in after the opening, and since they began to turn around once.
+    private var entrance: CFTimeInterval?
+    private var turning: CFTimeInterval?
+    /// The opening ended before the covers were there: they come in as soon as they are.
+    private static var entersUntil: CFTimeInterval = 0
 
     private var layers: [Int: CoverLayer] = [:]
     private var spare: [CoverLayer] = []
@@ -162,6 +168,39 @@ final class CoverStageView: NSView {
         link.isPaused = false
     }
 
+    // MARK: Coming in, turning around
+
+    /// After the opening: from both sides towards the middle, the middle one first.
+    static func comeIn() {
+        guard !Accessible.lessMotion else { return }
+        let here = DiscHandover.stages.allObjects.filter { $0.window != nil && $0.isActive && !$0.entries.isEmpty && $0.bounds.width > 0 }
+        if here.isEmpty { entersUntil = CACurrentMediaTime() + 1.5 } else { here.forEach { $0.enter() } }
+    }
+
+    private func enter() {
+        guard flight == nil, !away else { return }
+        closeDisc(now: true)   // rolls out once they stand
+        entrance = 0
+        wake(); place()
+    }
+
+    /// Every cover once around itself, the middle one first.
+    static func turnAround() {
+        for s in DiscHandover.stages.allObjects where s.window != nil && s.isActive && !s.reduceMotion && s.turning == nil { s.turning = 0; s.wake() }
+    }
+
+    static let enterApart = 0.03, enterTakes = 0.35, turnApart = 0.07, turnTakes = 0.85
+    /// The disc is in its case before the first cover turns.
+    static let turnWaits = 0.2
+    /// How far the cover at this distance to the middle is, 0 to 1.
+    static func entered(_ t: CFTimeInterval, _ d: CGFloat) -> CGFloat {
+        1 - pow(1 - min(max((t - enterApart * Double(min(abs(d), 5))) / enterTakes, 0), 1), 3)
+    }
+    static func turned(_ t: CFTimeInterval, _ d: CGFloat) -> CGFloat {
+        let x = min(max((t - turnWaits - turnApart * Double(min(abs(d), 8))) / turnTakes, 0), 1)
+        return x * x * (3 - 2 * x)
+    }
+
     // MARK: One frame
 
     /// One step of a critically damped spring, exact for any frame length.
@@ -183,8 +222,11 @@ final class CoverStageView: NSView {
         let resting = !held && velocity == 0 && position == CGFloat(target)
         // Also while a slow last bit of the way is left: the disc may start then.
         let near = !held && abs(position - CGFloat(target)) < 0.03 && abs(velocity) < 0.4
-        if near { openDisc() } else if flight == nil { closeDisc() }   // a disc in the air lands first
-        let outTarget: CGFloat = discReady && (near || flight != nil) ? 1 : 0
+        if let t = entrance { entrance = t + dt < Self.enterTakes + 5 * Self.enterApart ? t + dt : nil }
+        if let t = turning { turning = t + dt < Self.turnWaits + Self.turnTakes + 8 * Self.turnApart ? t + dt : nil }
+        let busy = entrance != nil || turning != nil
+        if near, !busy { openDisc() } else if flight == nil { closeDisc() }   // a disc in the air lands first
+        let outTarget: CGFloat = discReady && (near && !busy || flight != nil) ? 1 : 0
         Self.spring(&out, &outVelocity, to: outTarget, outTarget == 1 ? 7.5 : 16, dt)
         if abs(out - outTarget) < 0.001, abs(outVelocity) < 0.01 { out = outTarget; outVelocity = 0 }
 
@@ -203,7 +245,7 @@ final class CoverStageView: NSView {
         report(held || abs(velocity) > 2.5)
 
         place()
-        if resting, out == outTarget, flight == nil, arrived.isEmpty { link.isPaused = true }
+        if resting, out == outTarget, flight == nil, !busy, arrived.isEmpty { link.isPaused = true }
     }
 
     private func tell(_ i: Int, at time: CFTimeInterval = CACurrentMediaTime()) {
@@ -216,6 +258,11 @@ final class CoverStageView: NSView {
         guard bounds.width > 0, !entries.isEmpty else {
             for (i, l) in layers { retire(i, l) }
             return
+        }
+        if Self.entersUntil > 0, window != nil, isActive {
+            let waits = Self.entersUntil > CACurrentMediaTime()
+            Self.entersUntil = 0
+            if waits { enter(); return }   // places everything itself
         }
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -235,7 +282,7 @@ final class CoverStageView: NSView {
                         if fresh > 0 || l.key == nil {
                             // Fades over the empty case; both are solid, so nothing shines through.
                             if l.isEmpty, l.wasShown, abs(velocity) < 12 { l.fadeIn() }
-                            l.contents = picture; l.key = key; l.isEmpty = false; fresh -= 1
+                            l.contents = SharedPixels.contents(picture); l.key = key; l.isEmpty = false; fresh -= 1
                         }
                     } else if l.key == nil || l.isEmpty, let small = CoverPictures.shared.preview(e) {
                         if l.isEmpty, l.wasShown, abs(velocity) < 12 { l.fadeIn() }
@@ -263,6 +310,17 @@ final class CoverStageView: NSView {
                 l.shade.frame = CoverPictures.face.applying(CGAffineTransform(scaleX: coverHeight, y: coverHeight))
                 l.shade.cornerRadius = CaseStyle.current.corner * coverHeight / 330
                 l.shade.opacity = Float(min(abs(d), 5) * 0.07)
+                l.opacity = 1
+                if let t = entrance {
+                    let left = 1 - Self.entered(t, d)
+                    if i == target { l.opacity = Float(1 - left); l.transform = CATransform3DScale(l.transform, 1 - 0.08 * left, 1 - 0.08 * left, 1) }
+                    else { l.position.x += (d < 0 ? -1 : 1) * left * bounds.width * 0.5 }
+                }
+                if let t = turning {
+                    let turn = Self.turned(t, d) * 2 * .pi
+                    l.transform = CATransform3DRotate(l.transform, turn, 0, 1, 0)
+                    if cos(turn) < 0 { l.shade.opacity = 0.86 }   // the back of the case: no picture the wrong way round
+                }
             }
         }
         arrived.removeAll { id in
@@ -359,7 +417,7 @@ final class CoverStageView: NSView {
     private func take(_ i: Int) -> CoverLayer {
         let l = spare.popLast() ?? CoverLayer()
         if l.superlayer == nil { layer?.addSublayer(l) }
-        l.isHidden = false; l.key = nil; l.isEmpty = false; l.wasShown = false
+        l.isHidden = false; l.opacity = 1; l.key = nil; l.isEmpty = false; l.wasShown = false
         layers[i] = l
         return l
     }
@@ -738,10 +796,9 @@ final class CoverPictures {
     /// `height`: the cover's, in points; drawn for a 2× display.
     nonisolated static func draw(_ art: DecodedImage?, wide: Bool, name: String?, height: CGFloat, style: CaseStyle = .current) -> DecodedImage? {
         let h = height * 2, w = (h * 2 / 3).rounded(), px = h / 330   // measures below: pixels for a cover 330 high
-        guard let front = canvas(w, h), let page = canvas(h * size.width, h * size.height) else { return nil }
+        guard let front = canvas(w, h) else { return nil }
         // Whole pixels, whatever the size: else a cover shifts a little when its sharp picture arrives.
         let sheet = CGSize(width: h * size.width, height: h * size.height)
-        page.scaleBy(x: CGFloat(page.width) / sheet.width, y: CGFloat(page.height) / sheet.height)
         let all = CGRect(x: 0, y: 0, width: w, height: h)
         front.interpolationQuality = .high
         front.setFillColor(CGColor(srgbRed: 0.17, green: 0.16, blue: 0.23, alpha: 1))
@@ -793,26 +850,33 @@ final class CoverPictures {
             ctx.addPath(outline); ctx.setLineWidth(2 * px); ctx.setStrokeColor(CGColor(gray: 1, alpha: 0.2)); ctx.strokePath()
             ctx.restoreGState()
         }
-        // Reflection: the lower end, upside down, fading out.
-        page.interpolationQuality = .high
-        page.saveGState()
-        let floor = CGRect(x: 0, y: 0, width: sheet.width, height: h * reflection)
-        page.clip(to: floor)
-        page.translateBy(x: 0, y: 2 * place.minY - h * 0.01); page.scaleBy(x: 1, y: -1)
-        cover(page)
-        page.restoreGState()
-        page.saveGState()
-        page.setBlendMode(.destinationIn)
-        if let fade = gradient([(0, 0, 0), (1, 0, 0.32)]) {
+        func whole(_ page: CGContext) {
+            page.scaleBy(x: CGFloat(page.width) / sheet.width, y: CGFloat(page.height) / sheet.height)
+            // Reflection: the lower end, upside down, fading out.
+            page.interpolationQuality = .high
+            page.saveGState()
+            let floor = CGRect(x: 0, y: 0, width: sheet.width, height: h * reflection)
             page.clip(to: floor)
-            page.drawLinearGradient(fade, start: .zero, end: CGPoint(x: 0, y: floor.maxY), options: [])
+            page.translateBy(x: 0, y: 2 * place.minY - h * 0.01); page.scaleBy(x: 1, y: -1)
+            cover(page)
+            page.restoreGState()
+            page.saveGState()
+            page.setBlendMode(.destinationIn)
+            if let fade = gradient([(0, 0, 0), (1, 0, 0.32)]) {
+                page.clip(to: floor)
+                page.drawLinearGradient(fade, start: .zero, end: CGPoint(x: 0, y: floor.maxY), options: [])
+            }
+            page.restoreGState()
+            page.saveGState()
+            page.setShadow(offset: CGSize(width: 0, height: -7 * px), blur: 26 * px, color: CGColor(gray: 0, alpha: 0.5))
+            page.addPath(outline); page.setFillColor(CGColor(gray: 0, alpha: 1)); page.fillPath()
+            page.restoreGState()
+            cover(page)
         }
-        page.restoreGState()
-        page.saveGState()
-        page.setShadow(offset: CGSize(width: 0, height: -7 * px), blur: 26 * px, color: CGColor(gray: 0, alpha: 0.5))
-        page.addPath(outline); page.setFillColor(CGColor(gray: 0, alpha: 1)); page.fillPath()
-        page.restoreGState()
-        cover(page)
+        // The small ones are many and stay for good: as ordinary pictures they cost less.
+        if height > 120 { return SharedPixels.picture(Int(sheet.width.rounded(.up)), Int(sheet.height.rounded(.up)), whole).map(DecodedImage.init) }
+        guard let page = canvas(sheet.width, sheet.height) else { return nil }
+        whole(page)
         return page.makeImage().map(DecodedImage.init)
     }
 }
@@ -911,8 +975,17 @@ final class DiscLayer: CALayer {
     override nonisolated init(layer: Any) { super.init(layer: layer) }
     required init?(coder: NSCoder) { nil }
 
+    /// Always of this kind, whatever the settings say.
+    convenience init(style: DiscStyle) { self.init(); fixed = style; dress() }
+    private nonisolated(unsafe) var fixed: DiscStyle?
+
     func setSpinning(_ on: Bool) { setRunning(turning, on) }
-    var picture: CGImage? { print.contents.map { $0 as! CGImage } }
+    /// Turned by hand from now on: this many turns, clockwise.
+    func pose(_ turns: Double) {
+        print.removeAnimation(forKey: "spin")
+        print.transform = CATransform3DMakeRotation(-2 * .pi * turns.truncatingRemainder(dividingBy: 1), 0, 0, 1)
+    }
+    private(set) nonisolated(unsafe) var picture: CGImage?
     /// How far it has turned, in seconds: a disc that changes hands goes on from there.
     var phase: CFTimeInterval {
         get { turning.convertTime(CACurrentMediaTime(), from: nil) }
@@ -923,8 +996,8 @@ final class DiscLayer: CALayer {
         }
     }
     private func dress() {
-        let still = Self.still(.current)
-        if base.contents == nil || worn != .current { base.contents = still.base; sheen.contents = still.sheen; worn = .current }
+        let style = fixed ?? .current, still = Self.still(style)
+        if base.contents == nil || worn != style { base.contents = SharedPixels.contents(still.base); sheen.contents = SharedPixels.contents(still.sheen); worn = style }
     }
     private nonisolated(unsafe) var worn = DiscStyle.printed
 
@@ -932,7 +1005,7 @@ final class DiscLayer: CALayer {
     func show(_ image: CGImage) {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         dress()
-        print.contents = image
+        picture = image; print.contents = SharedPixels.contents(image)
         CATransaction.commit()
     }
 
@@ -993,11 +1066,11 @@ final class DiscLayer: CALayer {
             }
         }
         c.restoreGState()
-        if style == .vinyl { return c.makeImage().map(DecodedImage.init) }
+        if style == .vinyl { return c.makeImage().map { DecodedImage(cg: SharedPixels.moved($0)) } }
         // The bare edge and the ring around the middle that every disc has.
         c.setStrokeColor(CGColor(gray: 0.9, alpha: 0.5)); c.setLineWidth(d * 0.012); c.strokeEllipse(in: r.insetBy(dx: d * 0.008, dy: d * 0.008))
         c.setStrokeColor(CGColor(gray: 1, alpha: 0.35)); c.setLineWidth(1.5); c.strokeEllipse(in: r.insetBy(dx: d * 0.33, dy: d * 0.33))
-        return c.makeImage().map(DecodedImage.init)
+        return c.makeImage().map { DecodedImage(cg: SharedPixels.moved($0)) }
     }
 
     /// Drawn once; the app asks for it early, off the main thread, so that no page waits for it.
@@ -1033,6 +1106,6 @@ final class DiscLayer: CALayer {
             }
             s.restoreGState()
         }
-        return (b?.makeImage(), s?.makeImage())
+        return (b?.makeImage().map(SharedPixels.moved), s?.makeImage().map(SharedPixels.moved))
     }
 }

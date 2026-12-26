@@ -159,7 +159,7 @@ private struct HomeSetupLine: View {
             HStack(spacing: 12) {
                 ProgressView().controlSize(.small)
                 if let p = r.progress {
-                    Text("Windows-Unterstützung wird geladen: \(p.formatted(.percent.precision(.fractionLength(0))))").monospacedDigit()
+                    Text("Windows-Unterstützung wird geladen: \(p.formatted(.percent.precision(.fractionLength(0))))").rolls(p)
                 } else {
                     Text("Windows-Unterstützung wird eingerichtet …")
                 }
@@ -188,6 +188,7 @@ private struct HomeWelcome: View {
 
     var body: some View {
         VStack(spacing: 14) {
+            EmptyIcon("gamecontroller")
             Text("Hier kommen deine Spiele hin").font(.ui(20, .bold))
             Text("Melde dich bei Steam an, dann erscheinen alle deine Spiele von selbst. Eigene Windows-Programme gehen auch.")
                 .font(.ui(14)).foregroundStyle(QuietStyle()).multilineTextAlignment(.center).frame(maxWidth: 460)
@@ -255,13 +256,15 @@ struct GameCaption: View {
     var passing = false
     /// The start page: larger, and with a way to get games that are not here yet.
     var large = false
+    /// Instead of the name, for a moment.
+    var note: String?
     /// "Pick for me", beside the main action.
     var pick: (() -> Void)?
     var way = FlowWay()
 
     var body: some View {
         VStack(spacing: 6) {
-            PassingTitle(id: entry.id, text: entry.name, way: way, size: large ? 44 : 28)
+            PassingTitle(id: note ?? entry.id, text: note ?? entry.name, way: way, size: large ? 44 : 28)
             PassingTitle(id: entry.id, text: facts, way: way, size: large ? 15 : 12, weight: .regular).foregroundStyle(QuietStyle()).opacity(passing ? 0 : 1)
             HStack(spacing: 10) {
                 if let d = store.download(for: entry.appID), !d.isUpdate {
@@ -456,6 +459,10 @@ struct PlayButton: View {
     @Environment(LibraryStore.self) private var store
     var entry: CatalogEntry
     var help = ""
+    /// The triangle goes ahead and comes back before the hourglass takes its place.
+    @State private var nudge = false
+    @State private var nudges = 0
+    @Environment(\.lessMotion) private var reduceMotion
 
     var body: some View {
         if let lock = store.lock(entry), entry.gameID.map(store.isRunning) != true {
@@ -466,7 +473,22 @@ struct PlayButton: View {
                 .help("Spiel beenden (⌘.)")
         } else {
             let starting = entry.gameID.map(store.launching.contains) == true
-            Button(starting ? "Startet …" : "Spielen", icon: starting ? "hourglass" : "play.fill") { Haptics.thump(); store.play(entry) }
+            Button {
+                Haptics.thump()
+                if !reduceMotion {
+                    nudge = true; nudges += 1
+                    Task { try? await Task.sleep(for: .milliseconds(320)); nudge = false }
+                }
+                store.play(entry)
+            } label: {
+                Label { Text(starting ? "Startet …" : "Spielen") } icon: {
+                    Icon(starting && !nudge ? "hourglass" : "play.fill")
+                        .keyframeAnimator(initialValue: 0.0, trigger: nudges) { c, x in c.offset(x: x) } keyframes: { _ in
+                            CubicKeyframe(3, duration: 0.12)
+                            CubicKeyframe(0, duration: 0.2)
+                        }
+                }
+            }
                 .buttonStyle(PrimaryCapsuleButtonStyle())
                 .disabled(starting)
                 .help(help)

@@ -125,7 +125,16 @@ public sealed class CoverFlow : Control
     public IReadOnlyList<Game> Games => games;
     public int Index => target;
     /// <summary>The covers are on their way: whatever can wait should wait.</summary>
-    public bool Moving => active && (held || flight is not null || position != target);
+    public bool Moving => active && (held || flight is not null || gather is not null || whirl is not null || position != target);
+    /// <summary>Seconds since the covers set out: for their places after the opening, or once around their own axis.</summary>
+    private double? gather, whirl;
+    private const double Gathers = 0.5, Whirls = 1.75;
+    /// <summary>After the opening the covers come in from both sides, those next to the middle first.</summary>
+    public void Gather() { if (!Clock.Moves || games.Count == 0) return; gather = 0; Redraw(); Wake(); }
+    /// <summary>All covers turn once around, from the middle outwards.</summary>
+    public void Whirl() { if (!Clock.Moves || games.Count == 0) return; whirl = 0; Wake(); }
+    internal static double GatherPart(double t, double d) => Math.Abs(d) < 0.5 ? 1 : 1 - Math.Pow(1 - Math.Clamp((t - 0.03 * Math.Min(Math.Abs(d) - 1, 5)) / 0.35, 0, 1), 3);
+    internal static double WhirlPart(double t, double d) { var x = Math.Clamp((t - 0.3 - 0.07 * Math.Min(Math.Abs(d), 9)) / 0.8, 0, 1); return x * x * (3 - 2 * x); }
 
     /// <summary>Behind another page or window nothing moves.</summary>
     public bool Active { get => active; set { active = value; if (value) Wake(); } }
@@ -140,7 +149,7 @@ public sealed class CoverFlow : Control
     private readonly Part spin, lid;
     private bool still;
     public CoverFlow() { ClipToBounds = false; spin = new(Spin); lid = new(Lid); VisualChildren.Add(spin); VisualChildren.Add(lid); }
-    private bool Still => still && !away && !held && flight is null && position == target && outside == 1 && Current is { } g && discOf == g.Id && Cases.Disc(g) is not null;
+    private bool Still => still && !away && !held && flight is null && gather is null && whirl is null && position == target && outside == 1 && Current is { } g && discOf == g.Id && Cases.Disc(g) is not null;
     private SKMatrix Front => Sheet.Tilt(Middle.X + Room(0) * CoverWidth, Middle.Y, 1, 0, CoverHeight * 3.2);
     private (Rect, List<Sheet.Item>)? Spin()
     {
@@ -197,7 +206,7 @@ public sealed class CoverFlow : Control
     {
         await Task.Delay(1200);
         var list = games;
-        foreach (var g in list.Select((g, i) => (g, Math.Abs(i - target))).OrderBy(x => x.Item2).Select(x => x.g).ToList()) { if (list != games) break; await Cases.Load(g, true); }
+        foreach (var g in list.Select((g, i) => (g, Math.Abs(i - target))).OrderBy(x => x.Item2).Take(Cases.Previews).Select(x => x.g).ToList()) { if (list != games) break; await Cases.Load(g, true); }
         previewing = 0;
     }
 
@@ -218,7 +227,7 @@ public sealed class CoverFlow : Control
             Clock.Spring(ref position, ref velocity, target, 11, dt);
             if (Math.Abs(position - target) < 0.001 && Math.Abs(velocity) < 0.02) { position = target; velocity = 0; }
         }
-        var near = !held && Math.Abs(position - target) < 0.03 && Math.Abs(velocity) < 0.4;
+        var near = !held && gather is null && whirl is null && Math.Abs(position - target) < 0.03 && Math.Abs(velocity) < 0.4;
         if (near && Current is { } g && Settings.Now.Case != CaseStyle.Cartridge)
         {
             if (discOf != g.Id && outside < 0.02) { discOf = g.Id; ready = false; wait = 0.16; Disc(g); }
@@ -228,13 +237,15 @@ public sealed class CoverFlow : Control
         else if (flight is null) ready = false;
         var goal = ready && (near || flight is not null) && discOf == Current?.Id ? 1.0 : 0;
         // Out it takes its time. Back it turns over where it can be seen, and hurries when many covers fly past.
-        Clock.Spring(ref outside, ref outVelocity, goal, goal == 1 ? 5.2 : Math.Abs(position - target) > 1.6 ? 17 : 9, dt);
+        Clock.Spring(ref outside, ref outVelocity, goal, goal == 1 ? 5.2 : whirl is not null || Math.Abs(position - target) > 1.6 ? 17 : 9, dt);
         if (Math.Abs(outside - goal) < 0.001 && Math.Abs(outVelocity) < 0.01) { outside = goal; outVelocity = 0; }
         if (goal == 0 && outside == 0 && discOf != Current?.Id) discOf = null;
-        if (!Clock.Moves) { position = target; velocity = 0; outside = goal; flight = null; }
+        if (!Clock.Moves) { position = target; velocity = 0; outside = goal; flight = gather = whirl = null; }
+        if (gather is { } g1) gather = g1 + dt >= Gathers ? null : g1 + dt;
+        if (whirl is { } w1) whirl = w1 + dt >= Whirls ? null : w1 + dt;
         if (flight is { } f) flight = f + dt / 0.72 >= 1 ? null : f + dt / 0.72;
         if (outside > 0.9 && Clock.Moves && !Sheet.Slow) turn = (turn - 40 * dt) % 360;
-        var rest = !held && position == target && outside == goal && flight is null;
+        var rest = !held && position == target && outside == goal && flight is null && gather is null && whirl is null;
         if (rest && goal == 1 && still) spin.InvalidateVisual(); else { still = rest && goal == 1; Redraw(); }
         // The disc keeps turning, but only for somebody who looks.
         if (rest && (goal == 0 && (Current is null || Settings.Now.Case == CaseStyle.Cartridge || wait <= 0 && discOf == Current.Id && Cases.Disc(Current) is null) || goal == 1 && (!Clock.Moves || !WindowActive || Sheet.Slow))) { running = false; return false; }
@@ -284,10 +295,13 @@ public sealed class CoverFlow : Control
                 }
                 else x += Math.Sign(d) * air * Bounds.Width * 0.5;   // the others come in from the sides
             }
+            if (gather is { } on) x += Math.Sign(d) * (1 - GatherPart(on, d)) * Bounds.Width * 0.5;
+            if (whirl is { } off) angle += 2 * Math.PI * WhirlPart(off, d);
+            var back = Math.Cos(angle) < 0;   // a case shows its blank back
             var place = Sheet.Tilt(x, y, scale, angle, h * 3.2);
-            if (i == host && outside > 0 && Cases.Disc(games[i]) is { } print)
+            if (i == host && outside > 0 && whirl is null or < 0.3 && Cases.Disc(games[i]) is { } print)
                 items.AddRange(Sheet.Disc(print, place, w, 0.5 - (0.5 - Handover.PageSlide) * air, outside, turn, i == target ? flight ?? 0 : 0));
-            var picture = Cases.Ready(games[i]) ?? Cases.Preview(games[i]) ?? Cases.Empty;
+            var picture = back ? Cases.Empty : Cases.Ready(games[i]) ?? Cases.Preview(games[i]) ?? Cases.Empty;
             var k = (float)picture.Width / (float)Cases.Width;   // pixels for a cover's height
             items.Add(new(picture, SKMatrix.Concat(place, Sheet.Cover(picture, h)), 1, SKRect.Create(k * Cases.Margin, k * Cases.Margin, k * 2 / 3, k), Cases.Corner(Settings.Now.Case) * k / 330, (float)Math.Min(Math.Abs(d), 5) * 0.07f));
         }
@@ -414,15 +428,18 @@ public sealed class CaseView : Control
     {
         if (!this.IsAttachedToVisualTree()) { running = false; return false; }
         if (!Clock.Moves) { way = 1; slide = Cases.Disc(game) is null ? 0 : 1; }
-        way = Math.Min(1, way + dt / 0.62);
+        way = Math.Min(1, way + dt / 0.62); lift = Clock.Moves ? Math.Min(1, lift + dt / 0.5) : 1;
         var goal = Cases.Disc(game) is not null && Settings.Now.Case != CaseStyle.Cartridge && (way > 0.75 || slide > 0) ? 1 : 0;
         Clock.Spring(ref slide, ref slideVelocity, goal, 5.2, dt);
         if (Math.Abs(slide - goal) < 0.001) slide = goal;
         if (slide > 0.9 && Clock.Moves && !Sheet.Slow) turn = (turn - 40 * dt) % 360;
         InvalidateVisual();
-        if (way >= 1 && slide == goal && (goal == 0 || !Clock.Moves || !WindowActive || Sheet.Slow)) { running = false; return false; }
+        if (way >= 1 && lift >= 1 && slide == goal && (goal == 0 || !Clock.Moves || !WindowActive || Sheet.Slow)) { running = false; return false; }
         return true;
     }
+    private double lift = 1;
+    /// <summary>Put on a list: the case rises a little and settles once.</summary>
+    public void Lift() { if (!Clock.Moves) return; lift = 0; Wake(); }
     /// <summary>The case leaves with what is returned: here it is no longer drawn, or there would be two.</summary>
     public Handover? Give()
     {
@@ -440,6 +457,7 @@ public sealed class CaseView : Control
             var left = Math.Pow(1 - way, 3);
             x += (c.X - x) * left; y += (c.Y - y) * left; s = 1 + (from.Front.Height / h - 1) * left; reach += (0.5 - reach) * left;
         }
+        if (lift < 1) { var up = Math.Pow(Math.Sin(Math.PI * Math.Pow(lift, 0.8)), 2); y -= 0.035 * h * up; s *= 1 + 0.02 * up; }
         var place = Sheet.Tilt(x, y, s, 0, h * 3.2);
         var items = new List<Sheet.Item>();
         if (slide > 0 && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, place, w, reach, slide, turn, from is { DiscOut: true } && way < 1 ? way : 0));

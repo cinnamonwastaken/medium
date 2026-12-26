@@ -43,6 +43,8 @@ struct ModFolder: Sendable {
     private func replaced(_ m: GameMod) -> Set<String> { Set((try? Data(contentsOf: note(m))).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? []) }
     private func copy(_ m: GameMod) -> URL { home.appending(path: m.id.uuidString, directoryHint: .isDirectory) }
 
+    /// There is a list, but it says nothing: it must not be written over.
+    var isDamaged: Bool { fm.fileExists(atPath: list.path) && (try? Data(contentsOf: list)).flatMap { try? JSONDecoder().decode([GameMod].self, from: $0) } == nil }
     func read() -> [GameMod] { (try? Data(contentsOf: list)).flatMap { try? JSONDecoder().decode([GameMod].self, from: $0) } ?? [] }
     func save(_ mods: [GameMod]) throws {
         try fm.createDirectory(at: home, withIntermediateDirectories: true)

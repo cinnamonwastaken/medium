@@ -38,6 +38,13 @@ import LocalAuthentication
     struct Ask: Codable, Equatable, Identifiable, Sendable { var key: String; var name: String; var appID: Int?; var date: Date; var id: String { key } }
 
     struct Rules: Codable, Equatable, Sendable {
+        /// "For good" also lifts a parent's earlier lock.
+        mutating func allow(_ key: String, _ name: String, _ span: Span, now: Date = .now) {
+            grants[key] = Grant(name: name, until: span.end(from: now))
+            if span == .forever { blocked[key] = nil }
+            asks.removeAll { $0.key == key }
+        }
+
         var on = false
         var age = 10
         var salt = Data(), hash = Data()
@@ -147,9 +154,12 @@ import LocalAuthentication
         change { $0.salt = salt; $0.hash = hash; $0.fails = 0; $0.waitUntil = .distantPast }
     }
 
+    @ObservationIgnored private var checking = false
     /// After five wrong tries the wait grows with each one.
     func check(_ pin: String) async -> Bool {
-        guard rules.waitUntil <= .now, !rules.hash.isEmpty else { return false }
+        guard !checking, rules.waitUntil <= .now, !rules.hash.isEmpty else { return false }
+        checking = true
+        defer { checking = false }
         let (salt, hash) = (rules.salt, rules.hash)
         let right = await Task.detached { Self.hash(pin, salt: salt) == hash }.value
         change { r in
@@ -166,13 +176,7 @@ import LocalAuthentication
 
     // MARK: Approvals
 
-    func allow(_ e: CatalogEntry, _ span: Span) {
-        change { r in
-            r.grants[e.playKey] = Grant(name: e.name, until: span.end(from: .now))
-            if span == .forever { r.blocked[e.playKey] = nil }
-            r.asks.removeAll { $0.key == e.playKey }
-        }
-    }
+    func allow(_ e: CatalogEntry, _ span: Span) { change { $0.allow(e.playKey, e.name, span) } }
 
     func block(_ e: CatalogEntry) { change { $0.blocked[e.playKey] = e.name; $0.grants[e.playKey] = nil } }
 
@@ -241,13 +245,13 @@ import LocalAuthentication
         if left.minutes > 15 { told = [] }
         for mark in [15, 5] where left.minutes <= mark && left.minutes > 0 && !told.contains(mark) {
             told.formUnion([15, 5].filter { left.minutes <= $0 })
-            await Self.tell(L("Noch \(left.minutes) Minuten"), L("Speichere bald, dann ist für heute Schluss."))
+            await Self.tell(left.minutes == 1 ? L("Noch 1 Minute") : L("Noch \(left.minutes) Minuten"), L("Speichere bald, dann ist für heute Schluss."))
             break
         }
         guard left.minutes == 0 else { return false }
         if !told.contains(0) {
             told.insert(0)
-            await Self.tell(L("Die Spielzeit ist um"), rules.endsGames ? L("Das Spiel wird in einer Minute beendet. Speichere jetzt.") : L("Speichere und mach für heute Schluss."))
+            await Self.tell(left.by == .bedtime ? L("Jetzt ist Schlafenszeit") : L("Die Spielzeit ist um"), rules.endsGames ? L("Das Spiel wird in einer Minute beendet. Speichere jetzt.") : L("Speichere und mach für heute Schluss."))
             return false   // one round to save
         }
         return rules.endsGames
@@ -260,7 +264,7 @@ import LocalAuthentication
     func permissionPasses(_ e: CatalogEntry, lock: Lock?) async -> Bool {
         guard isOn, lock != nil else { expired.remove(e.playKey); return false }
         guard expired.insert(e.playKey).inserted else { return rules.endsGames }
-        await Self.tell(L("Die Zeit für \(e.name) ist um"), rules.endsGames ? L("Das Spiel wird in einer Minute beendet. Speichere jetzt.") : L("Speichere und mach für heute Schluss."))
+        await Self.tell(lock == .blocked ? L("\(e.name) ist gesperrt") : L("Die Zeit für \(e.name) ist um"), rules.endsGames ? L("Das Spiel wird in einer Minute beendet. Speichere jetzt.") : L("Speichere und mach für heute Schluss."))
         return false
     }
 
@@ -347,11 +351,11 @@ struct AgeRating: Codable, Hashable, Sendable {
         return out
     }
 
-    /// The user's own country first; Germany rates nearly everything, so it fills the gaps.
+    /// The Mac's own country first, whatever prices are shown for; Germany rates nearly everything, so it fills the gaps.
     static func load(_ ids: [Int]) async -> [Int: AgeRating]? {
-        guard var out = await ask(ids, country: SteamShop.country) else { return nil }
+        guard var out = await ask(ids, country: PriceRegion.home) else { return nil }
         let open = ids.filter { out[$0]?.age == nil }
-        if !open.isEmpty, SteamShop.country != "DE", let more = await ask(open, country: "DE") {
+        if !open.isEmpty, PriceRegion.home != "DE", let more = await ask(open, country: "DE") {
             for (id, r) in more where r.age != nil { out[id] = r }
         }
         for id in ids where out[id] == nil { out[id] = AgeRating(fetched: .now) }

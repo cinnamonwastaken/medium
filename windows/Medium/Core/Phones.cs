@@ -64,7 +64,7 @@ public static class Wire
 }
 
 /// <summary>A game's files for a phone that plays it by itself. Only what lies inside the game's own folder.</summary>
-public sealed record PhoneFiles(string Root, List<(string Path, long Size)> List, string Exe)
+public sealed record PhoneFiles(string Root, List<(string Path, long Size, long Date)> List, string Exe)
 {
     public const int Most = 1 << 20;
 
@@ -91,7 +91,7 @@ public sealed record PhoneFiles(string Root, List<(string Path, long Size)> List
         {
             var full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar;
             var list = new DirectoryInfo(full).EnumerateFiles("*", new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint })
-                .Select(f => (f.FullName[full.Length..].Replace('\\', '/'), f.Length)).ToList();
+                .Select(f => (f.FullName[full.Length..].Replace('\\', '/'), f.Length, new DateTimeOffset(f.LastWriteTimeUtc).ToUnixTimeSeconds())).ToList();
             var at = exe is null ? "" : Path.GetFullPath(exe);
             return list.Count == 0 ? null : new(full, list, at.StartsWith(full, StringComparison.OrdinalIgnoreCase) ? at[full.Length..].Replace('\\', '/') : "");
         }
@@ -106,7 +106,7 @@ public sealed record PhoneFiles(string Root, List<(string Path, long Size)> List
             using var h = File.OpenHandle(Path.Combine(Root, List[n].Path), options: FileOptions.Asynchronous);
             var b = new byte[size]; var got = 0;
             while (got < size) { var r = await RandomAccess.ReadAsync(h, b.AsMemory(got), at + got).ConfigureAwait(false); if (r == 0) break; got += r; }
-            return got == size ? b : b[..got];
+            return got == size ? b : [];   // the file has changed: a short piece would shift everything after it
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
@@ -144,6 +144,9 @@ public sealed class PhoneServer(int port = Wire.Port)
     public bool Runs => listener is not null;
     public int Bound => (listener?.LocalEndpoint as IPEndPoint)?.Port ?? 0;
 
+    /// <summary>A damaged list must not keep Medium from starting.</summary>
+    public static List<Phone> Usable(IEnumerable<Phone?> list) => [.. list.OfType<Phone>().Where(p => p.Id is not null).DistinctBy(p => p.Id)];
+
     public void Know(IEnumerable<Phone> list, byte[]? offered)
     {
         List<Link> gone;
@@ -164,7 +167,7 @@ public sealed class PhoneServer(int port = Wire.Port)
         }
         catch (SocketException e) { Log.Write("phone", e.Message); return false; }
         _ = Accept(listener);
-        new Thread(() => Packets(air)) { IsBackground = true, Name = "phone", Priority = ThreadPriority.AboveNormal }.Start();
+        new Thread(() => Packets(air)) { IsBackground = true, Name = "phone" }.Start();
         return true;
     }
     public void Stop()
@@ -185,7 +188,15 @@ public sealed class PhoneServer(int port = Wire.Port)
             catch (Exception e) when (e is ObjectDisposedException or InvalidOperationException) { return; }
             catch (SocketException) { if (listener != t) return; await Task.Delay(200).ConfigureAwait(false); continue; }
             var l = new Link(c);
-            lock (gate) { if (links.Count >= 8) { c.Close(); continue; } links.Add(l); }
+            Link? old = null;
+            lock (gate)
+            {
+                if (links.Count(x => x.Proven) >= 8) { c.Close(); continue; }
+                // Lines that say nothing must not keep a phone out: the oldest one makes room.
+                if (links.Count(x => !x.Proven) >= 8) { old = links.First(x => !x.Proven); links.Remove(old); }
+                links.Add(l);
+            }
+            old?.Drop();
             _ = Serve(l);
         }
     }
@@ -255,6 +266,7 @@ public sealed class PhoneServer(int port = Wire.Port)
         Phone? fresh = null;
         lock (gate)
         {
+            if (!links.Contains(l)) return false;   // it made room for a newer line
             if (l.Pairing)
             {
                 if (offer is null || !offer.AsSpan().SequenceEqual(l.Phone.Key)) return false;
@@ -284,6 +296,7 @@ public sealed class PhoneServer(int port = Wire.Port)
 
     private void Packets(Socket u)
     {
+        Boost.FirstInLine();
         var b = new byte[256];
         EndPoint from = new IPEndPoint(IPAddress.Any, 0);
         while (air == u)

@@ -32,6 +32,8 @@ struct FriendSheet: View {
                     let recent = games.filter { ($0.recentMinutes ?? 0) > 0 }.sorted { $0.recentMinutes ?? 0 > $1.recentMinutes ?? 0 }
                     row(recent.isEmpty ? L("Am meisten gespielt") : L("In den letzten zwei Wochen"), Array((recent.isEmpty ? games : recent).prefix(5)), recent: !recent.isEmpty)
                     together
+                } else if profile == nil {
+                    Text("Steam gibt das Profil gerade nicht heraus.").foregroundStyle(QuietStyle())
                 } else {
                     Text("\(friend.name) zeigt die eigenen Spiele nicht.").foregroundStyle(QuietStyle())
                 }

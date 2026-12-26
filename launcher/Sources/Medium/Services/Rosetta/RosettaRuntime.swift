@@ -125,8 +125,15 @@ final class RosettaRuntime {
 
             progress = nil
             phase = .installing(L("Wird entpackt"))
-            try await Self.untar(wineArchive, in: work)
-            try await Self.untar(dxmtArchive, in: work)
+            do {
+                try await Self.untar(wineArchive, in: work)
+                try await Self.untar(dxmtArchive, in: work)
+            } catch let error as RosettaError {
+                // A full disk looks like a broken archive.
+                let left = try? URL(filePath: Self.root.path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+                if let left, left < 1_000_000_000 { throw RosettaError.space }
+                throw error
+            }
             try Task.checkCancellation()
             let wineDir = work.appending(path: "Wine Staging.app/Contents/Resources/wine")
             let dxmt = work.appending(path: "v0.81")
@@ -152,13 +159,21 @@ final class RosettaRuntime {
             // Never under a running game or Steam.
             guard await Task.detached(operation: { Self.endWaiting() }).value else { throw RosettaError.inUse }
             let target = Self.root.appending(path: "wine", directoryHint: .isDirectory)
-            try? fm.removeItem(at: target)
-            try fm.moveItem(at: wineDir, to: target)
-            try Self.version.write(to: Self.versionFile, atomically: true, encoding: .utf8)
-            guard Self.installDriver() || Self.patchedDriver == nil else { throw RosettaError.driver }
-            Self.installModeSwitch()
+            // The Wine that works stays until the new one stands.
+            let old = Self.root.appending(path: "wine.old", directoryHint: .isDirectory)
+            if fm.fileExists(atPath: target.path) { try? fm.removeItem(at: old); try fm.moveItem(at: target, to: old) }
+            do {
+                try fm.moveItem(at: wineDir, to: target)
+                guard Self.installDriver(fresh: true) || Self.patchedDriver == nil else { throw RosettaError.driver }
+            } catch {
+                try? fm.removeItem(at: target); try? fm.moveItem(at: old, to: target)
+                throw error
+            }
+            Self.installModeSwitch(fresh: true)
             Self.bundleLoader()
             Self.installControllerLayer()
+            try Self.version.write(to: Self.versionFile, atomically: true, encoding: .utf8)   // last: only now it is installed
+            try? fm.removeItem(at: old)
             try? fm.removeItem(at: downloads)
             // The first run translates Wine for this Mac (6 s against 0.8 s, one measurement) and sets
             // Windows up: better here than at the first "Spielen".
@@ -387,8 +402,9 @@ final class RosettaRuntime {
     /// Puts the patched driver into the installed Wine (Gcenx's stays as winemac.so.orig). Returns
     /// false when no patched driver is available (D3D10/11 games then crash, see above).
     @discardableResult
-    nonisolated static func installDriver() -> Bool {
-        guard let ours = patchedDriver, wineInstalled, installedVersion == version else { return false }
+    /// `fresh`: the right Wine was put there this moment, its version is noted only once everything stands.
+    nonisolated static func installDriver(fresh: Bool = false) -> Bool {
+        guard let ours = patchedDriver, wineInstalled, fresh || installedVersion == version else { return false }
         return swapIn(ours, for: installedDriver)
     }
 
@@ -402,8 +418,8 @@ final class RosettaRuntime {
 
     /// Wine's own stays as wow64cpu.dll.orig. Without ours everything runs as before.
     @discardableResult
-    nonisolated static func installModeSwitch() -> Bool {
-        guard let ours = modeSwitch, wineInstalled, installedVersion == version else { return false }
+    nonisolated static func installModeSwitch(fresh: Bool = false) -> Bool {
+        guard let ours = modeSwitch, wineInstalled, fresh || installedVersion == version else { return false }
         return swapIn(ours, for: root.appending(path: "wine/lib/wine/x86_64-windows/wow64cpu.dll"))
     }
 

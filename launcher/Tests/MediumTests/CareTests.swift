@@ -16,6 +16,31 @@ struct CareTests {
         #expect(end == nil)
     }
 
+    @Test func aLongCoolStretchForgetsEarlierHeat() {
+        var h = HeatGuard()
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        func step(_ s: ProcessInfo.ThermalState, _ after: Double) -> Bool { h.step(s, base: 0, limits: [60, 120], now: t + after) }
+        _ = step(.serious, 0); let back = step(.nominal, 181)          // three minutes the first time
+        _ = step(.serious, 300); let early = step(.nominal, 500), later = step(.nominal, 1400)
+        _ = step(.serious, 4000); let again = step(.nominal, 4181)     // cool for long: three minutes again
+        #expect(back && !early && later && again)
+    }
+
+    @Test func heatTakesNothingBelowSixtyUntilItIsCritical() {
+        var h = HeatGuard()
+        let t = Date(timeIntervalSince1970: 1_000_000)
+        let first = h.step(.serious, base: 60, limits: [30, 60], now: t), second = h.step(.serious, base: 60, limits: [30, 60], now: t + 600), untouched = h.limit
+        let worst = h.step(.critical, base: 60, limits: [30, 60], now: t + 700), low = h.limit
+        #expect(!first && !second && untouched == nil && worst && low == 30)
+    }
+
+    @Test func allowingForGoodLiftsALock() {
+        var r = Family.Rules()
+        r.blocked["a"] = "A"; r.asks = [.init(key: "a", name: "A", date: .now)]
+        r.allow("a", "A", .today); #expect(r.blocked["a"] != nil && r.asks.isEmpty)
+        r.allow("a", "A", .forever); #expect(r.blocked["a"] == nil && r.grants["a"] != nil)
+    }
+
     @Test @MainActor func lowestLimitWins() {
         let p = PowerState(onBattery: false, lowPowerMode: false, displayMaxFPS: 120)
         #expect(PlayCare.target(base: 120, heat: 60, power: p, screen: nil) == 60)
@@ -47,11 +72,24 @@ struct OfferTests {
             #"{"storeID":"\#(store)","title":"\#(n)","gameID":"\#(n)","dealID":"\#(id)","salePrice":"\#(price)","normalPrice":"\#(full)","steamAppID":null,"lastChange":\#(at),"thumb":"https://x.example/a.jpg"}"#
         }
         let now = Date(timeIntervalSince1970: 2_000_000), json = Data("[\([deal("25", "gift", "0.00", "9.99", 1_900_000), deal("25", "always", "0.00", "9.99", 1_000_000), deal("7", "sale", "2.50", "10.00", 1_900_000), deal("25", "sale", "2.00", "10.00", 1_900_000), deal("3", "other", "0.00", "5.00", 1_900_000), deal("7", "bad", "0.00", "5.00", 1_900_000, id: "x&y")].joined(separator: ","))]".utf8)
-        #expect(try #require(Offers.parseShark(json, freeSince: 8, now: now)).map(\.name) == ["gift"])
-        let all = try #require(Offers.parseShark(json, now: now)), sale = try #require(all.first { $0.name == "sale" })
+        #expect(try #require(Offers.parseShark(json, freeSince: 8, now: now, currency: "USD", rate: nil)).map(\.name) == ["gift"])
+        let all = try #require(Offers.parseShark(json, now: now, currency: "USD", rate: nil)), sale = try #require(all.first { $0.name == "sale" })
         #expect(all.map(\.name) == ["gift", "always", "sale"] && sale.store == .epic && sale.discount == 80 && sale.price == "$2.00")
         #expect(sale.link.absoluteString == "https://www.cheapshark.com/redirect?dealID=abc%2B1%3D")
         #expect(Offers.parseShark(Data("{}".utf8)) == nil)
+        // In euros it counts in cents of its own money and stands beside Steam's; without a rate it stays dollars.
+        let euro = try #require(Offers.parseShark(json, now: now, currency: "EUR", rate: 0.5)?.first { $0.name == "sale" })
+        #expect(euro.cents == 100 && euro.price.hasPrefix("≈") && euro.money == "€" && euro.discount == 80)
+        #expect(try #require(Offers.parseShark(json, now: now, currency: "UAH", rate: nil)?.first { $0.name == "sale" }).price == "$2.00")
+    }
+
+    @Test func ratesAndCountries() throws {
+        let r = try #require(Rates.parse(Data("<Cube currency='USD' rate='1.25'/><Cube currency='GBP' rate='0.8'/><Cube currency='X' rate='1'/>".utf8)))
+        #expect(r.count == 2 && Rates.perDollar("EUR", r) == 0.8 && Rates.perDollar("GBP", r) == 0.64 && Rates.perDollar("UAH", r) == nil)
+        #expect(Rates.parse(Data("<html>".utf8)) == nil)
+        #expect(PriceRegion.money(dollars: 10, currency: "EUR", rate: 0.8).replacing("\u{a0}", with: " ") == "≈ 8,00 €" && PriceRegion.money(dollars: 10, currency: "GBP", rate: 0.64) == "≈ £6.40")
+        #expect(PriceRegion.money(dollars: 10, currency: "EUR", rate: nil) == "$10.00" && PriceRegion.money(dollars: 10, currency: "USD", rate: 1) == "$10.00")
+        #expect(PriceRegion.currencies["SE"] == "EUR" && PriceRegion.currencies["PL"] == "PLN" && PriceRegion.choices.count == PriceRegion.currencies.count)
     }
 
     @Test func tellsOnlyOnce() {

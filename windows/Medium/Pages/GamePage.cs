@@ -19,6 +19,7 @@ public sealed class GamePage : Page
     private readonly Image logo = new() { MaxHeight = 118, MaxWidth = 420, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
     private ShopItem? item;
     private Tap? white;
+    private bool beat;
     public override Game Subject => game;
     public override double SceneStrength => 0.6;
     public override Tap? FirstTap => white;
@@ -64,7 +65,8 @@ public sealed class GamePage : Page
         {
             white = HomePage.PlayButton(game, 15);
             buttons.Children.Add(white);
-            buttons.Children.Add(Kit.IconButton(lib.IsFavorite(game) ? "heart.fill" : "heart", lib.IsFavorite(game) ? L("Kein Favorit mehr", "Remove from Favorites") : L("Zu Favoriten", "Add to Favorites"), () => lib.Favorite(game)));
+            buttons.Children.Add(Kit.IconButton(lib.IsFavorite(game) ? "heart.fill" : "heart", lib.IsFavorite(game) ? L("Kein Favorit mehr", "Remove from Favorites") : L("Zu Favoriten hinzufügen", "Add to Favorites"), () => { beat = !lib.IsFavorite(game); lib.Favorite(game); }));
+            Beat();
         }
         else if (game.SteamId is { } id)
         {
@@ -73,8 +75,11 @@ public sealed class GamePage : Page
                 : Kit.Button(price == "" || item!.Soon ? L("Bei Steam ansehen", "View on Steam") : L("Kaufen", "Buy") + " · " + price, "bag", Look.White, () => Opener.Open($"https://store.steampowered.com/app/{id}"), 15);
             buttons.Children.Add(white);
             if (item?.Price is { Discount: > 0 } p) buttons.Children.Add(Kit.Row(7, Tiles.Percent(p.Discount), p.Before is null ? null : Tiles.Old(p.Before)).Margin(2, 0, 4, 0));
-            buttons.Children.Add(Kit.IconButton(lib.IsWished(id) ? "heart.fill" : "heart", lib.IsWished(id) ? L("Von der Wunschliste nehmen", "Remove from Wishlist") : L("Auf die Wunschliste", "Add to Wishlist"), () => { lib.Wish(id); Paint(); }));
+            buttons.Children.Add(Kit.IconButton(lib.IsWished(id) ? "heart.fill" : "heart", lib.IsWished(id) ? L("Von der Wunschliste nehmen", "Remove from Wishlist") : L("Auf die Wunschliste", "Add to Wishlist"), () => { beat = !lib.IsWished(id); if (beat) Case?.Lift(); lib.Wish(id); Paint(); }));
+            Beat();
         }
+        // The heart is a new one each time: one that was just switched on springs back filled.
+        void Beat() { if (beat && buttons.Children[^1] is Tap heart) { heart.Sign()?.Beat(); double t = 0; Clock.Run(dt => (t += dt) < 0.2 || (beat = false)); } }
         if (game.SteamId is not null) buttons.Children.Add(Kit.IconButton("globe", L("Auf Steam", "On Steam"), OnSteam));
         if (game.Owned) buttons.Children.Add(Kit.IconButton("ellipsis", L("Mehr", "More"), More));
         var parts = new List<string>();
@@ -89,21 +94,28 @@ public sealed class GamePage : Page
         var id = game.SteamId;
         Window.Show(Dialog.Menu(L("Auf Steam", "On Steam"),
         [
-            ("bag", L("Shopseite", "Store Page"), () => Opener.Open($"https://store.steampowered.com/app/{id}")),
-            ("person.2", L("Community", "Community Hub"), () => Opener.Open($"https://steamcommunity.com/app/{id}")),
+            ("bag", L("Shop-Seite", "Store Page"), () => Opener.Open($"https://store.steampowered.com/app/{id}")),
+            ("person.2", L("Community-Hub", "Community Hub"), () => Opener.Open($"https://steamcommunity.com/app/{id}")),
             ("book", L("Anleitungen", "Guides"), () => Opener.Open($"https://steamcommunity.com/app/{id}/guides")),
             ("trophy", L("Erfolge", "Achievements"), () => Opener.Open($"https://steamcommunity.com/stats/{id}/achievements"))
         ]));
+    }
+    /// <summary>A game that runs or starts stays: its program would go on without it, and its time would be written for nobody.</summary>
+    private bool Busy()
+    {
+        if (!Launcher.Now.Holds(game)) return false;
+        Window.Say(L("Aus Medium entfernen", "Remove from Medium"), L($"„{game.Name}“ läuft gerade. Beende das Spiel, dann lässt es sich entfernen.", $"“{game.Name}” is running. Quit the game, then you can remove it."));
+        return true;
     }
     private void More()
     {
         var all = new List<(string, string, Action)>();
         if (Directory.Exists(game.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(game.Folder!)));
         all.Add(("square.stack.3d.up", L("Sammlungen …", "Collections…"), () => Window.Show(new Shelving(game))));
-        all.Add(("photo", L("Eigenes Bild wählen …", "Choose a Picture…"), () => Pick.Cover(game)));
-        if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Eigenes Bild entfernen", "Remove Your Picture"), async () => { Library.Now.Mine.Covers.Remove(game.Id); Library.Now.SaveNotes(); await Library.Now.Refresh(); }));
-        if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Check Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));
-        if (game.Store == Store.Own) all.Add(("trash", L("Aus Medium entfernen", "Remove from Medium"), () => Window.Show(new Dialog(L("Aus Medium entfernen?", "Remove from Medium?"), Kit.T(L("Das Programm selbst bleibt auf deinem PC.", "The program itself stays on your PC."), 14, FontWeight.Normal, 0.85, true), (L("Entfernen", "Remove"), () => { Library.Now.Remove(game); Window.GoBack(); }), (L("Abbrechen", "Cancel"), null)))));
+        all.Add(("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Pick.Cover(game)));
+        if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Titelbild zurücksetzen", "Reset Cover"), () => Library.Now.SetCover(game, null)));
+        if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Verify Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));
+        if (game.Store == Store.Own) all.Add(("trash", L("Aus Medium entfernen", "Remove from Medium"), () => { if (!Busy()) Window.Show(new Dialog(L("Aus Medium entfernen?", "Remove from Medium?"), Kit.T(L("Das Programm selbst bleibt auf deinem PC.", "The program itself stays on your PC."), 14, FontWeight.Normal, 0.85, true), (L("Entfernen", "Remove"), () => { if (Busy()) return; Library.Now.Remove(game); Window.GoBack(); }), (L("Abbrechen", "Cancel"), null))); }));
         else
         {
             all.Add(("xmark.circle", L("In Medium ausblenden", "Hide in Medium"), () => { Library.Now.Hide(game); Window.GoBack(); }));
@@ -160,15 +172,15 @@ public sealed class GamePage : Page
         var now = 1 - price.Discount / 100.0;
         var title = low.Say(now) switch
         {
-            LowestPrice.Verdict.Best => L("So günstig wie nie oder fast nie", "As cheap as it gets, or nearly"), LowestPrice.Verdict.Good => L("Guter Preis, war aber schon günstiger", "A good price, but it has been lower"),
-            LowestPrice.Verdict.Wait => L("Warten lohnt sich, es war schon deutlich günstiger", "Worth the wait: it has been much cheaper"), _ => L("Kaum je im Angebot", "Hardly ever on sale")
+            LowestPrice.Verdict.Best => L("So günstig wie nie oder fast nie", "At or Near Its Lowest Price"), LowestPrice.Verdict.Good => L("Guter Preis, war aber schon günstiger", "Good Price, but It Has Been Lower"),
+            LowestPrice.Verdict.Wait => L("Warten lohnt sich, es war schon deutlich günstiger", "Worth Waiting, It Has Been Much Cheaper"), _ => L("Kaum je im Angebot", "Hardly Ever on Sale")
         };
         const double wide = 420;
         var bar = new Panel { Width = wide, Height = 18, HorizontalAlignment = HorizontalAlignment.Left };
         void Bar(double part, double alpha) => bar.Children.Add(new Border { Width = Math.Max(8, wide * part), Height = 8, CornerRadius = new(4), Background = Kit.White(alpha), HorizontalAlignment = HorizontalAlignment.Left });
         void Dot(double part, double size, IBrush ink) => bar.Children.Add(new Border { Width = size, Height = size, CornerRadius = new(size / 2), Background = ink, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(Math.Clamp(wide * part - size / 2, 0, wide - size), 0, 0, 0) });
         Bar(1, 0.14); Bar(now, 0.4); Dot(now, 18, Brushes.White); Dot(low.Share, 12, new SolidColorBrush(Color.FromRgb(104, 214, 122)));
-        var dollars = "$" + low.Dollars.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture); var month = low.Date.ToString("MMMM yyyy", Culture);
+        await Rates.Refresh(); var dollars = PriceRegion.Money(low.Dollars); var month = low.Date.ToString("MMMM yyyy", Culture);
         var part_ = Kit.Col(12, bar, Kit.T(L($"Heute {price.Text}. Bestpreis {dollars} im {month}, alle Shops zusammen. Quelle: CheapShark", $"Today {price.Text}. Lowest {dollars} in {month}, across all stores. Source: CheapShark"), 13.5, FontWeight.Normal, 0.7, true),
             low.Offer is { } link ? Kit.Button(L("Günstigstes Angebot auf CheapShark", "Cheapest Offer on CheapShark"), "globe", Look.Soft, () => Opener.Open(link), 13) : null);
         body.Children.Insert(Math.Min(at, body.Children.Count), Part(title, part_).Appear());
@@ -196,7 +208,7 @@ public sealed class GamePage : Page
         Add(L("Von", "By"), a?.Developers.FirstOrDefault() ?? item?.Developer);
         Add(L("Erschienen", "Released"), a?.Released);
         Add(L("Genre", "Genre"), a is null ? null : string.Join(", ", a.Genres.Take(2)));
-        if (game.Owned) { if (game.Minutes > 0) Add(L("Spielzeit", "Play time"), Played(game.Minutes).Replace(L(" gespielt", " played"), "")); if (game.Size > 0) Add(L("Größe", "Size"), Size(game.Size)); Add(L("Shop", "Store"), game.Store.Title()); }
+        if (game.Owned) { if (game.Minutes > 0) Add(L("Spielzeit", "Playtime"), Played(game.Minutes).Replace(L(" gespielt", " played"), "")); if (game.Size > 0) Add(L("Größe", "Size"), Size(game.Size)); Add(L("Shop", "Store"), game.Store.Title()); }
         col.MaxWidth = 420; if (a is null && item is null) col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 270;
         return col;
     }
@@ -207,7 +219,7 @@ public sealed class GamePage : Page
         var grid = new WrapPanel { Margin = new(0, 0, -16, 0) };
         foreach (var a in all.Take(6))
         {
-            var words = Kit.Col(2, Kit.T(a.Name, 13.5, FontWeight.SemiBold), Kit.T(a.Unlocked && a.When is { } w ? Day(w) : a.Detail != "" ? a.Detail : L($"{a.Share:0.#} % haben ihn", $"{a.Share:0.#}% have it"), 12, FontWeight.Normal, 0.6));
+            var words = Kit.Col(2, Kit.T(a.Name, 13.5, FontWeight.SemiBold), Kit.T(a.Unlocked && a.When is { } w ? Day(w) : a.Detail != "" ? a.Detail : L($"{a.Share.ToString("0.#", Culture)} % haben ihn", $"{a.Share.ToString("0.#", Culture)}% have it"), 12, FontWeight.Normal, 0.6));
             words.VerticalAlignment = VerticalAlignment.Center; words.Width = 250;
             grid.Children.Add(Kit.Row(13, Kit.Art(a.Icon, 46, 46, 9).With(b => b.Opacity = mine > 0 && !a.Unlocked ? 0.5 : 1), words).Margin(0, 0, 16, 14));
         }
@@ -217,6 +229,6 @@ public sealed class GamePage : Page
             var bar = new Border { Height = 5, CornerRadius = new(3), Background = Kit.White(0.15), Child = new Border { Background = Brushes.White, CornerRadius = new(3), Width = 420.0 * mine / all.Length, HorizontalAlignment = HorizontalAlignment.Left }, Width = 420, HorizontalAlignment = HorizontalAlignment.Left };
             inside = Kit.Col(16, bar, grid);
         }
-        return Part(mine > 0 ? L($"Erfolge, {mine} von {all.Length}", $"Achievements, {mine} of {all.Length}") : L($"{all.Length} Erfolge", $"{all.Length} Achievements"), inside);
+        return Part(mine > 0 ? L($"Erfolge, {mine} von {all.Length}", $"Achievements, {mine} of {all.Length}") : all.Length == 1 ? L("1 Erfolg", "1 Achievement") : L($"{all.Length} Erfolge", $"{all.Length} Achievements"), inside);
     }
 }

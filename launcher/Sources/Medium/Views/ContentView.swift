@@ -11,6 +11,11 @@ struct ContentView: View {
     @State private var startedFrom: DiscHandover.Disc?
     @State private var backdrop = WindowBackdrop()
     @State private var opening = Opening.plays
+    /// The opening is over, but its word may still be on its way out.
+    @State private var curtain = Opening.plays
+    /// A test copy asked for the introduction (`Showing`).
+    @State private var asked = Showing.introduction
+    private var eggs: Eggs { .shared }
     /// The page is there, still behind the opening.
     @State private var built = !Opening.plays
     @State private var homeBuilt = false
@@ -20,17 +25,19 @@ struct ContentView: View {
     @State private var renewed = false
     @Environment(\.lessMotion) private var reduceMotion
     @Environment(\.openWindow) private var openWindow
+    @State private var updater = Updater.shared
 
     var body: some View {
         @Bindable var store = store
         @Bindable var nav = nav
+        @Bindable var updater = updater
         // Fonts are made when a view is drawn: another text size builds the pages anew.
         let fonts = "\(textSize.rawValue) \(boldText) \(nav.bigPicture)"
         ZStack {
             if !built {
                 Color.black
-            } else if !didOnboard || renewed {
-                WelcomeView(renewed: renewed && didOnboard) { renewed = false }.id(fonts).font(.ui(.body)).transition(.opacity)
+            } else if welcomes {
+                WelcomeView(renewed: isShort) { renewed = false; asked = false }.id(fonts).font(.ui(.body)).transition(.opacity)
             } else if nav.bigPicture, nav.item == .home, !nav.searching {
                 BigPictureView().id(fonts).font(.ui(.body))
                     .transition(.asymmetric(insertion: DiscHandover.isPending ? .identity : .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))))
@@ -66,21 +73,23 @@ struct ContentView: View {
             }
         }
         .overlay {
-            if opening {
+            if curtain {
                 OpeningView(reduceMotion: reduceMotion) { build() } done: {
                     build()
-                    withAnimation(.smooth(duration: 0.7)) { opening = false }
-                }
-                .ignoresSafeArea().transition(.opacity)
+                    if !welcomes, nav.isHome { CoverStageView.comeIn() }
+                    opening = false
+                } gone: { curtain = false }
+                .ignoresSafeArea()
             }
         }
-        .overlay { if didOnboard, !opening, !renewed { CouchMode() } }
+        .overlay { if didOnboard, !opening, !renewed, !asked { CouchMode() } }
         .overlay {
             if let g = starting {
                 LaunchView(game: g, from: startedFrom) { withAnimation(.smooth(duration: 0.35)) { starting = nil } }
                     .id(g.id).ignoresSafeArea().transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
+        .overlay { if eggs.disc { DiscEgg { withAnimation(.smooth(duration: 0.3)) { eggs.disc = false } }.ignoresSafeArea().transition(.opacity) } }
         .onChange(of: nav.pageKey) { old, new in
             guard !nav.searching, let w = NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain && PageKeys.existing($0) != nil }) else { return }
             PageKeys.of(w).arrive(from: old, to: new, back: nav.cameBack)
@@ -105,6 +114,7 @@ struct ContentView: View {
         .environment(backdrop)
         .task {
             PadInput.shared.start(nav)
+            eggs.start(nav)
             PhoneLink.shared.start(store)
             Notices.ready(store, nav) { openWindow(id: "main") }
         }
@@ -119,6 +129,12 @@ struct ContentView: View {
         .task { await store.shop.watch(store) }
         .task { await store.adoptRunningGames() }
         .task { await store.loadJunior() }
+        .task {
+            await updater.watch(calm: { !store.anyGameRunning && store.launching.isEmpty }, free: {
+                guard let window = FullScreen.shared.window, window.isVisible, window.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
+                return didOnboard && !opening && !renewed && !asked && !eggs.disc && !nav.bigPicture && starting == nil
+            })
+        }
         .onChange(of: store.family.ages) { store.refreshJunior() }
         .sheet(item: Binding { store.family.question } set: { store.family.question = $0 }) { JuniorQuestionSheet(question: $0) }
         .task {
@@ -135,6 +151,7 @@ struct ContentView: View {
         .sheet(item: $nav.web) { SteamShopSheet($0) }
         .sheet(isPresented: $nav.showAddGame) { AddGameSheet { nav.open(game: $0) } }
         .sheet(isPresented: $nav.showNewBottle) { NewBottleSheet { _ in nav.open(settings: .bottles) } }
+        .sheet(isPresented: $updater.offering) { UpdateSheet() }
         .environment(backdrop)   // once more: the sheets above take their colours from it
         .alert("Etwas hat nicht geklappt",
                isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
@@ -144,10 +161,16 @@ struct ContentView: View {
         }
     }
 
+    /// The introduction shows, or after an update its short form.
+    private var welcomes: Bool { !didOnboard || renewed || asked }
+    private var isShort: Bool { asked ? Showing.what?.name == "news" : renewed && didOnboard }
+
     private func build() {
         guard !built else { return }
         renewed = didOnboard && Opening.isNew
         Opening.done()
+        WordHandover.shared.spot = nil
+        WordHandover.shared.isComing = welcomes && !isShort && !(asked && !Showing.startsAtHello)
         built = true
     }
 
@@ -158,7 +181,7 @@ struct ContentView: View {
     private var escape: some View {
         Button("Zurück") { nav.back() }
             .keyboardShortcut(.cancelAction)
-            .disabled(!nav.canGoBack)
+            .disabled(!nav.canGoBack || eggs.disc)
             .opacity(0)
             .focusable(false)
             .accessibilityHidden(true)

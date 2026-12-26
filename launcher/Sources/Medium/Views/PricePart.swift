@@ -15,7 +15,7 @@ struct PricePart: View {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         PartTitle(title: title(low.verdict(now: now)))
-                        Text("Bestpreis: \(low.dollars.formatted(.currency(code: "USD"))) im \(low.date.formatted(.dateTime.month(.wide).year())), alle Shops zusammen. Quelle: CheapShark").font(.ui(14)).foregroundStyle(QuietStyle())
+                        Text("Bestpreis: \(PriceRegion.money(dollars: low.dollars)) im \(low.date.formatted(.dateTime.month(.wide).year())), alle Shops zusammen. Quelle: CheapShark").font(.ui(14)).foregroundStyle(QuietStyle())
                     }
                     PriceScale(best: low.share, now: now, today: price.text)
                     if let offer = low.offer, !store.family.isOn {
@@ -28,6 +28,7 @@ struct PricePart: View {
         }
         .task(id: appID) {
             low = nil
+            await Rates.refresh()
             let found = await PriceArchive.lowest(appID)
             guard !Task.isCancelled else { return }
             withAnimation(.smooth(duration: 0.3)) { low = found }

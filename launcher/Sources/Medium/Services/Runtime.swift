@@ -127,10 +127,10 @@ enum Shell {
         p.arguments = args
         let out = Pipe()
         p.standardOutput = out
-        p.standardError = Pipe()
+        p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return nil }
+        let said = out.fileHandleForReading.readDataToEndOfFile()   // before waiting: a full pipe would stop the program for good
         p.waitUntilExit()
-        guard p.terminationStatus == 0 else { return nil }
-        return String(data: out.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)
+        return p.terminationStatus == 0 ? String(data: said, encoding: .utf8) : nil
     }
 }

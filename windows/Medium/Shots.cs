@@ -83,6 +83,11 @@ public static class Shots
                 case "back": w.GoBack(); break;
                 case "welcome": w.Introduce(); break;
                 case "tonight": w.Show(new Tonight()); break;
+                // The word's ways in and what follows it: hold, opening Turn, burst turn 9 90, endopening, burst leave 6 60.
+                case "opening": w.ShowOpening(Enum.Parse<OpeningStyle>(rest)).Word.Come(); break;
+                case "endopening": Settings.Now.Introduced = rest != "first"; w.EndOpening(); break;
+                case "lives": w.Home.Lives(); break;
+                case "guard": await Guarded(w); break;
                 // Does a click in the middle of a control reach it? What lies above it would take it.
                 case "hit":
                 {
@@ -188,6 +193,54 @@ public static class Shots
                 default: Console.Error.WriteLine($"unknown: {line}"); break;
             }
         }
+    }
+
+    /// <summary>The introduction with made-up clicks and keys, sent the way Windows sends them: nothing may turn a page by accident.</summary>
+    private static async Task Guarded(MainWindow w)
+    {
+        var mouse = new Pointer(78, PointerType.Mouse, true); ulong at = 5000;
+        Introduction Intro() => w.GetVisualDescendants().OfType<Introduction>().Last();
+        bool Open() => w.GetVisualDescendants().OfType<Introduction>().Any(i => i.IsHitTestVisible);
+        void Click(Point p, int clicks)
+        {
+            if (w.InputHitTest(p) is not InputElement t) return;
+            t.RaiseEvent(new PointerPressedEventArgs(t, mouse, w, p, at += 60, new(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, clicks));
+            t.RaiseEvent(new PointerReleasedEventArgs(t, mouse, w, p, at += 60, new(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left));
+        }
+        Point Where(string text)
+        {
+            var t = w.Front!.GetVisualDescendants().OfType<Tap>().Last(t => t.IsEffectivelyVisible && t.IsEffectivelyEnabled && t.GetVisualDescendants().OfType<TextBlock>().Any(b => b.Text == text));
+            return t.TranslatePoint(new(t.Bounds.Width / 2, t.Bounds.Height / 2), w)!.Value;
+        }
+        InputElement Focus() => w.FocusManager?.GetFocusedElement() as InputElement ?? w;
+        void Down(Key k) { var t = Focus(); t.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = k, Source = t }); }
+        void Up(Key k) { var t = Focus(); t.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = k, Source = t }); }
+        void Say(string what, bool good) => Console.WriteLine($"guard, {what}: {(good ? "ok" : "WRONG")}, page {Intro().Page}");
+        async Task Fresh() { w.SkipOpening(); w.Introduce(); await Task.Delay(1100); }
+        async Task Hold(Key k) { for (var n = 0; n < 60; n++) { Down(k); await Task.Delay(33); } Up(k); }
+        async Task Press(Key k) { Down(k); Up(k); await Task.Delay(300); }
+        string next = Text.L("Weiter", "Continue"), not = Text.L("Jetzt nicht", "Not Now");
+        Settings.Now.Taste = new();
+
+        await Fresh(); var p = Where(next); Click(p, 1); Click(p, 2); await Task.Delay(700); Say("a double click turns one page", Intro().Page == 1);
+        Click(Where(not), 1); await Task.Delay(300); Click(p, 1); await Task.Delay(500); Say("a second click too soon does nothing", Intro().Page == 2);
+        await Task.Delay(500); Click(p, 2); await Task.Delay(300); Say("a click that began elsewhere does nothing", Intro().Page == 2);
+        Click(Where(not), 1); await Task.Delay(900); var one = Where(Text.L("Mit Freunden", "With friends")); Click(one, 1); Click(one, 2); await Task.Delay(480); Click(one, 2); await Task.Delay(900); Say("a double click on an answer turns one page", Intro().Page == 4);
+
+        await Fresh(); w.GetVisualDescendants().OfType<TextBox>().Last().Focus(); await Hold(Key.Enter); Say("Enter held for two seconds in the name turns one page", Intro().Page == 1);
+        await Task.Delay(700); await Hold(Key.Enter); Say("and one more from a question", Intro().Page == 2);
+
+        await Fresh(); Click(new(w.Bounds.Width - 30, w.Bounds.Height / 2), 1); Click(new(30, w.Bounds.Height - 40), 1); await Task.Delay(300); Say("clicks beside do nothing", Open() && w.Front is Introduction && Intro().Page == 0);
+        await Press(Key.Escape); Say("Esc asks", Open() && w.Front is SkipQuestion);
+        await Press(Key.Enter); Say("Enter keeps going", Open() && w.Front is Introduction && Intro().Page == 0);
+        await Hold(Key.Escape); Say("Esc held asks once", Open() && w.Front is SkipQuestion);
+        await Press(Key.Escape); Say("Esc again keeps going", Open() && w.Front is Introduction);
+        p = Where(Text.L("Alles überspringen", "Skip Everything")); Click(p, 1); Click(p, 2); await Task.Delay(300); Say("a double click on skipping everything still asks", Open() && w.Front is SkipQuestion);
+        Click(new(20, w.Bounds.Height / 2), 1); await Task.Delay(300); Say("a click beside the question keeps going", Open() && w.Front is Introduction);
+        var t0 = DateTime.UtcNow; w.Pad.Take(0, 0, 0, 0, t0); w.Pad.Take(0x2000, 0, 0, 0, t0); w.Pad.Take(0, 0, 0, 0, t0); await Task.Delay(300); Say("a controller's B asks", Open() && w.Front is SkipQuestion);
+        for (var n = 0; n < 30; n++) { w.Pad.Take(0x1000, 0, 0, 0, t0); await Task.Delay(33); }
+        w.Pad.Take(0, 0, 0, 0, t0); Say("A held only keeps going", Open() && w.Front is Introduction && Intro().Page == 0);
+        await Press(Key.Escape); Click(Where(Text.L("Überspringen", "Skip")), 1); await Task.Delay(400); Console.WriteLine($"guard, Skip ends it: {(!Open() && Settings.Now.Introduced ? "ok" : "WRONG")}");
     }
 }
 #endif

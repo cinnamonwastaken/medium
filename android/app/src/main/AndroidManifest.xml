@@ -9,6 +9,7 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
     <uses-permission android:name="android.permission.BLUETOOTH_ADVERTISE"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-feature android:name="android.hardware.bluetooth" android:required="false"/>
     <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
     <queries>
@@ -17,7 +18,7 @@
     <application android:name=".App" android:label="Medium" android:icon="@mipmap/ic_launcher" android:theme="@style/Medium" android:allowBackup="false" android:dataExtractionRules="@xml/no_backup"
         android:localeConfig="@xml/languages" android:enableOnBackInvokedCallback="true">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode">
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|layoutDirection|colorMode">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
@@ -28,6 +29,8 @@
         <!-- Windows games: a process of their own, so that a crash there leaves Medium alone. -->
         <activity android:name="org.winehq.wine.WineActivity" android:exported="false" android:process=":windows" android:taskAffinity="app.medium.companion.windows" android:launchMode="singleTask" android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|colorMode"/>
+        <!-- Android's answer about an update of Medium itself. -->
+        <receiver android:name=".UpdateStatus" android:exported="false"/>
         <service android:name=".CopyService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <service android:name=".Sales" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
     </application>

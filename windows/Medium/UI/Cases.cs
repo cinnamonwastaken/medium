@@ -15,7 +15,9 @@ public static class Cases
     public const int Pixels = 600, Small = 150;
 
     private static readonly Recently<SKImage> large = new(80 << 20);
-    private static readonly ConcurrentDictionary<string, SKImage> small = new();
+    /// <summary>As many previews as are drawn ahead, and no more.</summary>
+    public const int Previews = 500;
+    private static readonly Recently<SKImage> small = new(56 << 20);
     private static readonly Recently<SKImage> discs = new(24 << 20);
     private static readonly ConcurrentDictionary<string, SKColor?> tints = new();
     private static readonly ConcurrentDictionary<string, Task> busy = new();
@@ -24,13 +26,15 @@ public static class Cases
 
     public static string Key(Game g) => $"{Settings.Now.Case} {g.SteamId} {g.Cover} {(g.SteamId is null ? g.Id : "")}";
     public static SKImage? Ready(Game g) => large[Key(g)];
-    public static SKImage? Preview(Game g) => small.GetValueOrDefault(Key(g));
+    public static SKImage? Preview(Game g) => small[Key(g)];
     public static SKImage? Disc(Game g) => discs[$"{Settings.Now.Disc} {Key(g)}"];
     /// <summary>Cases drawn without a picture, e.g. offline, and when: later they are worth another try.</summary>
     private static readonly ConcurrentDictionary<string, DateTime> bare = new();
     public static bool Wanting(Game g) => Ready(g) is null || bare.TryGetValue("l " + Key(g), out var t) && DateTime.UtcNow - t > TimeSpan.FromMinutes(1);
     public static void Restyle() => empty = null;
-    public static void Clear() { bare.Clear(); large.Clear(); small.Clear(); discs.Clear(); empty = null; }
+    public static void Clear() { small.Clear(); Rest(); bare.Clear(); }
+    /// <summary>While a game runs. The previews stay, so no case is empty when Medium comes back.</summary>
+    public static void Rest() { large.Clear(); discs.Clear(); empty = null; }
 
     /// <summary>One job per picture, however many ask for it.</summary>
     private static Task Once(string key, Func<Task> make) => busy.GetOrAdd(key, k => Task.Run(async () => { try { await make().ConfigureAwait(false); } finally { busy.TryRemove(k, out _); } }));
@@ -38,7 +42,7 @@ public static class Cases
     public static Task Load(Game g, bool preview = false)
     {
         var key = Key(g);
-        if (preview ? small.ContainsKey(key) : !Wanting(g)) return Task.CompletedTask;
+        if (preview ? small[key] is not null : !Wanting(g)) return Task.CompletedTask;
         return Once((preview ? "s " : "l ") + key, async () =>
         {
             var portrait = await Pictures.Portrait(g).ConfigureAwait(false);
@@ -47,8 +51,8 @@ public static class Cases
             var wide = art is not null && art.Width > art.Height * 1.05;
             var made = Draw(art, wide, g.Name, preview ? Small : Pixels, Settings.Now.Case);
             var mark = (preview ? "s " : "l ") + key;
-            if (art is null) bare[mark] = DateTime.UtcNow; else { bare.TryRemove(mark, out _); if (!preview && bare.TryRemove("s " + key, out _)) small.TryRemove(key, out _); }
-            if (preview) small[key] = made; else large.Add(key, made, 4L * made.Width * made.Height);
+            if (art is null) bare[mark] = DateTime.UtcNow; else { bare.TryRemove(mark, out _); if (!preview && bare.TryRemove("s " + key, out _)) small.Remove(key); }
+            (preview ? small : large).Add(key, made, 4L * made.Width * made.Height);
         });
     }
 

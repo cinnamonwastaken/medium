@@ -1,3 +1,12 @@
 # patches/
 Patches against upstream Wine, FEX and DXMT, one folder per project. Upstream them; each
 patch notes its upstream MR/PR link or why it can't go upstream yet.
+
+| Patch | For | Why it is here |
+|---|---|---|
+| `wine/0001-ntdll-unix-libraries-outside-virtual_mutex.patch` | Wine 11.0 in the Linux VM | Steam's web helper hung |
+| `wine/0002-android-run-inside-an-app-vulkan-aaudio-touch.patch` | Wine 12.0-rc3 in the Android app | run inside an app, Vulkan, sound, touch input |
+| `wine/0003-android-fast-waits-and-fences.patch` | Wine 12.0-rc3 in the Android app, on top of 0002 | display fences travel with the frames (on); waiting between threads without the wineserver (off unless `MEDIUM_SYNC=1`) |
+| `dxvk/build-arm64ec.txt`, `dxvk/build-i686.txt` | DXVK 3.2.1 in the Android app | build settings, not patches |
+
+Patches for Wine under Rosetta lie in `rosetta/winemac/`.

@@ -16,6 +16,7 @@ extension LibraryStore {
     func isIn(_ e: CatalogEntry, _ c: GameCollection) -> Bool { game(of: e).map { c.gameIDs.contains($0.id) } ?? c.keys.contains(e.playKey) }
 
     func toggle(_ e: CatalogEntry, in id: GameCollection.ID) {
+        if let c = collections.first(where: { $0.id == id }), c.rule == nil, !isIn(e, c) { Lifts.shared.lift(e.art) }
         if let g = game(of: e) { toggle(g.id, in: id); return }
         guard let i = collections.firstIndex(where: { $0.id == id }), collections[i].rule == nil else { return }
         collections[i].keys.formSymmetricDifference([e.playKey])

@@ -7,12 +7,18 @@ final class Shop {
     private(set) var lists: [SteamShop.List: [ShopItem]] = [:]
     /// One topic of the shop, by tag.
     private(set) var topics: [Int: [ShopItem]] = [:]
+    /// Topics Steam gave no answer for.
+    private(set) var silent: Set<Int> = []
     /// Single games asked for by their page.
     var items: [Int: ShopItem] = [:]
     private(set) var reports: [Int: SteamShop.LinuxReport] = [:]
     private(set) var offline = false
     @ObservationIgnored private var alikes: [Int: [ShopItem]] = [:]
     @ObservationIgnored private var asked: [String: Date] = [:]
+    /// Both count up so that an answer still under way knows it is too late.
+    @ObservationIgnored private(set) var signOuts = 0
+    @ObservationIgnored private var priceChanges = 0
+    @ObservationIgnored private var wishesAgain = false
 
     // MARK: Wish list
 
@@ -26,6 +32,7 @@ final class Shop {
     private(set) var wishNote: String?
     /// The lowest price seen, and the price the user was last told about.
     @ObservationIgnored private var prices: [Int: Seen] = [:]
+    @ObservationIgnored private var quiet = false
 
     /// Told only from this discount on, in percent.
     private(set) var targets: [Int: Int] = [:]
@@ -45,7 +52,7 @@ final class Shop {
     var playing: [SteamFriend] { friends.filter { $0.presence == .playing } }
 
     init() {
-        guard let f = (try? Data(contentsOf: Self.file)).flatMap({ try? JSONDecoder().decode(File.self, from: $0) }) else { return }
+        guard let f = (try? Data(contentsOf: Self.file)).flatMap({ try? JSONDecoder().decode(File.self, from: $0) }) else { Paths.keepCopy(of: Self.file); return }
         own = f.own; fromSteam = f.steam; wished = f.items; prices = f.prices; targets = f.targets ?? [:]
     }
 
@@ -56,14 +63,23 @@ final class Shop {
         return true
     }
 
+    /// Another country: every price is asked for anew, and the lowest one seen was in other money.
+    func forgetPrices() {
+        priceChanges += 1
+        lists = [:]; topics = [:]; items = [:]; alikes = [:]; asked = asked.filter { $0.key == "friends" }
+        prices = [:]; wished = []; quiet = true; save()
+    }
+
     // MARK: Shop
 
     func load(_ list: SteamShop.List) async {
         guard due(list.rawValue, minutes: 60) else { return }
+        let money = priceChanges
         guard let ids = await SteamShop.ids(list), let found = await SteamShop.items(ids) else {
             asked[list.rawValue] = nil; offline = lists.isEmpty
             return
         }
+        guard money == priceChanges else { return await load(list) }   // another country meanwhile
         offline = false
         lists[list] = found.filter(\.isShown)
         remember(found)
@@ -71,7 +87,14 @@ final class Shop {
 
     func load(topic tag: Int) async {
         guard due("t\(tag)", minutes: 240) else { return }
-        guard let found = await SteamShop.games(tags: [tag]) else { asked["t\(tag)"] = nil; return }
+        silent.remove(tag)
+        let money = priceChanges
+        guard let found = await SteamShop.games(tags: [tag]) else {
+            asked["t\(tag)"] = nil
+            if !Task.isCancelled { silent.insert(tag) }
+            return
+        }
+        guard money == priceChanges else { return await load(topic: tag) }   // another country meanwhile
         topics[tag] = found.filter(\.isShown)
         remember(found)
     }
@@ -101,7 +124,8 @@ final class Shop {
     @discardableResult
     func item(_ id: Int) async -> ShopItem? {
         if let hit = items[id], hit.fetched.timeIntervalSinceNow > -3600 { return hit }
-        if let new = await SteamShop.items([id])?.first { items[id] = new }
+        let money = priceChanges
+        if let new = await SteamShop.items([id])?.first, money == priceChanges { items[id] = new }
         return items[id]
     }
 
@@ -126,7 +150,9 @@ final class Shop {
 
     /// Takes a game off the wish list on Steam itself. false: Steam did not do it.
     func removeSteamWish(_ id: Int, _ store: LibraryStore) async -> Bool {
+        let began = store.steamStamp
         guard let cred = await store.steamCredential(), (try? await SteamWebAPI.removeWish(id, cred)) != nil else { return false }
+        guard began == store.steamStamp else { return true }
         fromSteam.removeAll { $0 == id }
         own.removeAll { $0 == id }
         targets[id] = nil
@@ -145,14 +171,26 @@ final class Shop {
 
     /// Reads Steam's list and all prices; tells about new sales when the user wants that.
     func refreshWishes(_ store: LibraryStore, force: Bool = false) async {
-        guard !wishesLoading, due("wishes", minutes: force ? 0 : 180) else { return }
+        // Asked for anew while one is under way (another country): once more after it.
+        guard !wishesLoading else { wishesAgain = wishesAgain || force; return }
+        guard due("wishes", minutes: force ? 0 : 180) else { return }
         wishesLoading = true
         defer { wishesLoading = false }
+        repeat { wishesAgain = false; await readWishes(store) } while wishesAgain
+    }
+
+    private func readWishes(_ store: LibraryStore) async {
+        func stamp() -> String { "\(store.steamStamp) \(priceChanges)" }
+        let began = stamp()
         if !store.steamID.isEmpty {
-            do {
-                fromSteam = try await SteamWebAPI.wishlist(store.hasSteamSignIn ? await store.steamCredential() : nil, steamID: store.steamID)
-                wishNote = nil
-            } catch { wishNote = L("Deine Wunschliste von Steam ist gerade nicht erreichbar.") }
+            let signedIn = store.hasSteamSignIn
+            let cred = signedIn ? await store.steamCredential() : nil
+            // Without its sign-in a private profile answers with an empty list: what is known stays.
+            var list: [Int]?
+            if !signedIn || cred != nil { list = try? await SteamWebAPI.wishlist(cred, steamID: store.steamID) }
+            guard began == stamp() else { return }
+            if let list { fromSteam = list; wishNote = nil }
+            else { wishNote = L("Deine Wunschliste von Steam ist gerade nicht erreichbar."); asked["wishes"] = nil }
         }
         // Bought in the meantime: no longer a wish.
         let have = Set(store.steamCatalog.map(\.appID))
@@ -160,11 +198,15 @@ final class Shop {
         targets = targets.filter { !have.contains($0.key) }
         var seen: Set<Int> = []
         let ids = (own + fromSteam).filter { !have.contains($0) && seen.insert($0).inserted }
-        guard !ids.isEmpty else { wished = []; save(); return }
-        guard let found = await SteamShop.items(ids) else { asked["wishes"] = nil; return }
+        guard !ids.isEmpty else { wished = []; quiet = false; save(); return }
+        let found = await SteamShop.items(ids, whole: true)
+        guard began == stamp() else { return }
+        guard let found else { asked["wishes"] = nil; return }
         wished = found
         let news = Self.sales(found, &prices, targets: targets)
         save()
+        // The user knows these sales, only not in this money.
+        if quiet { quiet = false; return }
         await Self.tell(news.filter { Preferences.tellsSales || targets[$0.appID] != nil })
     }
 
@@ -218,10 +260,19 @@ final class Shop {
         guard !friendsLoading, due("friends", minutes: force ? 0 : 1) else { return }
         friendsLoading = true
         defer { friendsLoading = false }
-        guard let cred = await store.steamCredential() else { friendsNote = L("Die Anmeldung bei Steam ist abgelaufen."); return }
+        let began = store.steamStamp
+        guard let cred = await store.steamCredential() else {
+            let offline = await SteamAuth.freshToken().offline
+            guard began == store.steamStamp else { return }
+            friendsNote = offline ? L("Deine Freunde sind gerade nicht erreichbar.") : L("Die Anmeldung bei Steam ist abgelaufen.")
+            return
+        }
         do {
-            friends = try await SteamWebAPI.friends(cred, steamID: store.steamID)
+            let found = try await SteamWebAPI.friends(cred, steamID: store.steamID)
+            guard began == store.steamStamp else { return }
+            friends = found
             friendsNote = nil
+        } catch where began != store.steamStamp {
         } catch SteamError.http(let code) where code > 0 {
             friendsNote = L("Steam gibt deine Freundesliste nicht heraus (Fehler \(code)). Melde dich in den Einstellungen neu bei Steam an.")
         } catch { friendsNote = L("Deine Freunde sind gerade nicht erreichbar.") }
@@ -229,6 +280,9 @@ final class Shop {
 
     /// Signed out: nothing of the account stays.
     func forgetAccount() {
+        signOuts += 1
+        // A price the user wants to hear about is a mark made in Medium: that game stays on Medium's list.
+        own += fromSteam.filter { targets[$0] != nil && !own.contains($0) }
         friends = []; profiles = [:]; compared = [:]; friendsNote = nil; wishNote = nil; fromSteam = []
         wished.removeAll { !own.contains($0.appID) }
         targets = targets.filter { own.contains($0.key) }
@@ -275,9 +329,11 @@ extension LibraryStore {
     /// The list is public; which ones the user has needs the sign-in. Newest first.
     func achievementList(for appID: Int) async -> [SteamAchievement]? {
         if let hit = achievementLists[appID] { return hit }
-        let cred = hasSteamSignIn ? await steamCredential() : nil
-        guard let list = try? await SteamWebAPI.achievementList(cred, steamID: steamID, appID: appID) else { return nil }
-        achievementLists[appID] = list
+        let began = steamStamp, signedIn = hasSteamSignIn
+        let cred = signedIn ? await steamCredential() : nil
+        guard let list = try? await SteamWebAPI.achievementList(cred, steamID: steamID, appID: appID), began == steamStamp else { return nil }
+        // Signed in but no token just now: nothing of the user's own is marked, so ask again next time.
+        if !signedIn || cred != nil { achievementLists[appID] = list }
         return list
     }
 }

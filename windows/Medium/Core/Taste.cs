@@ -25,16 +25,20 @@ public static class TasteWords
 {
     public static string Title(this Genre g) => g switch
     {
-        Genre.Action => "Action", Genre.Adventure => L("Abenteuer", "Adventure"), Genre.Rpg => L("Rollenspiele", "Role-Playing"), Genre.Strategy => L("Strategie", "Strategy"),
-        Genre.Simulation => L("Simulationen", "Simulations"), Genre.Puzzle => L("Rätsel", "Puzzles"), Genre.Platformer => L("Jump ’n’ Runs", "Platformers"), Genre.Shooter => L("Shooter", "Shooters"),
-        Genre.Horror => "Horror", Genre.Racing => L("Rennspiele", "Racing"), Genre.Sports => L("Sportspiele", "Sports"), Genre.Rhythm => L("Musikspiele", "Music Games"),
-        Genre.Roguelike => "Roguelikes", Genre.Sandbox => L("Bauen und Überleben", "Building and Survival"), Genre.Story => L("Geschichten", "Stories"), _ => L("Gemütliches", "Cozy Games")
+        Genre.Action => "Action", Genre.Adventure => L("Abenteuer", "Adventure"), Genre.Rpg => L("Rollenspiele", "Role-playing"), Genre.Strategy => L("Strategie", "Strategy"),
+        Genre.Simulation => L("Simulationen", "Simulation"), Genre.Puzzle => L("Rätsel", "Puzzles"), Genre.Platformer => L("Jump ’n’ Runs", "Platformers"), Genre.Shooter => L("Shooter", "Shooters"),
+        Genre.Horror => "Horror", Genre.Racing => L("Rennspiele", "Racing"), Genre.Sports => L("Sportspiele", "Sports"), Genre.Rhythm => L("Musikspiele", "Music"),
+        Genre.Roguelike => "Roguelikes", Genre.Sandbox => L("Bauen und Überleben", "Building and survival"), Genre.Story => L("Geschichten", "Stories"), _ => L("Gemütliches", "Cozy")
     };
     public static string Reason(this Genre g) => g switch
     {
-        Genre.Puzzle => L("Weil du gern rätselst", "Because you like puzzles"), Genre.Horror => L("Weil du dich gern gruselst", "Because you like a scare"),
-        Genre.Sandbox => L("Weil du gern baust und erkundest", "Because you like to build and explore"), Genre.Story => L("Weil du gute Geschichten magst", "Because you like a good story"),
-        Genre.Cozy => L("Weil du es gemütlich magst", "Because you like it cozy"), _ => L($"Weil du {g.Title()} magst", $"Because you like {g.Title()}")
+        Genre.Puzzle => L("Weil du gern rätselst", "Because you like puzzles"), Genre.Horror => L("Weil du dich gern gruselst", "Because you like a good scare"),
+        Genre.Sandbox => L("Weil du gern baust und erkundest", "Because you like to build and explore"), Genre.Story => L("Weil du gute Geschichten magst", "Because you like good stories"),
+        Genre.Cozy => L("Weil du es gemütlich magst", "Because you like it cozy"), _ => L($"Weil du {g.Title()} magst", "Because you like " + g switch
+        {
+            Genre.Rpg => "role-playing games", Genre.Simulation => "simulations", Genre.Rhythm => "music games", Genre.Sports => "sports games",
+            Genre.Adventure => "adventures", _ => g.Title().ToLowerInvariant()
+        })
     };
     /// <summary>Steam's words for it, the most fitting first. The numbers are those of the Mac version.</summary>
     public static int[] Tags(this Genre g) => g switch
@@ -50,10 +54,10 @@ public static class TasteWords
     /// <summary>Finer answers than the genres, grouped so that they read as questions.</summary>
     public static (string Title, (int Id, string Name)[] Tags)[] Groups =>
     [
-        (L("Welten", "Worlds"), [(1684, "Fantasy"), (3942, "Sci-Fi"), (1755, L("Weltraum", "Space")), (4115, "Cyberpunk"), (4172, L("Mittelalter", "Medieval")), (3835, L("Postapokalypse", "Post-Apocalyptic")), (1659, "Zombies"), (1681, L("Piraten", "Pirates")), (16094, L("Mythologie", "Mythology")), (1777, "Steampunk"), (1647, L("Wilder Westen", "Wild West")), (9157, L("Unterwasser", "Underwater")), (30358, L("Natur", "Nature")), (9626, L("Tiere", "Animals")), (7432, "Lovecraft")]),
-        (L("Spielweise", "Ways to Play"), [(1695, L("Offene Welt", "Open World")), (1677, L("Rundenbasiert", "Turn-Based")), (7332, L("Basisbau", "Base Building")), (32322, L("Deckbau", "Deckbuilding")), (1628, "Metroidvania"), (29482, "Soulslike"), (1687, L("Schleichen", "Stealth")), (255534, L("Automatisieren", "Automation")), (1662, L("Überleben", "Survival")), (1702, L("Herstellen", "Crafting")), (3834, L("Erkunden", "Exploration")), (1645, "Tower Defense"), (916648, L("Kreaturen sammeln", "Creature Collecting")), (5613, L("Ermitteln", "Detective")), (4885, "Bullet Hell"), (3968, L("Physik", "Physics"))]),
-        (L("Look", "Look"), [(3964, L("Pixelgrafik", "Pixel Graphics")), (4085, "Anime"), (6815, L("Handgezeichnet", "Hand-Drawn")), (4175, L("Realistisch", "Realistic")), (4004, "Retro"), (4726, L("Niedlich", "Cute")), (4094, L("Schlicht", "Minimalist")), (4342, L("Düster", "Dark"))]),
-        (L("Gefühl", "Feeling"), [(4166, L("Atmosphärisch", "Atmospheric")), (4136, L("Witzig", "Funny")), (5608, L("Berührend", "Emotional")), (5716, L("Rätselhaft", "Mystery")), (1734, L("Schnell", "Fast-Paced")), (4026, L("Knackig schwer", "Difficult")), (6426, L("Eigene Entscheidungen", "Choices Matter")), (14720, L("Nostalgisch", "Nostalgia"))])
+        (L("Welten", "Worlds"), [(1684, "Fantasy"), (3942, "Sci-Fi"), (1755, L("Weltraum", "Space")), (4115, "Cyberpunk"), (4172, L("Mittelalter", "Medieval")), (3835, L("Postapokalypse", "Post-apocalyptic")), (1659, "Zombies"), (1681, L("Piraten", "Pirates")), (16094, L("Mythologie", "Mythology")), (1777, "Steampunk"), (1647, L("Wilder Westen", "Wild West")), (9157, L("Unterwasser", "Underwater")), (30358, L("Natur", "Nature")), (9626, L("Tiere", "Animals")), (7432, "Lovecraft")]),
+        (L("Spielweise", "Gameplay"), [(1695, L("Offene Welt", "Open world")), (1677, L("Rundenbasiert", "Turn-based")), (7332, L("Basisbau", "Base building")), (32322, L("Deckbau", "Deckbuilding")), (1628, "Metroidvania"), (29482, "Soulslike"), (1687, L("Schleichen", "Stealth")), (255534, L("Automatisieren", "Automation")), (1662, L("Überleben", "Survival")), (1702, L("Herstellen", "Crafting")), (3834, L("Erkunden", "Exploration")), (1645, "Tower Defense"), (916648, L("Kreaturen sammeln", "Creature collecting")), (5613, L("Ermitteln", "Investigation")), (4885, "Bullet Hell"), (3968, L("Physik", "Physics"))]),
+        (L("Look", "Look"), [(3964, L("Pixelgrafik", "Pixel art")), (4085, "Anime"), (6815, L("Handgezeichnet", "Hand-drawn")), (4175, L("Realistisch", "Realistic")), (4004, "Retro"), (4726, L("Niedlich", "Cute")), (4094, L("Schlicht", "Minimalist")), (4342, L("Düster", "Dark"))]),
+        (L("Gefühl", "Feeling"), [(4166, L("Atmosphärisch", "Atmospheric")), (4136, L("Witzig", "Funny")), (5608, L("Berührend", "Emotional")), (5716, L("Rätselhaft", "Mysterious")), (1734, L("Schnell", "Fast")), (4026, L("Knackig schwer", "Tough")), (6426, L("Eigene Entscheidungen", "Choices matter")), (14720, L("Nostalgisch", "Nostalgic"))])
     ];
 }
 

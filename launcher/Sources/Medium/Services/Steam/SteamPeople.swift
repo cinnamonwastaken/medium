@@ -131,17 +131,25 @@ extension SteamWebAPI {
     // MARK: Achievements
 
     /// Every achievement of a game; with a sign-in also which ones the user has. The list itself is public.
-    static func achievementList(_ cred: Credential?, steamID: String, appID: Int) async throws -> [SteamAchievement] {
+    /// `needed`: without the player's own marks the list is worth nothing (a friend's side of a comparison).
+    static func achievementList(_ cred: Credential?, steamID: String, appID: Int, needed: Bool = false) async throws -> [SteamAchievement] {
         async let all = call("IPlayerService/GetGameAchievements/v1", nil, ["appid": String(appID), "language": Preferences.steamLanguage])
-        // A private profile or a game never started is no reason to show nothing.
-        let mine: [String: Any]? = switch cred {
-        case _ where steamID.isEmpty: nil
-        case .apiKey?: try? await call("ISteamUserStats/GetPlayerAchievements/v1", cred, ["steamid": steamID, "appid": String(appID)])
-        case .accessToken?: try? await call("IPlayerService/GetUserAchievements/v1", cred, ["steamid": steamID, "appid": String(appID)])
-        case nil: nil
+        var mine: [String: Any]?, failed: (any Error)?
+        do {
+            mine = switch cred {
+            case _ where steamID.isEmpty: nil
+            case .apiKey?: try await call("ISteamUserStats/GetPlayerAchievements/v1", cred, ["steamid": steamID, "appid": String(appID)])
+            case .accessToken?: try await call("IPlayerService/GetUserAchievements/v1", cred, ["steamid": steamID, "appid": String(appID)])
+            case nil: nil
+            }
+        } catch {
+            // A private profile or a game never started is no reason to show nothing. No answer is not "nothing unlocked".
+            if needed || SteamAuth.isOffline(error) { failed = error }
         }
         let list = try await all
-        return parseAchievements(list, mine: mine.map { named($0, in: list) }, appID: appID)
+        let out = parseAchievements(list, mine: mine.map { named($0, in: list) }, appID: appID)
+        if let failed, !out.isEmpty { throw failed }
+        return out
     }
 
     /// The newer answer numbers achievements instead of naming them: brought into the older one's form.

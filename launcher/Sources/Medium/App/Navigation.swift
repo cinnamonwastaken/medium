@@ -67,6 +67,7 @@ final class Navigation {
     var canGoBack: Bool { searching || item != .home }
 
     private func turn(_ duration: Double = 0.4, _ change: () -> Void) {
+        FullScreen.shared.hold()
         withAnimation(.smooth(duration: duration)) { change(); steps += 1 }
     }
 

@@ -10,10 +10,11 @@ namespace Medium;
 public static class SteamAccount
 {
     public sealed record Session(string Client, string Request, string Challenge, double Interval);
-    public enum State { Waiting, Scanned, NewCode, Approved, Expired, Offline, Refused }
+    public enum State { Waiting, Scanned, NewCode, Approved, Expired, Offline, Refused, NotKept }
     private const string Service = "https://api.steampowered.com/IAuthenticationService/";
 
-    public static bool SignedIn => Secrets.Has("steam-refresh");
+    /// <summary>A file Windows cannot open again (copied from another PC, damaged) is no sign-in: Medium offers a new one.</summary>
+    public static bool SignedIn => Secrets.Read("steam-refresh") is not null;
     /// <summary>Also without a sign-in: the account Steam uses on this PC.</summary>
     public static string? User => Settings.Now.SteamId is { Length: > 0 } s ? s : null;
 
@@ -42,7 +43,7 @@ public static class SteamAccount
         {
             Secrets.Write("steam-refresh", refresh);
             Secrets.Write("steam-access", access);
-            if (Secrets.Read("steam-refresh") != refresh) return (State.Refused, null, null);   // Windows could not keep it
+            if (Secrets.Read("steam-refresh") != refresh) return (State.NotKept, null, null);
             Settings.Now.SteamId = Subject(access) ?? "";
             Settings.Now.SteamAccount = r.At("account_name").Str() ?? "";
             Settings.Save(false);   // not on the window's thread here: the dialog tells the pages
@@ -136,6 +137,7 @@ public static class SteamAccount
     /// <summary>For a paired phone. Who plays first, then who is online, then by when they were last seen.</summary>
     public static async Task<List<Friend>?> Friends()
     {
+        var who = User;
         if (await Token().ConfigureAwait(false) is not { } t) return null;
         var root = await Web.Json(Web.Query("https://api.steampowered.com/IFriendsListService/GetFriendsList/v1/", ("access_token", t))).ConfigureAwait(false);
         if (root is null) return null;
@@ -143,6 +145,7 @@ public static class SteamAccount
         // Relationship 3 is a friend; the others are requests, ignored and blocked people.
         foreach (var part in root.At("response", "friendslist", "friends").List().Where(f => f.At("efriendrelationship").Int() == 3).Select(f => f.At("ulfriendid").Str()).OfType<string>().Chunk(50))
             all.AddRange(ParseFriends(await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetPlayerLinkDetails/v1/", [("access_token", t), .. part.Select((id, n) => ($"steamids[{n}]", id))])).ConfigureAwait(false)));
+        if (!SignedIn || User != who) return null;   // signed out or another account while Steam was answering
         return [.. all.OrderBy(f => f.State).ThenByDescending(f => f.State == 3 ? f.Seen : 0).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
     public static List<Friend> ParseFriends(JsonNode? root) => [.. root.At("response", "accounts").List().Where(a => a.At("public_data", "steamid").Str() is not null && a.At("public_data", "persona_name").Str() is not null).Select(a =>
@@ -162,6 +165,6 @@ public static class SteamAccount
     {
         if (await Token().ConfigureAwait(false) is not { } t || User is not { } id) return null;
         var root = await Web.Json(Web.Query("https://api.steampowered.com/IWishlistService/GetWishlist/v1/", ("access_token", t), ("steamid", id))).ConfigureAwait(false);
-        return root is null ? null : [.. root.At("response", "items").List().OrderBy(i => i.At("priority").Int() is > 0 and var p ? p : long.MaxValue).Select(i => (int)(i.At("appid").Int() ?? 0)).Where(i => i > 0)];
+        return root is null || !SignedIn || User != id ? null : [.. root.At("response", "items").List().OrderBy(i => i.At("priority").Int() is > 0 and var p ? p : long.MaxValue).Select(i => (int)(i.At("appid").Int() ?? 0)).Where(i => i > 0)];
     }
 }

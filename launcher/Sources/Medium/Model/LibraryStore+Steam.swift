@@ -7,27 +7,53 @@ extension LibraryStore {
         set { UserDefaults.standard.set(newValue, forKey: "steamID") }
     }
 
+    /// Who a request is for: after signing out, or as somebody else, its answer is nobody's.
+    var steamStamp: String { "\(shop.signOuts) \(steamID)" }
+
+    /// What is held belongs to one account. Under another it goes, before anything is shown.
+    private func settleSteamAccount() {
+        let id = steamID, key = "steamDataOwner"
+        guard !id.isEmpty else { return }
+        if let held = UserDefaults.standard.string(forKey: key), held != id { forgetSteamData() }
+        UserDefaults.standard.set(id, forKey: key)
+    }
+
+    private func forgetSteamData() {
+        shop.forgetAccount()
+        steamOwned = []; steamAchievements = [:]; achievementLists = [:]; steamIsFresh = false; steamError = nil
+        steamSignInExpired = false
+        try? FileManager.default.removeItem(at: Paths.support.appending(path: "steam-owned.json"))
+        Task { await ShopPage.forget() }   // the store window's own sign-in goes too
+    }
+
     /// Loads the owned-games list from the Steam Web API and caches it for offline starts.
     func refreshSteam() async {
         watchSteam()
+        settleSteamAccount()
         loadSteamCache()   // show the last list at once; the fresh one replaces it below
         steamLoading = true
         defer { steamLoading = false }
+        let began = steamStamp
         guard let cred = await steamCredential() else {
             // Asked again to tell "no connection" from "no longer signed in".
             let offline = await SteamAuth.freshToken().offline
+            guard began == steamStamp else { return }
             steamSignInExpired = SteamAuth.isSignedIn && !offline
             steamError = offline ? L("Steam ist gerade nicht erreichbar. Medium zeigt die letzte Liste.") : steamSignInExpired ? L("Die Anmeldung bei Steam ist abgelaufen.") : SteamError.noKey.localizedDescription
             return
         }
+        guard began == steamStamp else { return }
         guard !steamID.isEmpty else { steamError = SteamError.noSteamID.localizedDescription; loadSteamCache(); return }
         do {
-            steamOwned = try await SteamWebAPI.ownedGames(cred, steamID: steamID)
+            let found = try await SteamWebAPI.ownedGames(cred, steamID: steamID)
+            guard began == steamStamp else { return }
+            steamOwned = found
                 .sorted { ($0.lastPlayed ?? .distantPast, $0.playtimeMinutes) > ($1.lastPlayed ?? .distantPast, $1.playtimeMinutes) }
             steamError = nil
             steamIsFresh = true
             steamSignInExpired = false
             try? JSONEncoder().encode(steamOwned).write(to: Paths.support.appending(path: "steam-owned.json"), options: .atomic)
+        } catch where began != steamStamp {
         } catch {
             steamError = error.localizedDescription
             loadSteamCache()
@@ -50,11 +76,12 @@ extension LibraryStore {
 
     func achievements(for appID: Int) async -> AchievementProgress? {
         if let cached = steamAchievements[appID] { return cached }
-        guard !steamID.isEmpty, let cred = await steamCredential() else { return nil }
+        let began = steamStamp
+        guard !steamID.isEmpty, let cred = await steamCredential(), began == steamStamp else { return nil }
         // A failed request (offline) is not an answer: ask again next time.
         // The QR sign-in needs the newer address; the whole list is read there and kept for the page.
         if case .accessToken = cred {
-            guard let list = await achievementList(for: appID) else { return nil }
+            guard let list = await achievementList(for: appID), began == steamStamp else { return nil }
             let have = list.count(where: \.isUnlocked)
             // None: the user has none yet, or Steam did not say. Better no number than a wrong one.
             let p = have == 0 ? nil : AchievementProgress(unlocked: have, total: list.count)
@@ -63,13 +90,14 @@ extension LibraryStore {
         }
         do {
             let p = try await SteamWebAPI.achievements(cred, steamID: steamID, appID: appID)
+            guard began == steamStamp else { return nil }
             steamAchievements[appID] = .some(p)
             return p
         } catch { return nil }
     }
 
     /// Playtime Steam reports for the account, in minutes.
-    func steamPlaytime(_ appID: Int) -> Int? { steamOwned.first { $0.appID == appID }?.playtimeMinutes }
+    func steamPlaytime(_ appID: Int) -> Int? { steamByID[appID]?.playtimeMinutes }
 
     func loadSteamCache() {
         guard steamOwned.isEmpty, let d = try? Data(contentsOf: Paths.support.appending(path: "steam-owned.json")),
@@ -153,20 +181,30 @@ extension LibraryStore {
 
     func installSteamClient(in bottleID: Bottle.ID) async {
         guard let b = bottle(bottleID) else { return }
+        // A second game that needs Steam waits for the same installation.
+        if busy.contains("steam-install") {
+            while busy.contains("steam-install") { try? await Task.sleep(for: .milliseconds(300)); if Task.isCancelled { return } }
+            return
+        }
         busy.insert("steam-install")
         defer { busy.remove("steam-install") }
         do {
             // Inside the bottles folder, so the Linux VM sees it too.
             let setup = Paths.bottles.appending(path: ".downloads/SteamSetup.exe")
             try FileManager.default.createDirectory(at: setup.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if !FileManager.default.fileExists(atPath: setup.path) {
+            // A page of a hotel's Wi-Fi saved under this name would come back at every try.
+            func isProgram(_ f: URL) -> Bool { (try? Data(contentsOf: f, options: .mappedIfSafe)).map { $0.count > 500_000 && $0.starts(with: [0x4D, 0x5A]) } ?? false }
+            if !isProgram(setup) {
+                try? FileManager.default.removeItem(at: setup)
                 let (tmp, resp) = try await SteamWebAPI.session.download(from: URL(string: "https://cdn.cloudflare.steamstatic.com/client/installer/SteamSetup.exe")!)
                 guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw SteamError.http((resp as? HTTPURLResponse)?.statusCode ?? 0) }
+                guard isProgram(tmp) else { throw URLError(.cannotDecodeContentData) }
                 try FileManager.default.moveItem(at: tmp, to: setup)
             }
             _ = try await runWine([setup.path, "/S"], in: b)
             watchSteam()
             if !SteamLocal.hasSteam(b) {
+                try? FileManager.default.removeItem(at: setup)
                 lastError = L("Der Steam-Installer ist durchgelaufen, aber Steam fehlt danach in der Flasche „\(b.name)“.")
             }   // its files come before the first start (`fetchSteamClient`)
         } catch {
@@ -192,6 +230,9 @@ extension LibraryStore {
         guard let b = bottle(bottleID) else { return }
         let e = entry(steamApp(appID) ?? SteamApp(appID: appID, name: shop.items[appID]?.name ?? ""))
         guard isAllowed(e, then: { [weak self] in Task { await self?.installSteamGame(appID, in: bottleID) } }) else { return }
+        // A double click would ask Steam twice.
+        guard busy.insert("ask-\(appID)").inserted else { return }
+        defer { busy.remove("ask-\(appID)") }
         if !SteamLocal.hasSteam(b) {
             await installSteamClient(in: bottleID)   // dependencies come along, no extra step
             guard SteamLocal.hasSteam(b) else { return }
@@ -220,7 +261,7 @@ extension LibraryStore {
             try await RosettaRuntime.prepareBottle(b)
             try await fetchSteamClient(in: b)
             let args = try RosettaRuntime.steamArguments(preparing: b)
-            steamRequest[b.id] = ["-silent"]
+            if steamRequest[b.id] == nil { steamRequest[b.id] = ["-silent"] }   // a game started meanwhile keeps its own
             try RosettaRuntime.process([SteamLocal.steamExe(in: b).path] + args + ["-silent"], bottle: b, cwd: root).run()
         } catch {
             steamRequest[b.id] = nil
@@ -257,12 +298,10 @@ extension LibraryStore {
     /// Signs out and forgets the account's games at once, not only after the next start.
     func signOutOfSteam() {
         SteamAuth.signOut()
-        steamOwned = []; steamAchievements = [:]; steamIsFresh = false; steamError = nil
-        steamSignInExpired = false
-        achievementLists = [:]
-        shop.forgetAccount()
-        Task { await ShopPage.forget() }   // the store window's own sign-in goes too
+        Keychain.write("")   // a Web API key would bring the same account straight back
+        forgetSteamData()
         UserDefaults.standard.removeObject(forKey: "steamID")
+        UserDefaults.standard.removeObject(forKey: "steamDataOwner")
     }
 
     /// Hands a steam:// link to the Windows Steam client of a bottle (starting it when needed).

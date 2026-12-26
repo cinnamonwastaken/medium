@@ -581,3 +581,30 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
 - 2026-12-25: Mac, dropped frames, M5, 60 Hz, scripted, one run each, published version against this one: 19 before, 31 now, within the noise seen between equal builds; memory 542 and 586 MB. So no gain. Tried and dropped: building the library's cards row by row (8 against 10, three
   rounds each). Closing a game still pauses for 50 to 107 ms; the time goes to SwiftUI rebuilding the page.
 - 2026-12-25: One version number and one release for all editions from 1.0.3 on (Android keeps its own, 0.3.0). Wine's source stands beside the files in the release, for the Mac's driver (11.23) and for the phone (12.0-rc3).
+- 2026-12-25: Prices in the user's own country (owner's wish; not on Android): Steam's real price there, Epic's and GOG's dollars from CheapShark turned into that money with the ECB's daily rate and marked ≈. The country comes from the system and can
+  be changed in Settings. Ages keep the system's country. `Model/PriceRegion.swift`, `windows/Medium/Core/Region.cs`.
+- 2026-12-25: Two more bug sweeps (owner's wish: Haiku searches, Sonnet sorts and fixes, Opus checks). What changed for good: a game's programs never include those of another game inside its folder (`otherPrograms(than:)`); a file that cannot be read is
+  copied aside before anything is written over it (`Paths.keepCopy`); automatic tuning ignores rounds played on battery and never tries a limit below 75 % of the best average; the heat guard stays at 55 or more unless the Mac's state is critical.
+- 2026-12-25: Medium Mini counts every second (rounds under a minute were free before), asks for the PIN while a game is still starting, and gives no games to the phone while times are limited: the phone counts none.
+- 2026-12-25: Long choices on the Mac are `MenuChoice`, no stock pop-up buttons.
+- 2026-12-25: `research/v8-fast-sync`: a prototype of faster waiting between threads for Wine under Rosetta, measured with own test programs only. Not in the app: it needs x86-64 ntdll and wineserver, which hard rule 1 forbids. Owner's decision open.
+- 2026-12-25: iPhone and iPad app begun in `ios/`, paused.
+- 2026-12-26: The Android app signs in to Steam itself and downloads own games onto the phone (owner's wish; replaces "the phone has no Steam sign-in" and "No Steam on the phone" for the library, not for running Steam).
+  Own small client in `Cm.kt` (messages over a web socket), `Depot.kt` (packages, pieces, resume, update) and `Unpack.kt` (LZMA, Zstandard), no library. Sign-in through a link that Steam's own app opens. Games that insist
+  on a running Steam still do not start; no emulator, no `steam_appid.txt`. Tried without an account: 65 MB in about 3 s on the Nothing Phone (3), broken pieces are repaired. Not tried with a real account yet.
+- 2026-12-26: Android 0.4.0: the bar is a solid shelf from edge to edge in the art's colour (owner's choice of four drafts; a translucent floating bar was rejected); settings page; dice, news, lowest price, games shared with a friend, numbers and storage from the Mac.
+- 2026-12-26: Mac: `installDriver` during a first install must not ask for the version file, which is written last (`fresh: true`).
+- 2026-12-25: Mac, pictures on layers (`Views/SharedPixels.swift`): covers, discs and large art lie in IOSurface memory, which the window server reads directly; an ordinary picture is copied first. 40 covers in a test: 330 MB before, 163 after. Whole app after 22 scripted
+  page changes, M5, 60 Hz, three passes each, in turns: 585-621 MB before, 527-559 after; dropped frames 71, 35, 80 before and 21, 18, 61 after; time on the main thread unchanged.
+- 2026-12-25: While a page changes the window cannot be dragged for 0.9 s (`FullScreen.hold`): macOS worked out the drag area view by view. Closing a game ten times, four passes each in turns: 50, 41, 50, 67 dropped frames before, 13, 19, 23, 22 after.
+- 2026-12-25: Frame limits end with Medium and with the game: before, a lowered limit stayed when Medium was quit during a game, and games started in Steam's own window took over the last game's limit. Not tried with a real game.
+- 2026-12-25: A game cannot be removed while it runs or starts; a start that was given up can no longer go on beside a new one.
+- 2026-12-26: Medium 1.0.4 (Mac, Windows) and 0.5.0 (Android) update themselves (owner's wish): one look a day at `medium-update.json` of the newest GitHub release (`ci/release-info.sh` writes it, upload it with every release under
+  exactly that name), then a question, download, size and SHA-256, swap. Nothing about the person goes along, nothing installs without a press, a failed swap puts the old version back. The checksum proves the file arrived whole, not who made it: trust
+  rests on https and the GitHub account. Versions before that have to be updated by hand once.
+- 2026-12-26: Phone engine (`patches/wine/0003`): the screen's fences travel with the frames (GPU-heavy test scene 81.3 → 83.4 fps, two rounds each, Nothing Phone (3)). Waiting between threads without the wineserver, from `research/v8-fast-sync`, is in it but
+  **off** (`MEDIUM_SYNC=1` turns it on). With it, own 64-bit test programs, before the last corrections: 10,000 hand-overs by event 842 → 379 ms, 200 frames of 48 jobs 441 → 47.7 ms. After closing holes found in a review, 8 stress runs in a row passed, but an earlier one
+  stood still and the cause is unknown. Not tried with real games. Planned only, not built: a SurfaceView for full-screen games, FEX's disk cache.
+- 2026-12-26: Openings (owner's wish): the word alone, in three ways that take turns; still no disc and only one sound. The introduction cannot be passed over by accident any more: each page takes "next" only after 0.6 s, leaving it asks first. Small animations end by
+  themselves and are off with less motion. `Motion` rules: transforms and opacity only.
+- 2026-12-26: An update of a game on the phone leaves files alone that the game itself changed; "Check the files" still looks at everything. An update that broke off has to be finished before the game starts.

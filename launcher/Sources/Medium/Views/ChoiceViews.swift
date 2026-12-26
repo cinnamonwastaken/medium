@@ -114,6 +114,15 @@ private struct StopIf: ViewModifier {
     func body(content: Content) -> some View { if on { content.keyStop(look: look, rival: $rival) } else { content } }
 }
 
+/// Gives way a little under the finger.
+private struct PressIn: ButtonStyle {
+    @Environment(\.lessMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
+            .animation(.smooth(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 private struct ChoiceWord: View {
     var isStop = false
     var title: String
@@ -136,7 +145,7 @@ private struct ChoiceWord: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressIn())
         .onPointer { hovering = $0 }
         .animation(.smooth(duration: 0.15), value: hovering)
         .accessibilityAddTraits(on ? .isSelected : [])
@@ -147,6 +156,8 @@ private struct ChoiceWord: View {
             .font(.ui(size, .semibold))
             .lineLimit(1)
             .foregroundStyle(on ? rival ? .white : .black : .white.opacity(hovering || marked ? 1 : 0.7))
+            .padding(.trailing, large && on ? 21 : 0)
+            .overlay(alignment: .trailing) { if large { Tick(on: on).foregroundStyle(on ? rival ? .white : .black : .clear) } }
             .padding(.horizontal, large ? 18 : 12)
             .frame(height: large ? size * 2.3 : 28)
             .background {
@@ -167,6 +178,8 @@ struct CoverChoices: View {
     var entries: [CatalogEntry]
     var oneRow = false
     var takesFocus = false
+    /// They come from the middle one after another, like cards.
+    var dealt = false
     var isOn: (CatalogEntry) -> Bool
     var pick: (CatalogEntry) -> Void
 
@@ -214,7 +227,27 @@ struct CoverChoices: View {
     private var covers: some View {
         ForEach(Array(entries.enumerated()), id: \.element.id) { i, e in
             CoverChoice(entry: e, on: isOn(e), marked: focused && cursor == i) { cursor = i; pick(e) }
+                .modifier(Dealt(place: i, on: dealt)).zIndex(dealt ? Double(-i) : 0)
         }
+    }
+}
+
+private struct Dealt: ViewModifier {
+    var place: Int
+    var on: Bool
+    @State private var here = false
+    @Environment(\.lessMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let there = here || !on, stays = there || reduceMotion
+        content
+            .rotationEffect(.degrees(stays ? 0 : Double(place % 3 - 1) * 5))
+            .visualEffect { c, p in
+                let middle = p.bounds(of: .scrollView).map { CGPoint(x: $0.midX, y: $0.midY) } ?? .zero
+                return c.offset(x: stays ? 0 : middle.x - p.size.width / 2, y: stays ? 0 : middle.y - p.size.height / 2)
+            }
+            .opacity(there ? 1 : 0)
+            .onAppear { withAnimation(.smooth(duration: 0.5).delay(reduceMotion ? 0 : 0.055 * Double(min(place, 12)))) { here = true } }
     }
 }
 

@@ -181,13 +181,15 @@ extension LibraryStore {
     private func programs(of id: Game.ID) async -> [WindowsProcess] {
         guard let g = games.first(where: { $0.id == id }), let b = bottle(g.bottleID) else { return [] }
         let dir = g.steamAppID.flatMap { steamInstalled[$0]?.installDir } ?? URL(filePath: g.exePath).deletingLastPathComponent()
-        return await Task.detached { WindowsProcess.belonging(to: dir, exe: g.exeName, in: WindowsProcess.all(in: b)) }.value
+        let others = otherPrograms(than: g)
+        return await Task.detached { WindowsProcess.belonging(to: dir, exe: g.exeName, others: others, in: WindowsProcess.all(in: b)) }.value
     }
 
     /// Freezes the game's programs where they are: no work, no sound, no heat.
     func pause(_ id: Game.ID) {
         guard usesRosetta, isRunning(id), !paused.contains(id) else { return }
         withAnimation(.smooth(duration: 0.2)) { _ = paused.insert(id) }
+        playLog.update(self)   // from here on it does not count as played
         Task {
             // The game first has to notice that it is no longer in front, or its window would stay above everything.
             try? await Task.sleep(for: .milliseconds(400))
@@ -200,6 +202,7 @@ extension LibraryStore {
     func resume(_ id: Game.ID) {
         guard paused.contains(id) else { return }
         withAnimation(.smooth(duration: 0.2)) { _ = paused.remove(id) }
+        playLog.update(self)
         Task { await programs(of: id).forEach { kill($0.pid, SIGCONT) } }
     }
 

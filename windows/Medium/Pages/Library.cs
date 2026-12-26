@@ -69,15 +69,15 @@ public sealed class LibraryPage : Page
     private readonly TileGrid grid;
     private readonly Scroller list;
     private readonly StackPanel head = Kit.Col(18);
-    private readonly TextBlock count = Kit.T("", 14, FontWeight.Medium, 0.6);
-    private readonly TextBlock none = Kit.T("", 15, FontWeight.Medium, 0.6, true);
+    private readonly Rolling count = new(14, FontWeight.Medium, 0.6);
+    private readonly Nothing none = new("square.stack.3d.up");
     public override string Tab => "library";
 
     private readonly List<(string, string)> kinds = Kinds();
     private static List<(string, string)> Kinds()
     {
         var lib = Library.Now;
-        var kinds = new List<(string, string)> { ("all", L("Alle", "All")), ("installed", L("Installiert", "Installed")), ("hearts", L("Favoriten", "Favorites")), ("new", L("Noch nie gespielt", "Never Played")) };
+        var kinds = new List<(string, string)> { ("all", L("Alle", "All")), ("installed", L("Installiert", "Installed")), ("hearts", L("Favoriten", "Favorites")), ("new", L("Noch nie gespielt", "Never played")) };
         kinds.AddRange(lib.Games.Select(g => g.Store).Distinct().Order().Select(s => (s.ToString(), s.Title())));
         kinds.AddRange(lib.Mine.Collections.Select(c => ("c:" + c.Name, c.Name)));
         return kinds;
@@ -89,11 +89,11 @@ public sealed class LibraryPage : Page
     {
         var lib = Library.Now;
         if (kinds.All(k => k.Item1 != filter)) filter = "all";
-        var title = Kit.Row(14, Kit.Title(L("Bibliothek", "Library")), count.With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(0, 0, 0, 6); }));
+        var title = Kit.Row(14, Kit.Title(L("Mediathek", "Library")), count.With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(0, 0, 0, 6); }));
         var add = Kit.Button(L("Programm hinzufügen", "Add a Program"), "plus", Look.Soft, Pick.Program, 13.5); add.HorizontalAlignment = HorizontalAlignment.Right;
-        var choices = new WrapPanel { Children = { Kit.Choice(kinds, filter, f => { filter = f; list!.Jump(0); Fill(); grid!.Appear(); }).Margin(0, 0, 14, 8), Kit.Choice<string>([("recent", L("Zuletzt", "Recent")), ("name", "A–Z"), ("time", L("Spielzeit", "Play Time"))], order, o => { order = o; Fill(); grid!.Appear(); }).Margin(0, 0, 0, 8) } };
+        var choices = new WrapPanel { Children = { Kit.Choice(kinds, filter, f => { filter = f; list!.Jump(0); Fill(); grid!.Appear(); }).Margin(0, 0, 14, 8), Kit.Choice<string>([("recent", L("Zuletzt", "Recent")), ("name", "A–Z"), ("time", L("Spielzeit", "Playtime"))], order, o => { order = o; Fill(); grid!.Appear(); }).Margin(0, 0, 0, 8) } };
         choices.Children.Add(drop.Margin(0, 0, 0, 8));
-        drop.Press = () => Window.Show(new Dialog(L("Sammlung löschen?", "Delete the collection?"), Kit.T(L("Die Spiele darin bleiben in deiner Bibliothek.", "The games in it stay in your library."), 14, FontWeight.Normal, 0.85, true),
+        drop.Press = () => Window.Show(new Dialog(L("Sammlung löschen?", "Delete the collection?"), Kit.T(L("Die Spiele darin bleiben in deiner Mediathek.", "The games in it stay in your library."), 14, FontWeight.Normal, 0.85, true),
             (L("Löschen", "Delete"), () => { var name = filter[2..]; filter = "all"; lib.Drop(name); Window.Renew(); }), (L("Abbrechen", "Cancel"), null)));
         head.Children.Add(new Panel { Children = { title, add } }); head.Children.Add(choices); head.Children.Add(none);
         var box = new StackPanel { Margin = new(48, 84, 48, 60) };
@@ -115,7 +115,7 @@ public sealed class LibraryPage : Page
         var all = (order switch { "name" => some.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase), "time" => some.OrderByDescending(g => g.Minutes), _ => some.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenByDescending(g => g.Installed) }).ToList();
         count.Text = all.Count == 1 ? L("1 Spiel", "1 game") : L($"{all.Count} Spiele", $"{all.Count} games");
         drop.IsVisible = filter.StartsWith("c:"); none.IsVisible = all.Count == 0;
-        none.Text = filter == "hearts" ? L("Tippe bei einem Spiel auf das Herz, dann steht es hier.", "Press the heart on a game and it shows up here.") : L("Hier ist noch nichts.", "Nothing here yet.");
+        none.Say(filter == "hearts" ? L("Tippe bei einem Spiel auf das Herz, dann steht es hier.", "Press the heart on a game and it shows up here.") : L("Hier ist noch nichts.", "Nothing here yet."), all.Count == 0, filter == "hearts" ? "heart" : "square.stack.3d.up");
         var chosen = KeyCursor.Current is { Game: { } c } t && grid.Children.Contains(t) ? c.Id : null;
         grid.Show(all);
         if (chosen is not null) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && grid.Children.OfType<Tap>().FirstOrDefault(x => x.Game?.Id == chosen) is { } same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);

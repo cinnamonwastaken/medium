@@ -164,7 +164,14 @@ enum SteamWebAPI {
     static func stripHTML(_ s: String) -> String {
         var out = s.replacingOccurrences(of: "<br>", with: "\n").replacingOccurrences(of: "</li>", with: "\n")
         while let r = out.range(of: "<[^>]+>", options: .regularExpression) { out.removeSubrange(r) }
-        return out.replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&amp;", with: "&")
+        // One pass, so "&amp;lt;" stays the text "&lt;".
+        let named: [Substring: String] = ["quot": "\"", "apos": "'", "lt": "<", "gt": ">", "nbsp": " ", "amp": "&"]
+        return out.replacing(/&(#[0-9]+|#x[0-9a-fA-F]+|quot|apos|lt|gt|nbsp|amp);/) { m -> String in
+            let e = m.output.1
+            if let s = named[e] { return s }
+            let code = e.hasPrefix("#x") ? UInt32(e.dropFirst(2), radix: 16) : UInt32(e.dropFirst())
+            return code.flatMap(Unicode.Scalar.init).map { String(Character($0)) } ?? String(m.output.0)
+        }
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

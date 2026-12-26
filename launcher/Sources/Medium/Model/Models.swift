@@ -130,6 +130,24 @@ enum Paths {
     static let runtime = support.appending(path: "Runtime", directoryHint: .isDirectory)
     static let profiles = support.appending(path: "profiles", directoryHint: .isDirectory)
     static let library = support.appending(path: "library.json")
+
+    /// Dated copy of a file that could not be read, before anything writes over it. Gives its name; nil = nothing was copied.
+    @discardableResult static func keepCopy(of file: URL) -> String? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: file.path) else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd_HHmmss"
+        let name = "\(file.deletingPathExtension().lastPathComponent)-\(f.string(from: .now))", folder = file.deletingLastPathComponent()
+        // A file nobody writes over is found damaged again at every start: one copy of it is enough.
+        let stem = file.deletingPathExtension().lastPathComponent + "-"
+        if let old = (try? fm.contentsOfDirectory(atPath: folder.path))?.first(where: { $0.hasPrefix(stem) && $0.hasSuffix(".json") && fm.contentsEqual(atPath: file.path, andPath: folder.appending(path: $0).path) }) { return old }
+        for n in 0..<20 {
+            let copy = folder.appending(path: name + (n == 0 ? "" : "-\(n)") + ".json")
+            if fm.fileExists(atPath: copy.path) { continue }
+            return (try? fm.copyItem(at: file, to: copy)) != nil ? copy.lastPathComponent : nil
+        }
+        return nil
+    }
     static let logs = support.appending(path: "Logs", directoryHint: .isDirectory)
     /// Small lookups that can be fetched again.
     static let artCache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -137,6 +155,12 @@ enum Paths {
     /// Persistent shader/pipeline caches per game, so shaders compile once, not every launch.
     static let shaderCache: URL = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appending(path: "app.medium.launcher/Shaders", directoryHint: .isDirectory)
+    /// Where DXMT keeps the prepared shaders of games that run through Rosetta: macOS's cache folder, by program name.
+    static let gameShaders: URL = {
+        var path = [CChar](repeating: 0, count: Int(PATH_MAX))
+        guard confstr(_CS_DARWIN_USER_CACHE_DIR, &path, path.count) > 0 else { return shaderCache }
+        return URL(filePath: String(cString: path)).appending(path: "dxmt", directoryHint: .isDirectory)
+    }()
 }
 
 // MARK: - Tolerant decoding
@@ -228,8 +252,9 @@ struct LibrarySnapshot: Codable {
         games = g.compactMap(\.value)
         collections = k.compactMap(\.value)
         bottles = b.compactMap(\.value)
-        starred = (try? c.decodeIfPresent(Set<String>.self, forKey: .starred)) ?? nil
-        skipped = (g.count - games.count) + (b.count - bottles.count) + (k.count - collections.count)
+        var lost = 0
+        do { starred = try c.decodeIfPresent(Set<String>.self, forKey: .starred) } catch { starred = nil; lost = 1 }
+        skipped = lost + (g.count - games.count) + (b.count - bottles.count) + (k.count - collections.count)
     }
 }
 

@@ -37,8 +37,8 @@ in_root() { chroot_mounts; sudo chroot $X86 /usr/bin/env LANG=C.UTF-8 LC_ALL=C.U
 if [ ! -x $X86/usr/bin/apt-get ]; then
   chroot_umount; sudo rm -rf $X86
   DB=$(mktemp -d)
-  V=$(curl -fsSL http://deb.debian.org/debian/pool/main/d/debootstrap/ | grep -o 'debootstrap_[0-9.]*_all.deb' | sort -V | tail -1)
-  (cd $DB && curl -fsSLO http://deb.debian.org/debian/pool/main/d/debootstrap/$V && ar x $V data.tar.gz && tar xzf data.tar.gz)
+  V=$(curl -fsSL https://deb.debian.org/debian/pool/main/d/debootstrap/ | grep -o 'debootstrap_[0-9.]*_all.deb' | sort -V | tail -1)
+  (cd $DB && curl -fsSLO https://deb.debian.org/debian/pool/main/d/debootstrap/$V && ar x $V data.tar.gz && tar xzf data.tar.gz)
   sudo DEBOOTSTRAP_DIR=$DB/usr/share/debootstrap $DB/usr/sbin/debootstrap --arch=amd64 --foreign \
     --variant=minbase trixie $X86 http://deb.debian.org/debian >/dev/null
   rm -rf $DB

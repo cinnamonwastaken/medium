@@ -26,6 +26,12 @@ one doesn't have to, Windows does that itself.
 | Space | about 50 MB, plus pictures of your games |
 | Stores | their own programs, for games from Steam and Epic Games. GOG, itch.io and own programs start directly |
 
+## Updates
+
+From 1.0.4 on Medium asks GitHub at most once a day whether there is a new version. It sends nothing about you or the PC. Nothing installs
+without your press. You can switch it off in Settings → General. **1.0.3 and older cannot do this: download the new version by hand, once.**
+A real update on a real PC is not tried yet. Details: [docs/build.md](docs/build.md).
+
 ## What it does
 
 ```mermaid
@@ -59,10 +65,15 @@ mindmap
       Currently free
       Wishlist
       Search
+      Prices for your country
     Control
       Mouse
       Arrow keys and WASD
       Xbox controller
+      Android phone
+    Updates
+      asks once a day
+      installs on your press
 ```
 
 ## Keys

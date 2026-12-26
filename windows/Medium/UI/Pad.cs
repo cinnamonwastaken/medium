@@ -90,9 +90,8 @@ public sealed partial class Pad
         if (searching || none || DateTime.UtcNow < probe) return;
         searching = true;
         var absent = Enumerable.Range(0, 4).Where(n => !on[n]).ToList();
-        var fresh = await Task.Run(() => absent.Where(n => Read((uint)n, out _)).ToList());
-        foreach (var n in fresh) on[n] = true;
-        probe = DateTime.UtcNow.AddSeconds(3); searching = false;
+        try { foreach (var n in await Task.Run(() => absent.Where(n => Read((uint)n, out _)).ToList())) on[n] = true; }
+        finally { probe = DateTime.UtcNow.AddSeconds(3); searching = false; }
     }
 
     private Way? stick, let;

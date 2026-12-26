@@ -55,7 +55,7 @@ struct StatsPage: View {
         let s = PlayStats(games: store.games, steam: store.steamOwned, sessions: store.sessions, counted: store.countedMinutes)
         stats = s
         // Early in January the last year is the one to look back on.
-        let now = Calendar.current.dateComponents([.year, .month], from: .now)
+        let now = Calendar.western().dateComponents([.year, .month], from: .now)
         review = YearReview(year: (now.year ?? 0) - (now.month == 1 ? 1 : 0), stats: s, days: store.playLog.days)
     }
 
@@ -64,7 +64,7 @@ struct StatsPage: View {
         let hours = s.minutes / 60
         return VStack(alignment: .leading, spacing: 2) {
             Text("Du hast bisher").font(.ui(17)).foregroundStyle(QuietStyle())
-            Text(hours == 0 ? L("\(s.minutes) Minuten") : hours == 1 ? L("1 Stunde") : L("\(hours.formatted()) Stunden"))
+            Text(hours == 0 ? s.minutes == 1 ? L("1 Minute") : L("\(s.minutes) Minuten") : hours == 1 ? L("1 Stunde") : L("\(hours.formatted()) Stunden"))
                 .font(.ui(60, .bold)).lineLimit(1).minimumScaleFactor(0.5)
             Text(rest(s)).font(.ui(17)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
         }

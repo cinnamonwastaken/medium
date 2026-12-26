@@ -17,9 +17,14 @@ enum Preferences {
 
     /// Whole fractions of the display's rate: any other limit makes frames stay for uneven times
     /// (DXMT's documentation: 40 on a 60 Hz display ends up at 30). `saved` stays in the list.
-    @MainActor static func fpsChoices(saved: Int = 0) -> [Int] {
-        let hz = NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60
-        return Array(Set((1...4).map { hz / $0 }.filter { $0 >= 30 } + (saved > 0 ? [saved] : []))).sorted()
+    /// `screen`: for one display only, else for the fastest one.
+    @MainActor static func fpsChoices(saved: Int = 0, on screen: NSScreen? = nil) -> [Int] {
+        let hz = screen?.maximumFramesPerSecond ?? NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60
+        return fpsChoices(hz: hz, saved: saved)
+    }
+
+    static func fpsChoices(hz: Int, saved: Int = 0) -> [Int] {
+        Array(Set((1...4).map { hz / $0 }.filter { $0 >= 30 } + (saved > 0 ? [saved] : []))).sorted()
     }
 
     /// When Steam for Windows starts ahead of a game. With Steam running a game starts in about a second instead of 8 to 18.

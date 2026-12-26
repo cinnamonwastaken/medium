@@ -87,7 +87,8 @@ object Hid {
     Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
         Words(if (here) t("Your phone becomes a controller for ${Link.home?.name}: for Medium itself and for games that know Xbox controllers.", "Dein Handy wird zum Controller für ${Link.home?.name}: für Medium selbst und für Spiele, die Xbox-Controller kennen.")
               else if (Link.home != null) t("Looking for ${Link.home?.name}. Medium has to be open there, in the same Wi-Fi.", "Suche ${Link.home?.name}. Medium muss dort offen sein, im selben WLAN.")
-              else t("Connect the phone to Medium first, on the Home page.", "Verbinde das Handy zuerst mit Medium, auf der Startseite."), 16.sp, color = Quiet)
+              else t("Connect the phone to Medium on your computer first.", "Verbinde das Handy zuerst mit Medium auf deinem Computer."), 16.sp, color = Quiet)
+        if (Link.home == null) Second(t("Connect a computer", "Computer verbinden"), "display") { Nav.connecting = true }
         if (here && Link.home?.platform == "windows") Words(t("On Windows, games need the free ViGEmBus driver for this. Medium shows how; without it the phone controls Medium only.", "Unter Windows brauchen Spiele dafür den kostenlosen Treiber ViGEmBus. Medium zeigt, wie; ohne ihn steuert das Handy nur Medium."), 14.sp, color = Quiet)
         Spacer(Modifier.height(6.dp))
         if (here || Hid.connected != null) Main(t("Start controller", "Controller starten"), "gamecontroller.fill") { Nav.playing = true }
@@ -110,13 +111,5 @@ object Hid {
                 Second(t("Turn off", "Ausschalten")) { Hid.stop() }
             }
         }
-        if (Link.home != null) {
-            var sure by remember { mutableStateOf(false) }
-            Words(t("Connection", "Verbindung"), 20.sp, 700, modifier = Modifier.padding(top = 26.dp))
-            Words(Link.home!!.name, 15.sp, color = Quiet)
-            Second(if (sure) t("Press again to disconnect", "Zum Trennen nochmal") else t("Disconnect", "Trennen")) { if (sure) Link.forget() else sure = true }
-        }
-        Spacer(Modifier.height(20.dp))
-        Second(t("Licences", "Lizenzen")) { Nav.licences = true }
     }
 }

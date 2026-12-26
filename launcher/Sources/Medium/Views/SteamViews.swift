@@ -52,10 +52,10 @@ struct SteamDetailView: View {
             if let rec, !isNative {
                 MoreDetails {
                     if installed == nil, !isNative, store.bottles.count > 1 {
-                        Picker("Installieren in", selection: Binding(get: { target?.id }, set: { bottleID = $0 })) {
-                            ForEach(store.bottles) { Text($0.name).tag(Optional($0.id)) }
+                        HStack(spacing: 14) {
+                            Text("Installieren in").font(.ui(15, .semibold))
+                            MenuChoice(title: L("Installieren in"), selection: Binding(get: { target?.id }, set: { bottleID = $0 }), choices: store.bottles.map { (Optional($0.id), $0.name) })
                         }
-                        .fixedSize().menuStop()
                     }
                     VerdictReasons(rec: rec, details: details,
                                    bottle: store.bottles.count > 1 ? installed.flatMap { store.bottle($0.bottleID)?.name } : nil)

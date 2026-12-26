@@ -13,6 +13,8 @@ struct PickOneSheet: View {
     /// Friends who are online and picked to play along.
     @State private var crew: Set<SteamFriend.ID> = []
     @State private var asking = false
+    /// How often the dice were thrown.
+    @State private var throwsMade = 0
     @State private var seed = Int.random(in: 0..<100_000)
 
     private var chosen: SteamApp? { list.indices.contains(at) ? store.steamApp(list[at].appID) : nil }
@@ -26,13 +28,16 @@ struct PickOneSheet: View {
                 answer.frame(maxWidth: .infinity, minHeight: 216, alignment: .leading).padding(.top, 8)
             }
         } footer: {
-            Button("Etwas anderes") { another() }.buttonStyle(SoftButtonStyle()).disabled(list.count < 2)
+            Button { another() } label: {
+                HStack(spacing: 7) { Icon("dice").tumbles(throwsMade).accessibilityHidden(true); Text("Etwas anderes") }
+            }
+            .buttonStyle(SoftButtonStyle()).disabled(list.count < 2)
             if let app = chosen {
                 Button(store.steamInstalled[app.appID] != nil ? L("Spielen") : L("Zum Spiel")) { take(app) }
                     .buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
             }
         }
-        .task { facts = await store.pickFacts(); rank() }
+        .task { facts = await store.pickFacts(); rank(); throwsMade += 1 }
         .task { await store.shop.refreshFriends(store) }
         .onChange(of: wish) { rank() }
         .task(id: crew) { await gather() }
@@ -115,6 +120,7 @@ struct PickOneSheet: View {
     /// The next best; after a dozen a new order.
     private func another() {
         Haptics.snap()
+        throwsMade += 1
         guard at + 1 < min(list.count, 12) else { seed += 1; return rank() }
         withAnimation(.smooth(duration: 0.3)) { at += 1 }
     }

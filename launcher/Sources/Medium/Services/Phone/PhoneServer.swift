@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import Network
+import os
 
 /// A paired phone.
 struct Phone: Codable, Identifiable, Hashable, Sendable {
@@ -16,11 +17,16 @@ final class PhoneServer: @unchecked Sendable {
     final class Link: @unchecked Sendable {
         let connection: NWConnection
         let tag = PhoneWire.random(4)
-        var phone: Phone?
+        /// Set on the server's queue, read by the app too.
+        var phone: Phone? { get { known.withLock { $0 } } set { known.withLock { $0 = newValue } } }
+        private let known = OSAllocatedUnfairLock<Phone?>(initialState: nil)
         var c2s: SymmetricKey?, s2c: SymmetricKey?, udp: SymmetricKey?
         var received: UInt64 = 0, sent: UInt64 = 0, lastPacket: UInt64?
         /// The first frame opened, so it is really that phone.
         var proven = false
+        /// Answered with the code on the screen instead of a key of its own.
+        var pairing = false
+        let born = ContinuousClock.now
         var heard = Date.distantPast
         /// The game this line fetches, once Medium has allowed it.
         var files: PhoneFiles?
@@ -98,13 +104,16 @@ final class PhoneServer: @unchecked Sendable {
     // MARK: Commands
 
     private func accept(_ c: NWConnection) {
-        guard links.count < 8 else { c.cancel(); return }
+        guard links.values.count(where: \.proven) < 8 else { c.cancel(); return }
+        // Lines that say nothing must not keep a phone out: the oldest one makes room.
+        let open = links.filter { !$0.value.proven }
+        if open.count >= 8, let old = open.min(by: { $0.value.born < $1.value.born }) { links[old.key] = nil; old.value.connection.cancel() }
         let l = Link(c), id = ObjectIdentifier(l)
         links[id] = l
-        c.stateUpdateHandler = { [weak self, weak l] s in
+        c.stateUpdateHandler = { [weak self, weak l, weak c] s in
             guard let self, let l else { return }
             switch s {
-            case .failed, .cancelled: if self.links.removeValue(forKey: id) != nil { if l.proven { self.onClosed?(l) } }; if case .failed = s { c.cancel() }
+            case .failed, .cancelled: if self.links.removeValue(forKey: id) != nil { if l.proven { self.onClosed?(l) } }; if case .failed = s { c?.cancel() }
             default: break
             }
         }
@@ -131,6 +140,7 @@ final class PhoneServer: @unchecked Sendable {
         guard let plain = PhoneWire.open(d, c2s, l.received), let m = try? JSONSerialization.jsonObject(with: plain) as? [String: Any], let p = l.phone else { return false }
         l.received += 1
         if !l.proven {
+            guard !l.pairing || p.key == offer else { return false }   // the code was closed meanwhile
             l.proven = true
             var welcome: [String: Any] = ["t": "welcome", "name": Self.macName, "platform": "mac", "tag": l.tag.base64EncodedString()]
             if p.key == offer {   // the picture has done its work
@@ -165,6 +175,7 @@ final class PhoneServer: @unchecked Sendable {
         // A code on the screen goes first: the phone may have forgotten its old key.
         let pairing = m["pair"] as? Bool == true
         guard let secret = pairing ? offer : phones[id]?.key else { return false }
+        l.pairing = pairing
         l.phone = pairing ? Phone(id: id, name: "", key: secret, seen: .now) : phones[id]
         let mine = PhoneWire.random(16), salt = n + mine
         l.c2s = PhoneWire.key(secret, salt: salt, "medium c2s"); l.s2c = PhoneWire.key(secret, salt: salt, "medium s2c"); l.udp = PhoneWire.key(secret, salt: salt, "medium udp")

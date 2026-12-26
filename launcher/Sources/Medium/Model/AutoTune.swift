@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 /// Finds the frame limit a game runs most evenly with, one round of play after the other: measure, try the
 /// next lower limit, keep the best. Only the limit is touched, because it applies at every start and changes
@@ -19,6 +19,11 @@ struct AutoTune: Codable, Hashable {
         case keep(Int)
     }
 
+    /// The rate of the screen whose rounds are judged; of Medium's own when that is unknown or gone.
+    static func rate(of screen: String?, among screens: [(name: String, hz: Int)], else main: Int) -> Int {
+        screens.first { $0.name == screen }?.hz ?? main
+    }
+
     /// `limits`: whole fractions of the display's rate, 0 = none.
     static func next(limit: Int, metalFX: Bool = false, retina: Bool = false, sessions: [PlaySession], limits: [Int]) -> Step {
         struct Total { var seconds = 0.0, stutters = 0.0, low = 0.0, average = 0.0 }
@@ -36,8 +41,10 @@ struct AutoTune: Codable, Hashable {
         let rate = now.average / now.seconds, low = now.low / now.seconds, stutters = now.stutters / (now.seconds / 60)
         // Even enough already.
         if stutters < 1, low >= rate * 0.8 { return .keep(limit) }
+        // Never far below what the game reaches: 30 even frames are no gain for a game that makes 55.
+        let free = max(rate, known.values.map { $0.average / $0.seconds }.max() ?? rate)
         // The next limit the game can hold; the display's own rate changes nothing.
-        let lower = limits.filter { $0 > 0 && known[$0] == nil && $0 < (limits.max() ?? 60) && Double($0) <= rate * 1.02 && (limit == 0 || $0 < limit) }
+        let lower = limits.filter { Double($0) >= free * 0.75 }.filter { $0 > 0 && known[$0] == nil && $0 < (limits.max() ?? 60) && Double($0) <= rate * 1.02 && (limit == 0 || $0 < limit) }
         if let next = lower.max() { return .tryNext(next) }
         let best = known.min { a, b in
             let x = a.value.stutters / (a.value.seconds / 60), y = b.value.stutters / (b.value.seconds / 60)
@@ -91,10 +98,13 @@ extension LibraryStore {
         // Games that were already set up by hand before this existed stay as they are.
         if g.tuning == nil, g.profile.fpsLimit != UserDefaults.standard.integer(forKey: Preferences.Key.fpsLimit) || g.profile.metalFXUpscaling || g.profile.retina { return }
         var t = g.tuning ?? AutoTune()
-        let rounds = (sessions[id] ?? []).filter { (t.build == nil || $0.build == t.build) && (g.screen == nil || $0.screen == nil || $0.screen == g.screen) }
+        let rounds = (sessions[id] ?? []).filter { $0.saving != true && (t.build == nil || $0.build == t.build) && (g.screen == nil || $0.screen == nil || $0.screen == g.screen) }
         let now = SessionSettings(fpsLimit: g.profile.fpsLimit, metalFX: g.profile.metalFXUpscaling, retina: g.profile.retina)
         if t.state == .searching {
-            switch AutoTune.next(limit: now.fpsLimit, metalFX: now.metalFX, retina: now.retina, sessions: rounds, limits: Preferences.fpsChoices()) {
+            // Of the game's own screen: a limit that is even at 120 Hz need not be at 60.
+            let hz = AutoTune.rate(of: g.screen, among: NSScreen.screens.map { ($0.localizedName, $0.maximumFramesPerSecond) },
+                                   else: NSScreen.main?.maximumFramesPerSecond ?? 60)
+            switch AutoTune.next(limit: now.fpsLimit, metalFX: now.metalFX, retina: now.retina, sessions: rounds, limits: Preferences.fpsChoices(hz: hz)) {
             case .wait: return
             case .tryNext(let n): t.state = .searching; modify(id) { $0.profile.fpsLimit = n; $0.tuning = t }
             case .keep(let n): t.state = .done; modify(id) { $0.profile.fpsLimit = n; $0.tuning = t }

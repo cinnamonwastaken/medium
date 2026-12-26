@@ -68,6 +68,8 @@ object Link {
     @Volatile private var until = 0L
     @Volatile private var refused = 0
     @Volatile private var reached = false
+    /** Connected, then closed by the other side before it said anything. */
+    @Volatile private var dropped = false
     @Volatile private var socket: Socket? = null
     private var worker: Thread? = null
     private val out = Executors.newSingleThreadExecutor { Thread(it, "medium-out") }
@@ -92,16 +94,18 @@ object Link {
     fun forget() { home = null; offer = null; Keep.forget(); Shelf.clear(); state = State.None; drop() }
 
     private fun run(mine: Int) {
-        var pause = 300L
+        var pause = 300L; var closed = 0; var said = false
         while (round == mine) {
             val o = offer; val h = o?.home ?: home
             if (h == null) { LockSupport.parkNanos(400_000_000); continue }
             if (state != State.Connected) ui { state = State.Searching }
-            val was = System.nanoTime(); reached = false
+            val was = System.nanoTime(); reached = false; dropped = false
             val ok = runCatching { talk(h, o != null, mine) }.onFailure { android.util.Log.i("Medium", "link: ${it.javaClass.simpleName}") }
             // While macOS asks its user about Medium, its firewall takes connections and drops them at once: only an answer from Medium itself counts.
             if (o != null && offer === o && ok.isFailure) { if (reached) refused++; if (refused < 3 && System.nanoTime() < until) { if (round == mine) LockSupport.parkNanos(700_000_000); continue } }
             if (o != null && offer === o) { offer = null; ui { pairing = false; pairFailed = ok.isFailure; if (pairFailed && home != null) Shelf.note = t("That did not work. Show a new code and try again; both have to be in the same Wi-Fi.", "Das hat nicht geklappt. Zeig einen neuen Code an und versuch es noch einmal; beide müssen im selben WLAN sein.") } }
+            // The computer is there and hangs up each time: it no longer knows this phone.
+            if (o == null) { if (ok.isFailure && dropped) closed++ else closed = 0; if (closed == 5 && !said) { said = true; ui { Shelf.note = t("Medium on your computer does not know this phone any more. Show a new code there and connect again.", "Medium an deinem Computer kennt dieses Handy nicht mehr. Zeig dort einen neuen Code an und verbinde es neu.") } } }
             Pad.lost()
             if (round != mine) return
             ui { state = if (home == null) State.None else State.Searching; Shelf.away() }
@@ -149,7 +153,8 @@ object Link {
             s.soTimeout = 6000
             val mine = Wire.random(16)
             Wire.write(o, JSONObject().put("v", 1).put("i", Keep.me()).put("n", Wire.b64(mine)).put("pair", isNew).toString().toByteArray())
-            val salt = mine + Wire.unb64(JSONObject(String(Wire.read(i, 2048))).getString("n"))!!
+            val answer = try { Wire.read(i, 2048) } catch (e: java.io.IOException) { dropped = e !is java.net.SocketTimeoutException; throw e }
+            val salt = mine + Wire.unb64(JSONObject(String(answer)).getString("n"))!!
             reached = true
             val secret = Wire.unb64(h.key)!!
             val me = Session(s, Wire.key(secret, salt, "medium c2s"), Wire.key(secret, salt, "medium s2c"), Wire.key(secret, salt, "medium udp"))
@@ -157,8 +162,10 @@ object Link {
             say("hello") { put("name", Keep.phoneName()) }
             var heard = 0L
             while (true) {
-                val m = JSONObject(String(Wire.open(Wire.read(i), me.s2c, heard++)))
-                if (m.getString("t") == "welcome") {
+                val d = Wire.open(Wire.read(i), me.s2c, heard++)
+                // One message that makes no sense is left out; the line stays.
+                val m = runCatching { JSONObject(String(d)) }.getOrNull() ?: continue
+                if (m.optString("t") == "welcome") {
                     s.soTimeout = 0
                     me.tag = Wire.unb64(m.getString("tag"))
                     val here = s.inetAddress.hostAddress!!
@@ -168,7 +175,7 @@ object Link {
                     ui { if (home?.id != now.id) Shelf.clear(); home = now; state = State.Connected; pairing = false; pairFailed = false }
                     say("library"); say("wishes"); say("friends")
                     Pad.back()
-                } else Shelf.take(m)
+                } else runCatching { Shelf.take(m) }.onFailure { android.util.Log.i("Medium", "message: ${it.javaClass.simpleName}") }
             }
         } } finally { if (session === own) session = null }
     }
@@ -189,10 +196,13 @@ object Link {
         private val s: Socket; private val i: DataInputStream; private val me: Session; private var heard = 0L; private var first = true
         init {
             val h = home ?: throw java.io.IOException("not paired")
-            s = connect(h); s.soTimeout = 20_000; i = DataInputStream(s.getInputStream().buffered(1 shl 17))
-            val mine = Wire.random(16); Wire.write(s.getOutputStream(), JSONObject().put("v", 1).put("i", Keep.me()).put("n", Wire.b64(mine)).put("pair", false).toString().toByteArray())
-            val salt = mine + Wire.unb64(JSONObject(String(Wire.read(i, 2048))).getString("n"))!!; val key = Wire.unb64(h.key)!!
-            me = Session(s, Wire.key(key, salt, "medium c2s"), Wire.key(key, salt, "medium s2c"), Wire.key(key, salt, "medium udp"))
+            s = connect(h)
+            try {
+                watch(s); s.soTimeout = 20_000; i = DataInputStream(s.getInputStream().buffered(1 shl 17))
+                val mine = Wire.random(16); Wire.write(s.getOutputStream(), JSONObject().put("v", 1).put("i", Keep.me()).put("n", Wire.b64(mine)).put("pair", false).toString().toByteArray())
+                val salt = mine + Wire.unb64(JSONObject(String(Wire.read(i, 2048))).getString("n"))!!; val key = Wire.unb64(h.key)!!
+                me = Session(s, Wire.key(key, salt, "medium c2s"), Wire.key(key, salt, "medium s2c"), Wire.key(key, salt, "medium udp"))
+            } catch (e: Exception) { close(); throw e }
         }
         private fun send(o: JSONObject) = Wire.write(s.getOutputStream(), Wire.seal(o.toString().toByteArray(), me.c2s, me.sent++))
         private fun next(most: Int = 48 shl 20) = Wire.open(Wire.read(i, most), me.s2c, heard++)
@@ -211,21 +221,23 @@ object Link {
         @Volatile private var now = PadState()
         @Volatile private var on = false
         private var sender: Thread? = null
+        /** Stopped and started again at once: the old thread sees that it is out of date. */
+        @Volatile private var turn = 0
         @Volatile var battery = 255
         /** What the game wants to be felt: 0…65535 each. */
         @Volatile var rumble: ((Int, Int) -> Unit)? = null
 
-        fun start() { if (on) return; on = true; now = PadState(); say("pad") { put("on", true) }; sender = Thread(::run, "medium-pad").also { it.start() } }
+        fun start() { if (on) return; on = true; now = PadState(); say("pad") { put("on", true) }; val mine = ++turn; sender = Thread({ run(mine) }, "medium-pad").also { it.start() } }
         fun stop() { if (!on) return; on = false; now = PadState(); LockSupport.unpark(sender); say("pad") { put("on", false) } }
         fun set(s: PadState) { if (s != now) { now = s; LockSupport.unpark(sender) } }
         internal fun lost() { rumble?.invoke(0, 0) }
         internal fun back() { if (on) say("pad") { put("on", true) } }
 
-        private fun run() {
+        private fun run(mine: Int) {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_DISPLAY)
             val u = DatagramSocket(); runCatching { u.trafficClass = 0xB8 }   // Wi-Fi's fast lane
             var last: PadState? = null
-            while (on) {
+            while (on && turn == mine) {
                 val s = session; val tag = s?.tag; val state = now
                 if (s == null || tag == null) { LockSupport.parkNanos(50_000_000); continue }
                 val changed = state != last

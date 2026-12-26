@@ -9,6 +9,11 @@ START
    Only do it if you got Medium from github.com/cinnamonwastaken/medium. All its code is there too.
 3. Medium shows the games it found on this PC. That's it.
 
+UPDATES (from 1.0.4 on)
+   At most once a day Medium asks GitHub for a new version. Nothing about you or this PC goes along.
+   It installs only when you press "Update". Switch it off in Settings > General.
+   Version 1.0.3 or older: download the new version by hand, once.
+
 LINKING STEAM (optional)
    Settings > Stores > Connect. Scan the code with the Steam app on your phone. You then also see
    games that are not installed. Medium never sees your password.
@@ -56,6 +61,12 @@ START
    klicken. Das ist einmal nötig. Mach das nur, wenn du Medium von
    github.com/cinnamonwastaken/medium hast. Dort steht auch der ganze Code.
 3. Medium zeigt die Spiele, die es auf diesem PC gefunden hat. Das war's.
+
+UPDATES (ab 1.0.4)
+   Höchstens einmal am Tag fragt Medium bei GitHub nach einer neuen Version. Über dich oder diesen PC
+   geht nichts mit. Installiert wird erst, wenn du auf "Aktualisieren" drückst.
+   Abschalten: Einstellungen > Allgemein.
+   Version 1.0.3 oder älter: die neue Version einmal von Hand laden.
 
 STEAM VERBINDEN (freiwillig)
    Einstellungen > Shops > Verbinden. Den Code mit der Steam-App auf dem Handy scannen. Danach siehst

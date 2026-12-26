@@ -51,6 +51,7 @@ final class KeyInput {
                 MainActor.assumeIsolated { KeyInput.shared.mouse(e) }
                 return event
             }
+            if event.type == .keyDown { MainActor.assumeIsolated { if !KeyInput.passing { Eggs.shared.key(e) } } }
             guard let arrow = MainActor.assumeIsolated({ KeyInput.shared.arrow(for: e) }) else {
                 return MainActor.assumeIsolated { KeyInput.chosenTakes(e) } ? nil : event
             }

@@ -98,7 +98,7 @@ private final class Box<T>: @unchecked Sendable {
         let f = try #require(PhoneFiles.read(dir, exe: dir.appending(path: "g.exe")))
         #expect(f.exe == "g.exe" && f.list.map(\.path).sorted() == ["Data/a.txt", "g.exe"])
         let n = try #require(f.list.firstIndex { $0.path == "Data/a.txt" })
-        #expect(f.piece(n, at: 1, size: 3) == Data("ell".utf8) && f.piece(n, at: 4, size: 100) == Data("o".utf8) && f.piece(9, at: 0, size: 1) == nil && f.piece(n, at: 0, size: 2 << 20) == nil)
+        #expect(f.piece(n, at: 1, size: 3) == Data("ell".utf8) && f.piece(n, at: 4, size: 100) == nil && f.piece(9, at: 0, size: 1) == nil && f.piece(n, at: 0, size: 2 << 20) == nil)
     }
 
     @Test func pairsTalksAndSteers() async throws {
