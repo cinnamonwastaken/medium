@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Medium</AssemblyName>
     <RootNamespace>Medium</RootNamespace>
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Product>Medium</Product>
     <Company>Medium</Company>
     <Description>Medium</Description>
@@ -24,6 +24,10 @@
     <!-- Measuring its own code in order to improve it later costs time in the first minutes, exactly when pages open for the first time. -->
     <TieredPGO>false</TieredPGO>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- Would write all settings of the build, with folder names, into the program. -->
+    <SentryDisableSourceGenerator>true</SentryDisableSourceGenerator>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
     <DebugType>none</DebugType>
   </PropertyGroup>
@@ -38,7 +42,11 @@
     <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="Sentry" Version="7.1.0" />
   </ItemGroup>
+  <Target Name="NoGenerator" BeforeTargets="CoreCompile">
+    <ItemGroup><Analyzer Remove="@(Analyzer)" Condition="$([System.String]::Copy('%(Filename)').StartsWith('Sentry'))" /></ItemGroup>
+  </Target>
   <ItemGroup>
     <AvaloniaResource Include="Assets/Fonts/*.ttf" />
     <EmbeddedResource Include="Assets/Icons/*.svg" LogicalName="icon.%(Filename)" />
@@ -48,4 +56,8 @@
     <EmbeddedResource Include="Assets/medium.ico" LogicalName="medium.ico" />
     <InternalsVisibleTo Include="Medium.Tests" />
   </ItemGroup>
+  <!-- Sentry's package writes this computer's folder into the program; Medium does not need it. This empties the file before it is compiled. -->
+  <Target Name="NoFolderInside" AfterTargets="WriteSentryAttributes" BeforeTargets="CoreCompile">
+    <WriteLinesToFile File="$(IntermediateOutputPath)Sentry.Attributes.cs" Lines="// empty" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
 </Project>

@@ -1,6 +1,23 @@
 {
  "versions": [
   {
+   "version": "1.4.0",
+   "date": "2026-12-26",
+   "items": [
+    {
+     "icon": "checkmark.shield",
+     "en": [
+      "Help fix crashes",
+      "If you like, Medium sends a report when it crashes: only where in the program it happened, the version and your system. It asks first, and the switch is in Settings."
+     ],
+     "de": [
+      "Hilf mit, Abstürze zu beheben",
+      "Wenn du magst, schickt Medium nach einem Absturz einen Bericht: nur wo im Programm es passiert ist, die Version und dein System. Es fragt vorher, und der Schalter ist in den Einstellungen."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.3.0",
    "date": "2026-12-26",
    "items": [

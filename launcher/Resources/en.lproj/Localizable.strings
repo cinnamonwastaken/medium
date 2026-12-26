@@ -1789,3 +1789,10 @@
 "Teilen" = "Share";
 "Verpackt an einen Freund schicken" = "Send it wrapped to a friend";
 "Sticker aussuchen" = "Stickers";
+"Hilfst du mit, Abstürze zu beheben?" = "Help fix crashes?";
+"Wenn Medium abstürzt, kann es einen Bericht schicken: wo im Programm es passiert ist, welche Version von Medium und welches System läuft." = "When Medium crashes, it can send a report: where in the program it happened, and which version of Medium and which system you use.";
+"Nicht dabei sind dein Name, deine Spiele, dein Steam-Konto oder Bilder. Die Berichte liegen bei Sentry in der EU. Ändern kannst du das jederzeit in den Einstellungen." = "Your name, your games, your Steam account and pictures are never in it. The reports are kept by Sentry in the EU. You can change this in Settings at any time.";
+"Nein, danke" = "No, Thanks";
+"Berichte senden" = "Send Reports";
+"Absturzberichte senden" = "Send crash reports";
+"Wo im Programm es passiert ist, die Version und dein System. Ohne Namen, Spiele oder Konto." = "Where in the program it happened, the version and your system. No names, games or account.";

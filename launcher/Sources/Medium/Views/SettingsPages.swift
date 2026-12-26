@@ -841,6 +841,7 @@ struct GeneralSettings: View {
             }
             SettingsToggle(title: L("Medium in der Menüleiste"), text: L("Spiele starten, ohne Medium vorher zu öffnen."), isOn: $menuBar)
             UpdateSettings()
+            CrashReportSettings()
             SettingsRow(title: L("Willkommensbildschirm")) {
                 Button("Zeigen") { didOnboard = false }.buttonStyle(SoftButtonStyle())
             }

@@ -257,6 +257,7 @@ public sealed class SettingsPage : Page
                 if (Topic == "general") Show(false);
                 if (answered && Updater.Found is { } r && Window.Page == this) Window.Show(new UpdateOffer(r));
             }, 13), name => BlankDisc.Small(name, () => Window.Show(new BlankDisc()))));
+        Add(Kit.Line(L("Absturzberichte senden", "Send crash reports"), L("Wo im Programm es passiert ist, die Version und dein System. Ohne Namen, Spiele oder Konto.", "Where in the program it happened, the version and your system. No names, games or account."), Kit.Switch(S.CrashReports == true, on => { S.CrashReports = on; Settings.Save(false); Reports.Follow(on); })));
         Add(Kit.Line(L("Neuigkeiten", "What’s New"), L("Was mit jeder Version dazugekommen ist.", "What came with each version."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Window.Show(new NewsDialog(L("Neuigkeiten", "What’s New"), Medium.News.All)), 13)));
         if (Updater.Found is { } found) Add(Kit.Line(L($"Medium {found.Version} ist da", $"Medium {found.Version} is here"), Size(found.Size), Kit.Button(L("Aktualisieren", "Update"), "arrow.down.circle", Look.Soft, () => Updater.Install(found), 13)));
     }

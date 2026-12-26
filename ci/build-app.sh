@@ -4,6 +4,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/launcher"
+export SENTRY_BUILD_XCFRAMEWORK=1   # Sentry's kit from its source, see Package.swift
 swift build -c release --arch arm64
 BIN="$(swift build -c release --arch arm64 --show-bin-path)/Medium"
 APP="${MEDIUM_APP_OUT:-$ROOT/build/Medium.app}"
@@ -14,6 +15,16 @@ cmp "$ROOT/stickers.json" "$ROOT/docs/open/stickers.json"   # the page behind a 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/Medium"
+# What makes a crash report readable; stays here, ci/sentry-symbols.sh hands it to Sentry.
+rm -rf "$ROOT/build/symbols/mac" && mkdir -p "$ROOT/build/symbols/mac" && dsymutil "$BIN" -o "$ROOT/build/symbols/mac/Medium.dSYM" 2>/dev/null || echo "warning: no symbols for crash reports" >&2
+# Sentry's kit writes this Mac's folder into the program: another word of the same length stands there instead, also in the symbols.
+python3 -I - "$HOME" "$APP/Contents/MacOS/Medium" "$ROOT/build/symbols/mac/Medium.dSYM/Contents/Resources/DWARF/Medium" <<'PY'
+import os, sys
+home = sys.argv[1].encode(); other = b"/" + b"_" * (len(home) - 1)
+for p in filter(os.path.exists, sys.argv[2:]):
+    d = open(p, "rb").read()
+    if home in d: open(p, "wb").write(d.replace(home, other))
+PY
 strip -Sx "$APP/Contents/MacOS/Medium" 2>/dev/null   # debug symbols name this Mac's folders; re-signed below
 cp -R "$ROOT/launcher/Resources/en.lproj" "$ROOT/launcher/Resources/de.lproj" "$APP/Contents/Resources/"
 cp -R "$ROOT/launcher/Resources/Fonts" "$APP/Contents/Resources/Fonts"
@@ -90,7 +101,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.3.0</string>
+  <key>CFBundleShortVersionString</key><string>1.4.0</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d%H%M)</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>

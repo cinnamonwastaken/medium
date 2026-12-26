@@ -45,6 +45,7 @@ public static partial class Program
             return 0;
         }
         First = arrived;
+        Reports.Follow(Settings.Now.CrashReports);
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("crash", e.ExceptionObject.ToString() ?? "");
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("task", e.Exception.ToString()); e.SetObserved(); };
         try { return Build().StartWithClassicDesktopLifetime(args); }
@@ -96,7 +97,7 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d)
         {
-            Dispatcher.UIThread.UnhandledException += (_, e) => { Log.Write("window", e.Exception.ToString()); e.Handled = true; };
+            Dispatcher.UIThread.UnhandledException += (_, e) => { Log.Write("window", e.Exception.ToString()); Reports.Tell(e.Exception); e.Handled = true; };
             var w = new MainWindow();
             d.MainWindow = w;
             // Windows shuts down or signs off: the power plan goes back before Medium is ended.

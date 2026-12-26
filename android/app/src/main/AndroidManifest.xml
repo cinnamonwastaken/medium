@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
@@ -30,6 +30,9 @@
         <!-- Windows games: a process of their own, so that a crash there leaves Medium alone. -->
         <activity android:name="org.winehq.wine.WineActivity" android:exported="false" android:process=":windows" android:taskAffinity="app.medium.companion.windows" android:launchMode="singleTask" android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|colorMode"/>
+        <!-- Sentry starts from Reports.kt after a yes, never by itself. -->
+        <provider android:name="io.sentry.android.core.SentryInitProvider" android:authorities="${applicationId}.SentryInitProvider" tools:node="remove"/>
+        <provider android:name="io.sentry.android.core.SentryPerformanceProvider" android:authorities="${applicationId}.SentryPerformanceProvider" tools:node="remove"/>
         <!-- Android's answer about an update of Medium itself. -->
         <receiver android:name=".UpdateStatus" android:exported="false"/>
         <service android:name=".CopyService" android:exported="false" android:foregroundServiceType="dataSync"/>

@@ -3,6 +3,8 @@ import SwiftUI
 
 @main
 struct MediumApp: App {
+    /// Stands first: whatever goes wrong while the rest is built is in it too.
+    private let reports: Void = CrashReports.follow()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = LibraryStore()
     @State private var nav = Navigation()

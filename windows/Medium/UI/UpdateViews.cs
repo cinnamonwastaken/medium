@@ -34,7 +34,7 @@ public static class Updater
         return true;
     }
 
-    private static bool Playing => global::Medium.Launcher.Now.Running is not null || global::Medium.Launcher.Now.Starting || MainWindow.Now.Launching;
+    internal static bool Playing => global::Medium.Launcher.Now.Running is not null || global::Medium.Launcher.Now.Starting || MainWindow.Now.Launching;
     private static bool Loading => Library.Now.Games.Any(g => g.Progress is > 0 and < 1);
 
     /// <summary>Some seconds after the start, then whenever a day is over.</summary>
@@ -147,6 +147,28 @@ public static class Updater
                 if (seen.Add(name.FullName))
                     try { next.Push(Assembly.Load(name)); }
                     catch (Exception e) when (e is IOException or BadImageFormatException) { }
+    }
+}
+
+/// <summary>Asked once. Leaving without an answer is a no.</summary>
+public sealed class ReportQuestion() : Dialog(L("Hilfst du mit, Abstürze zu beheben?", "Help fix crashes?"),
+    Kit.Col(12, Kit.T(L("Wenn Medium abstürzt, kann es einen Bericht schicken: wo im Programm es passiert ist, welche Version von Medium und welches System läuft.", "When Medium crashes, it can send a report: where in the program it happened, and which version of Medium and which system you use."), 14, FontWeight.Normal, 0.9, true),
+        Kit.T(L("Nicht dabei sind dein Name, deine Spiele, dein Steam-Konto oder Bilder. Die Berichte liegen bei Sentry in der EU. Ändern kannst du das jederzeit in den Einstellungen.", "Your name, your games, your Steam account and pictures are never in it. The reports are kept by Sentry in the EU. You can change this in Settings at any time."), 14, FontWeight.Normal, 0.62, true)),
+    (L("Berichte senden", "Send Reports"), () => Answer(true)), (L("Nein, danke", "No, Thanks"), () => Answer(false)))
+{
+    private static void Answer(bool yes) { Settings.Now.CrashReports = yes; Settings.Save(false); Reports.Follow(yes); }
+    protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
+    {
+        base.OnDetachedFromVisualTree(e);
+        // The buttons answer right after the pop-up has gone.
+        Dispatcher.UIThread.Post(() => { if (Settings.Now.CrashReports is null) Answer(false); }, DispatcherPriority.Background);
+    }
+    /// <summary>After a quiet moment; not in the same round as the introduction.</summary>
+    public static async void Come()
+    {
+        if (!OperatingSystem.IsWindows() || Settings.Now.CrashReports is not null || !Settings.Now.Introduced) return;
+        for (var quiet = 0; quiet < 10; quiet = MainWindow.Now.Quiet && !Updater.Playing ? quiet + 1 : 0) { await Task.Delay(2000); if (Settings.Now.CrashReports is not null) return; }
+        MainWindow.Now.Show(new ReportQuestion());
     }
 }
 

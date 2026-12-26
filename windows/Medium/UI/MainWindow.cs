@@ -207,6 +207,7 @@ public sealed class MainWindow : Window
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
         await opening.Play(ready);
+        ReportQuestion.Come();
         if (!s.Introduced) await opening.Stand();
         if (!over.Children.Contains(opening)) return;
         Open(opening);

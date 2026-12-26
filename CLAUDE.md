@@ -162,7 +162,7 @@ build/        output of ci/build-app.sh (Medium.app) and the packages in dist/, 
 ```
 
 Build and test the launcher: `ci/build-app.sh` (release, arm64, ad-hoc signed, runs
-`ci/check-arm64.sh`), `cd launcher && swift test`. The launcher is a SwiftPM SwiftUI app
+`ci/check-arm64.sh`), `cd launcher && SENTRY_BUILD_XCFRAMEWORK=1 swift test`. The launcher is a SwiftPM SwiftUI app
 (macOS 26 SDK floor in Package.swift, LSMinimumSystemVersion 27.0 in the bundle). The UI is Medium's
 own, art-first look on one page without a sidebar (see the log, 2026-12-22), typeface Bricolage Grotesque via `Font.ui`. German and English: German texts are the keys in the
 code (`L("…")` where a String is needed), English sits in `launcher/Resources/en.lproj`; `ci/check-strings.py`
@@ -633,4 +633,7 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
 - 2026-12-26: Released: Mac and Windows 1.2.0, Android 0.6.0 (DirectX 12, still not run on a real phone).
 - 2026-12-26: Medium 1.3.0 (Mac, Windows), owner's wishes: the package has its disc exactly in the middle, no seal, no fold lines; the sender chooses paper, pattern, ribbon and stickers. "Share" is a button of its own on every game's page, no longer in More.
   The paper is a code (`W1-5B45D6-dots-bow`) in a parcel's `wrap`, its stickers in `on`; read in three places (`Model/Wrapping.swift`, `windows/Medium/Core/Wrapping.cs`, `docs/open/open.js`): change them together, never reuse a word. 1.2.0 skips both. `docs/open/stickers.json` is a copy, `ci/build-app.sh` compares it.
+- 2026-12-26: Crash reports through Sentry in all three editions (owner's wish; replaces "cancelled Sentry" of 2026-12-25): off until the person says yes, crashes and errors only, no IP address, names, games or pictures. What is kept and what is cleaned
+  stands in `CrashReports.swift`, `Reports.cs` and `Reports.kt`: change all three together. On the Mac Sentry's exception channel is taken away again right after the start: programs started from Medium inherit it, and a test program with faults of its own
+  (as Wine has them) stood still with it (20,000 faults: 0.06 s without, no end with it). `SENTRY_BUILD_XCFRAMEWORK=1` before `swift build` and `swift test`. `ci/sentry-symbols.sh` uploads symbols after a release build; the organisation's name and keys stay out of the repository.
 - 2026-12-26: Released: Mac and Windows 1.3.0, Android unchanged at 0.6.0. Tests: 166 (Mac), 180 (Windows). Put off by the owner: a look for updates at every opening with a notification, and a round on starting and running games.

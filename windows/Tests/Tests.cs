@@ -728,6 +728,14 @@ public class PhoneTests
     }
 }
 
+public class ReportTests
+{
+    [Theory] [InlineData(@"Could not find file 'C:\Users\Ann\it's.txt'.", "Could not find file <text>.")] [InlineData("open failed: /home/ann/My Game/save.dat", "open failed: <path>")]
+    [InlineData("GET https://example.com/a?id=5 failed", "GET <link> failed")] [InlineData("mail ann@example.com, id 76561198000000000", "mail <address> id <number>")]
+    [InlineData("Index 7 out of range", "Index 7 out of range")] [InlineData("Ann was here", "<name> was here")] [InlineData(null, null)]
+    public void Reports_name_nobody(string? from, string? to) => Assert.Equal(to, Reports.Clean(from, "ann"));
+}
+
 public class UpdateTests : InFolder
 {
     private const string Sha = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";

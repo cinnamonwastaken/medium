@@ -26,6 +26,7 @@ A="$ROOT/android/app/src/main/assets"; mkdir -p "$A"
 Medium|$ROOT/LICENSE
 Bricolage Grotesque|$ROOT/windows/Medium/Assets/Fonts/BricolageGrotesque-OFL.txt
 Phosphor Icons|$ROOT/windows/Medium/Assets/Icons/LICENSE
+Sentry for Android|$ROOT/android/licenses/Sentry-MIT.txt
 AndroidX and Jetpack Compose (The Android Open Source Project), Kotlin and kotlinx.coroutines (JetBrains and contributors)|$ROOT/android/licenses/Apache-2.0.txt
 LIST
   cat "$ROOT/build/android-runtime/Licenses-engine.txt"
@@ -33,6 +34,7 @@ LIST
 
 "$ROOT/android/run.sh" :app:testDebugUnitTest :app:assembleRelease
 echo "tests passed"
+mkdir -p "$ROOT/build/symbols/android" && cp "$ROOT/android/app/build/outputs/mapping/release/mapping.txt" "$ROOT/build/symbols/android/"   # for ci/sentry-symbols.sh
 T="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
 mkdir -p "$OUT"
 "$T/zipalign" -f -P 16 4 "$ROOT/android/app/build/outputs/apk/release/app-release-unsigned.apk" "$OUT/Medium-Android.tmp"

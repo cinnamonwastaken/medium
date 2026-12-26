@@ -13,6 +13,7 @@ enum Preferences {
         static let steamReady = "keepSteamReady"
         static let steamHead = "steamHeadStart"
         static let recentSearches = "recentSearches"
+        static let crashReports = "crashReports"
     }
 
     /// Whole fractions of the display's rate: any other limit makes frames stay for uneven times

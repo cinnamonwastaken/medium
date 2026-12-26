@@ -2,6 +2,10 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.4.0 (2026-12-26)
+
+- **Help fix crashes**: If you like, Medium sends a report when it crashes: only where in the program it happened, the version and your system. It asks first, and the switch is in Settings.
+
 ## 1.3.0 (2026-12-26)
 
 - **A Share button**: Every game’s page now has one. Recommend the game, or design a case for a friend.

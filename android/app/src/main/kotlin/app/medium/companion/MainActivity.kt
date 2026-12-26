@@ -150,6 +150,8 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         MainActivity.asked?.let { PairQuestion(it) }
         // Medium's own update waits until no other sheet is up.
         if (Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) UpdateSheet()
+        var settled by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(20_000); settled = true }
+        if (settled && Reports.ask && !Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) ReportSheet()
         Note()
         if (Nav.disc) DiscEgg()
         }

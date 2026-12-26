@@ -7,6 +7,7 @@ struct ContentView: View {
     @Environment(Navigation.self) private var nav
     @AppStorage("didOnboard") private var didOnboard = false
     /// The game that is starting, and where its case stood.
+    @State private var asksForReports = false
     @State private var starting: Game?
     @State private var startedFrom: DiscHandover.Disc?
     @State private var backdrop = WindowBackdrop()
@@ -130,10 +131,7 @@ struct ContentView: View {
         .task { await store.adoptRunningGames() }
         .task { await store.loadJunior() }
         .task {
-            await updater.watch(calm: { !store.anyGameRunning && store.launching.isEmpty }, free: {
-                guard let window = FullScreen.shared.window, window.isVisible, window.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
-                return didOnboard && !opening && !renewed && !asked && !eggs.disc && !nav.bigPicture && starting == nil
-            })
+            await updater.watch(calm: { !store.anyGameRunning && store.launching.isEmpty }, free: { isFree })
         }
         .onChange(of: store.family.ages) { store.refreshJunior() }
         .sheet(item: Binding { store.family.question } set: { store.family.question = $0 }) { JuniorQuestionSheet(question: $0) }
@@ -152,6 +150,8 @@ struct ContentView: View {
         .sheet(isPresented: $nav.showAddGame) { AddGameSheet { nav.open(game: $0) } }
         .sheet(isPresented: $nav.showNewBottle) { NewBottleSheet { _ in nav.open(settings: .bottles) } }
         .sheet(isPresented: $updater.offering) { UpdateSheet() }
+        .sheet(isPresented: $asksForReports) { CrashReportSheet() }
+        .task { await askForReports() }
         .sheet(item: $nav.sending) { SendSheet($0) }
         .sheet(item: $nav.gifting) { DesignSheet(gift: $0) }
         .sheet(isPresented: $nav.receiving, onDismiss: { nav.arrived = nil }) { ReceiveSheet(text: nav.arrived) }
@@ -163,6 +163,23 @@ struct ContentView: View {
         } message: {
             Text(store.lastError ?? "")
         }
+    }
+
+    /// Nothing is in the way of a pop-up that nobody asked for.
+    private var isFree: Bool {
+        guard let window = FullScreen.shared.window, window.isVisible, window.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
+        return didOnboard && !opening && !renewed && !asked && !eggs.disc && !nav.bigPicture && starting == nil
+    }
+
+    /// Once, after a quiet moment; not in the same round as the introduction, and never to a child.
+    private func askForReports() async {
+        guard CrashReports.wanted == nil, didOnboard, CrashReports.mayAsk else { return }
+        var quiet = 0
+        while quiet < 10 {
+            guard (try? await Task.sleep(for: .seconds(2))) != nil, CrashReports.wanted == nil else { return }
+            quiet = isFree && NSApp.isActive && !store.family.isOn && !store.anyGameRunning && store.launching.isEmpty ? quiet + 1 : 0
+        }
+        asksForReports = true
     }
 
     /// The introduction shows, or after an update its short form.

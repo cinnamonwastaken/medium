@@ -75,6 +75,7 @@ HarfBuzzSharp|$P/harfbuzzsharp/8.3.1.1/LICENSE.txt
 HarfBuzz and others in HarfBuzzSharp, notices|$P/harfbuzzsharp.nativeassets.win32/8.3.1.1/THIRD-PARTY-NOTICES.txt
 ANGLE|$(ls "$P"/avalonia.angle.windows.natives/*/LICENSE | head -1)
 QRCoder|$P/qrcoder/1.9.0/LICENSE.txt
+Sentry|$ROOT/windows/licenses/Sentry.txt
 Bricolage Grotesque (shipped as "Medium Text" and "Medium Display", a modified cut)|$ROOT/windows/Medium/Assets/Fonts/BricolageGrotesque-OFL.txt
 LIST
 } | sed 's/\r$//; s/$/\r/' > "$STAGE/Licenses.txt"

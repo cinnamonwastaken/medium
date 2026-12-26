@@ -59,6 +59,8 @@ public sealed class Settings
     public DateTime? LookedForUpdates { get; set; }
     /// <summary>A version the user does not want to be asked about.</summary>
     public string SkippedUpdate { get; set; } = "";
+    /// <summary>Whether crash reports may be sent; null: not asked yet.</summary>
+    public bool? CrashReports { get; set; }
     public double Width { get; set; } = 1240;
     public double Height { get; set; } = 800;
     public bool Maximized { get; set; }

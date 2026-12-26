@@ -12,15 +12,18 @@ SRC = ROOT / "launcher/Sources/Medium"
 EN = ROOT / "launcher/Resources/en.lproj/Localizable.strings"
 SETUP = ROOT / "vm/guest/setup.sh"      # its step texts are looked up at run time
 files = sorted(SRC.rglob("*.swift"))
+# Sentry's kit is not at hand here: the one file that uses it holds no texts, and only what the others call of it stands in for it.
+STAND_IN = "enum CrashReports { static var wanted: Bool? { nil }; static var mayAsk: Bool { false }; @MainActor static func follow() {} }"
 
 def extract():
     """key -> [(file, line)] and the set of (file, line) that hold a localizable text."""
     with tempfile.TemporaryDirectory() as tmp:
+        stand = pathlib.Path(tmp) / "StandIn.swift"; stand.write_text(STAND_IN)
         sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
         r = subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-module-name", "Medium",
                             "-target", "arm64-apple-macos26.0", "-sdk", sdk, "-Onone", "-c", "-suppress-warnings", "-enable-batch-mode", "-j6",
                             "-emit-localized-strings", "-emit-localized-strings-path", tmp,
-                            *map(str, files)], cwd=tmp, capture_output=True, text=True)
+                            *(str(f) for f in files if f.name != "CrashReports.swift"), str(stand)], cwd=tmp, capture_output=True, text=True)
         if r.returncode: sys.exit(r.stderr)
         keys, lines = {}, set()
         for f in pathlib.Path(tmp).rglob("*.stringsdata"):

@@ -1,6 +1,6 @@
 # Privacy
 
-Medium has no server, no account of its own, no statistics and no crash reports. It talks to the stores directly, and to GitHub to look for updates.
+Medium has no server, no account of its own, no statistics, and sends [crash reports](#crash-reports) only after you say yes. It talks to the stores directly, and to GitHub to look for updates.
 
 > For Medium for Windows every request is listed in [windows/docs/privacy.md](windows/docs/privacy.md). This page is about the Mac edition.
 
@@ -12,6 +12,7 @@ Medium has no server, no account of its own, no statistics and no crash reports.
 | The Steam number of a game | CheapShark | lowest price so far; its offer link opens only on your click |
 | Nothing but the request itself | European Central Bank | exchange rates, at most twice a day; the country chosen under Settings → General goes only to Steam |
 | Nothing but the request itself (the program calls itself "Medium") | GitHub | at most once a day (and when you press "Look now"), for `medium-update.json`; the new version only when you press "Update". No version number and no id go along. From 1.0.4 on |
+| A crash report | Sentry (EU) | only if you said yes, after a crash |
 | Invitations you send | Steam | only when you press the button |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
 | Your IP address | every server asked | unavoidable |
@@ -26,9 +27,18 @@ Medium has no server, no account of its own, no statistics and no crash reports.
 - Wine, DXMT and the Linux VM are downloaded from their makers' pages when you install them.
 - Steam's data is shown as it comes, without any warranty. Nothing is passed on or sold.
 
+## Crash reports
+
+Off until you say yes. From 1.4.0 (Android 0.7.0) on Medium asks once; the switch is under Settings → General (Android: Settings).
+
+- **When:** only when Medium itself crashes (on Windows also when an error is caught). Not for games.
+- **What:** where in the program it happened, the kind of error, Medium's version, the system's version, the computer's or phone's model, the time.
+- **What not:** names, games, the Steam account, pictures of the screen, what you did before. Quoted texts, paths, links, addresses and long numbers are taken out of error messages before anything leaves.
+- **Where:** [Sentry](https://sentry.io), on servers in the EU. As with every request the server sees your IP address; the projects are set not to keep it.
+
 ## The Android app
 
-The app talks to four places: your own Medium in the local network, Steam, CheapShark and GitHub.
+The app talks to four places: your own Medium in the local network, Steam, CheapShark and GitHub. A fifth, Sentry, gets [crash reports](#crash-reports) only after you say yes.
 
 - **Your computer.** Medium listens for phones (port 47630) only while one is paired or a pairing code is on the screen. Everything after the first
   greeting is encrypted with a key that only the two know; the greeting shows the phone's Medium id and a random number. No server lies in between. The phone gets your
