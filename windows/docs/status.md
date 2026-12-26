@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.0.4
+← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.1.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["153 automatic tests"]
+        A["168 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -27,7 +27,7 @@ flowchart TB
 
 | What | How | Result |
 |---|---|---|
-| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection, updates | automatic tests with made-up files | 153 of 153 pass on the Mac (2026-12-26). On Windows only an earlier, smaller set of 104 ran |
+| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection, updates, case designs | automatic tests with made-up files | 168 of 168 pass on the Mac (2026-12-26). On Windows only an earlier, smaller set of 104 ran |
 | Pairing a phone, its library, steering Medium with it | the Android app in an emulator, the Windows edition run on a Mac | works |
 | Every page, dialogs, Big Picture | pictures on the PC above at 760 × 560, 1280 × 800 and 1920 × 1080, German and English; each looked at | fine after fixes |
 | Every change of pages and the disc | slow motion, picture by picture | nothing blinks or jumps |
@@ -61,6 +61,8 @@ flowchart TB
 - [ ] Copying a game from the PC onto the phone
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
+- [ ] Medium 1.0.4 updating itself to 1.1.0
 - [ ] A real update from GitHub, and the swap of `Medium.exe` on a real Windows PC
 - [ ] Whether a virus scanner or "Windows protected your PC" gets in the way of an update
 - [ ] A game added through a `.lnk` shortcut is seen running and can be quit
@@ -103,6 +105,18 @@ One of the two runs was free of late pictures, the other had single ones (26 to 
 
 Changing pages in 1.0.3, on a Mac (M5, 60 Hz, debug build, one run), so not comparable with the table above: 14 changes, longest pause 36 ms,
 twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at 18 ms, where 16.7 is the least possible.
+
+## New in 1.1.0
+
+| Change | Checked |
+|---|---|
+| Your own case designs, for all games or for one ([interface.md](interface.md#your-own-cases)) | tests, pictures on a Mac |
+| A design as a short code, the same one on Mac and Windows | tests with the same codes in both editions |
+| Six themes, and your own next to them | tests, pictures on a Mac |
+| Your own picture as the background, three levels of brightness | pictures on a Mac |
+| Reflection, spacing, tilt and speed of the disc on Home | pictures on a Mac |
+| New reflections: drawn per case, no longer through each other; light runs over a case as it turns | pictures on a Mac; frame times with them are **not measured on Windows** |
+| What's New comes from one list, `changelog.json` | tests |
 
 ## New in 1.0.4
 

@@ -611,3 +611,8 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
 - 2026-12-26: An update of a game on the phone leaves files alone that the game itself changed; "Check the files" still looks at everything. An update that broke off has to be finished before the game starts.
 - 2026-12-26: Android 0.5.1: Steam's app refuses the sign-in link when it is opened on the same phone (it wants the code scanned by a camera; seen by the owner). The phone now signs in with account name and password (`BeginAuthSessionViaCredentials`, RSA with Steam's key,
   password not kept), then a yes in Steam's app or a code. The real Steam answered a made-up name with "wrong password"; a real account is not tried yet.
+- 2026-12-26: That sign-in works with a real account (tried by the owner).
+- 2026-12-26: Medium 1.1.0 (Mac, Windows): own case designs for all games or one, themes, own background, settings for the shelf. A design is a short code (`M1-…`), the same in `CaseDesign.swift` and `windows/Medium/Core/Design.cs`: change both together,
+  and never reuse a word for something else, or shared codes break. Each case draws its own reflection now, hidden by the case in front; before, reflections shone through each other.
+- 2026-12-26: `changelog.json` is the only list of what is new (owner's wish: always current). Both apps show it as "What's New", `ci/changelog.py` writes `CHANGELOG.md` and stops a build whose version has no entry, `ci/release-info.sh` takes the update's notes from it.
+- 2026-12-26: Released: Mac and Windows 1.1.0, Android 0.5.1. Tests: 157 (Mac), 168 (Windows). Not tried: 1.0.4 updating itself to 1.1.0, and 1.1.0 on a real Windows PC.

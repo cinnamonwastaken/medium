@@ -21,7 +21,7 @@ start games on the computer from the sofa, shop, wishlist with sale alerts, frie
 `ci/build-android.sh` → `Medium-Android.apk`. **Download: [Medium-Android.apk](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Android.apk)**. How it talks to Medium: [`android/PROTOCOL.md`](android/PROTOCOL.md).
 
 > [!WARNING]
-> **Test versions.** The Android app has run on one real phone so far (Nothing Phone (3)), with one game played on the phone itself. Its Steam sign-in and Steam downloads are not tried with a real account yet.
+> **Test versions.** The Android app has run on one real phone so far (Nothing Phone (3)), with one game played on the phone itself. Its Steam sign-in works there with a real account (0.5.1).
 > On the Mac one game was played in earnest so far, other parts are tried only with stand-ins.
 > The Windows edition has run on **one real Windows PC so far**. Details: [Windows status](windows/docs/status.md) and the
 > decision log in [`CLAUDE.md`](CLAUDE.md).

@@ -72,6 +72,17 @@ stateDiagram-v2
     OnGamePage --> Turning: back, disc returns behind its cover
 ```
 
+## Your own cases
+
+A design (`CaseDesign`) says what a case looks like: kind of case, color (the game's own or one of twelve), finish, spine, sticker, wear and disc.
+There is one for all games and, if wanted, one for a single game, which then wins. `Designer` changes it and shows the case at once.
+
+- **Themes** set case, disc and shelf together. Your own are kept next to the six that come with Medium.
+- **A code** such as `M1-plain-2F6BDE-matte-spine-star-new-printed` carries a design from one computer to another. The Mac edition reads and writes the same one,
+  so both have to change together. A code that is damaged or unknown is refused, never guessed.
+- **The shelf** has its own settings: reflection, spacing, tilt, how fast the disc spins, background and its brightness.
+- Every case brings its own reflection and is hidden by the one in front of it. The strip of light depends on the angle of the case, so it moves only while the case turns.
+
 ## Mouse on Home
 
 One notch of the wheel is one game; a touchpad's parts of a notch add up. A drag carries the covers along and lets them roll

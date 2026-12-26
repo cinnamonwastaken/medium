@@ -3,7 +3,7 @@
 ← [Medium for Windows](../README.md)
 
 C# on .NET 10 with [Avalonia](https://avaloniaui.net) for the window and SkiaSharp for the covers. No XAML: pages are
-ordinary classes. About 8,000 lines, 153 tests.
+ordinary classes. About 8,000 lines, 168 tests.
 
 ## The parts
 
@@ -59,6 +59,7 @@ flowchart TB
 | `UI/Turning.cs` | the words below the covers that turn over, the age's seal |
 | `UI/Cases.cs`, `UI/CoverFlow.cs` | draw cases and discs, place them in space |
 | `UI/MainWindow.cs` | page stack, bar on top, keyboard and controller |
+| `UI/Designer.cs`, `Core/Design.cs` | the case designer, designs and their codes, themes |
 | `UI/Overlays.cs` | opening, launch animation, dialogs, sign-in |
 | `Pages/` | one file per page |
 | `Shots.cs` | development only: runs a script and saves pictures, not in the release |

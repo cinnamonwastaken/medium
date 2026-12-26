@@ -10,7 +10,7 @@ ci/build-windows.sh
 
 ```mermaid
 flowchart LR
-    T["153 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
+    T["168 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
     C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Windows.zip"]
     C -- anything wrong --> X["stops, nothing<br/>is packed"]
 ```
@@ -101,7 +101,8 @@ burst library 9 60
 ## Updates
 
 Medium reads `medium-update.json` from the newest release (`releases/latest/download/`). The same file serves all three apps.
-`ci/release-info.sh "notes in English" "notes in German"` writes it to `build/dist/`, and it is uploaded with every release. Versions come from the
+`ci/release-info.sh` writes it to `build/dist/`, and it is uploaded with every release. The notes come from `changelog.json`, the one list of what is new:
+both apps show it, and `ci/changelog.py` makes `CHANGELOG.md` out of it and stops a build whose version has no entry. Versions come from the
 sources, sizes and checksums from the packages in `build/dist/`. The Mac's version and minimum system come
 from `ci/build-app.sh`: build the packages again after raising a version.
 
@@ -109,9 +110,9 @@ from `ci/build-app.sh`: build the packages again after raising a version.
 {
   "format": 1,
   "notes": { "en": "What is new", "de": "Was neu ist" },
-  "mac":     { "version": "1.0.4", "file": "Medium.dmg", "size": 1, "sha256": "64 hex digits", "minimum": "27.0" },
-  "windows": { "version": "1.0.4", "file": "Medium-Windows.zip", "size": 1, "sha256": "64 hex digits" },
-  "android": { "version": "0.5.0", "code": 6, "file": "Medium-Android.apk", "size": 1, "sha256": "64 hex digits" }
+  "mac":     { "version": "1.1.0", "file": "Medium.dmg", "size": 1, "sha256": "64 hex digits", "minimum": "27.0" },
+  "windows": { "version": "1.1.0", "file": "Medium-Windows.zip", "size": 1, "sha256": "64 hex digits" },
+  "android": { "version": "0.5.1", "code": 7, "file": "Medium-Android.apk", "size": 1, "sha256": "64 hex digits" }
 }
 ```
 
