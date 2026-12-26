@@ -50,7 +50,7 @@ object Steam {
 
     suspend fun items(ids: List<Int>): List<Item>? = withContext(Dispatchers.Default) {
         val all = mutableListOf<Item>()
-        for (part in ids.chunked(50)) {
+        for (part in ids.distinct().chunked(50)) {
             val input = JSONObject().put("ids", JSONArray(part.map { JSONObject().put("appid", it) })).put("context", JSONObject().put("language", lang).put("country_code", land).put("steam_realm", 1))
                 .put("data_request", JSONObject().put("include_basic_info", true).put("include_reviews", true).put("include_platforms", true).put("include_release", true).put("include_assets", true).put("include_all_purchase_options", true))
             val a = ask("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + q(input.toString())) ?: return@withContext all.ifEmpty { null }

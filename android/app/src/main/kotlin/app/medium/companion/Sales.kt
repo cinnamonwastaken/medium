@@ -39,7 +39,7 @@ class Sales : JobService() {
             if (found != null) {
                 val now = found.filter { (it.price?.off ?: 0) > 0 }
                 for (i in fresh(now, Keep.told).take(6)) tell(i)
-                Keep.told = now.map(::mark).toSet()
+                Keep.told = kept(found, Keep.told)
             }
             jobFinished(p, found == null)
         }
@@ -58,6 +58,8 @@ class Sales : JobService() {
 
     companion object {
         private fun mark(i: Item) = "${i.app}:${i.price?.off}"
+        /** What was told stays noted for wishes Steam said nothing about this time, or they would be told twice. */
+        fun kept(found: List<Item>, told: Set<String>): Set<String> { val asked = found.map { "${it.app}" }.toSet(); return found.filter { (it.price?.off ?: 0) > 0 }.map(::mark).toSet() + told.filter { it.substringBefore(':') !in asked } }
         fun fresh(now: List<Item>, told: Set<String>) = now.filter { mark(it) !in told }.sortedByDescending { it.price?.off }
         fun plan(on: Boolean) {
             Keep.tellSales = on

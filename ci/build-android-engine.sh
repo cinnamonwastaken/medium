@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Windows for the phone: Wine for Android with FEX and DXVK, packed for Medium's Android app.   ci/build-android-engine.sh [--only pack]
+# Windows for the phone: Wine for Android with FEX, DXVK and vkd3d-proton, packed for Medium's Android app.   ci/build-android-engine.sh [--only pack]
 # → build/android-engine/{engine.pack,engine.version,Licenses-engine.txt} and Wine's two programs in android/app/src/main/jniLibs.
 # Needs ci/build-runtime.sh's output (llvm-mingw, Wine's own tools, FEX' DLLs), the NDK in build/android-runtime/ndk and the FreeType source in
-# build/android-runtime/src/freetype-2.14.1. Nothing is downloaded except the two git checkouts.
+# build/android-runtime/src/freetype-2.14.1. Nothing is downloaded except the three git checkouts.
 # The parts were built one by one with these settings; the whole script has only been run with --only pack so far.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; . "$ROOT/ci/runtime.lock"
@@ -31,6 +31,12 @@ if [ "${1:-}" != "--only" ]; then
     [ -d "$R/obj/$2" ] || meson setup "$R/obj/$2" "$R/src/dxvk" --cross-file "$ROOT/patches/dxvk/build-$1.txt" --buildtype release --strip --prefix "$R/obj/$2/install"
     ninja -C "$R/obj/$2" install; mkdir -p "$L/wine/dxvk/$3"; cp "$R/obj/$2"/install/bin/*.dll "$L/wine/dxvk/$3/"
   done
+  # DirectX 12: vkd3d-proton with Medium's change, next to DXVK, whose dxgi it uses.
+  if [ ! -d "$R/src/vkd3d-proton" ]; then git clone -q --depth 1 --recurse-submodules --shallow-submodules -b "$VKD3D_TAG" "$VKD3D_REPO" "$R/src/vkd3d-proton"; for p in "$ROOT"/patches/vkd3d-proton/*.patch; do git -C "$R/src/vkd3d-proton" apply "$p"; done; fi
+  for a in "arm64ec d3d12arm x64" "i686 d3d12x86 x86"; do set -- $a
+    [ -d "$R/obj/$2" ] || meson setup "$R/obj/$2" "$R/src/vkd3d-proton" --cross-file "$ROOT/patches/vkd3d-proton/build-$1.txt" --buildtype release --strip -Denable_tests=false --prefix "$R/obj/$2/install"
+    ninja -C "$R/obj/$2" install; cp "$R/obj/$2"/install/bin/*.dll "$L/wine/dxvk/$3/"
+  done
   W="$R/obj/wine-out"
   mkdir -p "$L/wine" "$E/share/wine"; cp -R "$W/lib/wine/"{aarch64-unix,aarch64-windows,i386-windows} "$L/wine/"; cp -R "$W/share/wine/"{nls,fonts,winmd,wine.inf} "$E/share/wine/"
   cp "$R/deps/lib/libfreetype.so" "$L/"; find "$L" -name '*.a' -delete
@@ -46,7 +52,7 @@ fi
 mkdir -p "$OUT"
 {
   for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 and 0003 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
-           "DXVK 3.2.1|$R/src/dxvk/LICENSE" "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
+           "DXVK 3.2.1|$R/src/dxvk/LICENSE" "vkd3d-proton (LGPL-2.1-or-later; source: $VKD3D_TAG with patches/vkd3d-proton from Medium's repository)|$R/src/vkd3d-proton/LICENSE" "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
     [ -s "${p#*|}" ] || { echo "licence missing: ${p#*|}" >&2; exit 1; }; printf '%s\n\n' "${p%%|*}"; cat "${p#*|}"; printf '\n\n\n'
   done
   find "$RT/src/fex/External" -maxdepth 3 -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' \) | sort | while read -r f; do printf 'Used in FEX: %s\n\n' "$(basename "$(dirname "$f")")"; cat "$f"; printf '\n\n\n'; done

@@ -135,7 +135,8 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     }
 
     @Composable private fun Slide(v: Float, low: Float, high: Float, set: (Float) -> Unit) {
-        var now by remember(v) { mutableFloatStateOf(v) }
+        // One state for good: the gestures below hold on to it.
+        var now by remember { mutableFloatStateOf(v) }; LaunchedEffect(v) { now = v }
         BoxWithConstraints(Modifier.fillMaxWidth().height(42.dp).pointerInput(Unit) { detectTapGestures { now = low + (high - low) * (it.x / size.width).coerceIn(0f, 1f); set(now) } }.pointerInput(Unit) { detectHorizontalDragGestures(onDragEnd = { set(now) }) { c, _ -> now = low + (high - low) * (c.position.x / size.width).coerceIn(0f, 1f) } }) {
             Canvas(Modifier.fillMaxSize()) { val y = size.height / 2; val x = (now - low) / (high - low) * size.width; val h = 4.dp.toPx()
                 drawRoundRect(Color.White.copy(.2f), Offset(0f, y - h / 2), Size(size.width, h), CornerRadius(h)); drawRoundRect(Color.White, Offset(0f, y - h / 2), Size(x, h), CornerRadius(h)); drawCircle(Color.White, 9.dp.toPx(), Offset(x.coerceIn(9.dp.toPx(), size.width - 9.dp.toPx()), y)) }

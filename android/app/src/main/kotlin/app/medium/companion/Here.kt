@@ -106,7 +106,7 @@ object Here {
             val e = runCatching { awake.acquire(6 * 3600_000L); wifi.acquire(); what() }.exceptionOrNull()
             runCatching { wifi.release() }; runCatching { awake.release() }
             ui { if (e == null) arrived = copying; copying = null; if (e != null && !stop) { android.util.Log.i("Medium", "copy: $e"); Shelf.note = (e as? Trouble)?.message ?: t("$name did not get here completely. Start it again: what is here already stays.", "$name ist nicht ganz angekommen. Starte es noch einmal: Was schon da ist, bleibt.") } }
-            busy = false; CopyService.done()
+            busy = false; CopyService.done(); Me.idle()
         }, "medium-copy").start()
     }
     class Trouble(s: String) : IOException(s)

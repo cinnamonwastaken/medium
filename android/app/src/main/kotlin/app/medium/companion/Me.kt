@@ -111,10 +111,15 @@ object Me {
     }
     private val rest = Runnable { if (!Here.busy) Thread { drop() }.start() }
     private val hand = android.os.Handler(android.os.Looper.getMainLooper())
-    fun front(yes: Boolean) { hand.removeCallbacks(rest); if (yes) { asking?.takeIf { step == Step.Open }?.let { a -> Thread { a.close() }.start() }; refresh() } else hand.postDelayed(rest, 30_000) }
+    fun front(yes: Boolean) { hand.removeCallbacks(rest); if (yes) { away = false; asking?.takeIf { step == Step.Open }?.let { a -> Thread { a.close() }.start() }; refresh() } else { away = true; hand.postDelayed(rest, 30_000) } }
+    @Volatile private var away = false
+    /** A download has ended while nobody looks: its line need not stay open. */
+    fun idle() { if (away) Thread { drop() }.start() }
 
     private fun <T> ask(what: (Cm) -> T): T? { if (token == null || ended) return null; val t = token; return try { what(line()).takeIf { token == t } } catch (e: Exception) { android.util.Log.i("Medium", "steam: $e"); null } }
 
+    /** Without the computer the wish list comes from Steam. */
+    fun again() { asked = 0; refresh() }
     /** The library and the wish list; at most every ten minutes. */
     fun refresh() {
         if (token == null || ended || System.currentTimeMillis() - asked < 600_000) return; asked = System.currentTimeMillis()

@@ -10,7 +10,7 @@ import java.io.RandomAccessFile
 import java.util.zip.GZIPInputStream
 
 /**
- * Windows on the phone: Wine, FEX and DXVK travel packed inside the app (ci/build-android-engine.sh) and are unpacked once.
+ * Windows on the phone: Wine, FEX, DXVK and vkd3d-proton travel packed inside the app (ci/build-android-engine.sh) and are unpacked once.
  * `files/engine` is the engine, `files/windows` drive C:, `files/games` the games (drive G:).
  */
 object Windows {
@@ -66,12 +66,13 @@ object Windows {
         val log = File(c.filesDir, "wine.log")
         fun go(vararg w: String) = ProcessBuilder(*w).directory(home(c)).redirectErrorStream(true).redirectOutput(log).apply { environment().putAll(env); environment().remove("DISPLAY") }.start()
         val p = go(env.getValue("WINEANDROIDLOADER"), *what)
-        if (!p.waitFor(180, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); throw IOException("late") }
+        // Older phones need minutes for the first setup; giving up early would start it over each time.
+        if (!p.waitFor(480, java.util.concurrent.TimeUnit.SECONDS)) { p.destroyForcibly(); throw IOException("late") }
         if (p.exitValue() != 0) throw IOException("wineboot ${p.exitValue()}")
         go(env.getValue("WINESERVER"), "-w").waitFor(60, java.util.concurrent.TimeUnit.SECONDS)
     }
 
-    /** Windows' own files are links to the engine: they would take up another gigabyte. DXVK goes in front of Wine's Direct3D. */
+    /** Windows' own files are links to the engine: they would take up another gigabyte. DXVK and vkd3d-proton go in front of Wine's Direct3D. */
     private fun link(c: Context, foreign: Set<String>) {
         val lib = File(engine(c), "arm64-v8a/lib/wine"); val windows = File(home(c), "drive_c/windows")
         fun put(from: File, to: File) { to.delete(); Os.symlink(from.path, to.path) }
@@ -81,6 +82,22 @@ object Windows {
             for (f in File(lib, "dxvk/$dx").listFiles().orEmpty()) if (f.name.endsWith(".dll")) put(f, File(dir, f.name))
         }
     }
+
+    /** Where DirectX 12 writes down why it could not start: Windows' name for the file, and Android's. */
+    const val LOG12 = "C:\\windows\\temp\\medium-d3d12.log"
+    private fun log12(c: Context) = File(home(c), "drive_c/windows/temp/medium-d3d12.log")
+    fun forget12(c: Context) { log12(c).parentFile!!.mkdirs(); log12(c).delete() }
+    fun missing12(c: Context): String? = runCatching { log12(c).useLines { missing12(it) } }.getOrNull()?.let {
+        t("This game needs DirectX 12, but this phone's graphics driver lacks a part of it.\n($it)", "Dieses Spiel braucht DirectX 12, aber dem Grafiktreiber dieses Handys fehlt ein Teil davon.\n($it)") }
+    private val lacks = Regex(":err:\\w+: (.*(?:Lacking support|not supported|Insufficient descriptor|Failed to create Vulkan (?:device|instance)|No physical device).*)")
+    /** The same for DirectX 8 to 11, and for 12 too, which looks for the graphics chip in the same place: DXVK says in Wine's log why it takes none. */
+    fun missing(c: Context): String? = missing12(c) ?: runCatching { File(c.filesDir, "wine.log").useLines { missingDx(it) } }.getOrNull()?.let {
+        t("This phone's graphics driver lacks a part this game needs.\n($it)", "Dem Grafiktreiber dieses Handys fehlt ein Teil, den dieses Spiel braucht.\n($it)") }
+    private val skips = Regex("Skipping: (?:Device does not support required (?:feature|extension) )?'?([^']+?)'?(?: \\(.*)?$")
+    /** Only when no chip was left over: with two of them one may be passed over and all is well. */
+    fun missingDx(log: Sequence<String>): String? { var what: String? = null; for (l in log) { if (what == null) what = skips.find(l)?.groupValues?.get(1)?.trim()?.take(160); if ("No adapters found" in l) return what }; return null }
+    /** The first line of the log in which the driver lacks something. */
+    fun missing12(log: Sequence<String>): String? = log.firstNotNullOfOrNull { lacks.find(it) }?.groupValues?.get(1)?.trim()?.take(160)
 
     fun space(f: File): Long = f.walkBottomUp().onEnter { !java.nio.file.Files.isSymbolicLink(it.toPath()) }.filter { it.isFile }.sumOf { runCatching { Os.lstat(it.path).st_blocks * 512 }.getOrDefault(0L) }
 }

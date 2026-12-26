@@ -75,7 +75,8 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     private app.medium.companion.GameGlass glass;
     private Process process;
     private volatile boolean ending;
-    private final long began = System.currentTimeMillis();
+    /** When the game itself started; 0 before that: setting up Windows is no playing time. */
+    private volatile long began;
     private float screenRate = 60;
     private boolean cursorShown = true;
     private long lastTurn;
@@ -172,7 +173,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
         ending = true;
         String id = getIntent().getStringExtra( EXTRA_ID );
         long stoodStill = stood + (frozen ? System.currentTimeMillis() - frozenAt : 0);
-        long minutes = (System.currentTimeMillis() - began - stoodStill + 30000) / 60000;
+        long minutes = began == 0 ? 0 : (System.currentTimeMillis() - began - stoodStill + 30000) / 60000;
         if (id != null && minutes > 0)
             try ( java.io.FileWriter w = new java.io.FileWriter( new File( getFilesDir(), "played" ), true )) { w.write( id + " " + minutes + "\n" ); }
             catch ( IOException e ) { Log.w( LOGTAG, "playing time not noted", e ); }
@@ -212,26 +213,33 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     }
 
     /** Out of sight the game stands still, as with Pause on the computer: it neither goes on without its player nor empties the battery. */
-    private boolean frozen, playing;
+    private boolean frozen;
+    private volatile boolean playing, away;
     /** Since when, and how long before: that is not playing time. */
     private long frozenAt, stood;
     @Override
     protected void onStop()
     {
         super.onStop();
-        if (playing && !ending) { frozen = true; frozenAt = System.currentTimeMillis(); signal( android.system.OsConstants.SIGSTOP ); }
+        away = true;
+        freeze();
+    }
+    private void freeze()
+    {
+        if (away && playing && !ending && !frozen) { frozen = true; frozenAt = System.currentTimeMillis(); signal( android.system.OsConstants.SIGSTOP ); }
     }
     @Override
     protected void onStart()
     {
         super.onStart();
+        away = false;
         if (frozen) { frozen = false; stood += System.currentTimeMillis() - frozenAt; signal( android.system.OsConstants.SIGCONT ); }
     }
     @Override
     protected void onDestroy()
     {
         super.onDestroy();
-        if (!ending && playing) end();  // no window, no game
+        if (!ending && glass != null) end();  // no window, no game; also while it was still being prepared
     }
 
     @Override
@@ -326,7 +334,9 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
         env.put( "WINESERVER", own + "/libwineserver.so" );
         env.put( "LD_LIBRARY_PATH", lib + ":" + own );
         env.put( "WINEDEBUG", "-all" );
-        env.put( "WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,dxgi=n,b;winemenubuilder.exe=d" );  // DXVK first
+        env.put( "WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,d3d12,d3d12core,dxgi=n,b;winemenubuilder.exe=d" );  // DXVK and vkd3d-proton first
+        env.put( "VKD3D_DEBUG", "err" );
+        env.put( "VKD3D_LOG_FILE", app.medium.companion.Windows.LOG12 );  // read after a game that never showed a picture
         String locale = Locale.getDefault().getLanguage() + "_" + Locale.getDefault().getCountry() + ".UTF-8";
         env.put( "LC_ALL", locale );
         env.put( "LANG", locale );
@@ -343,14 +353,12 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             int wide = Math.max( screen.width(), screen.height() ), high = Math.min( screen.width(), screen.height() );
             desktopHeight = Math.min( high, getIntent().getIntExtra( EXTRA_LINES, 720 ));
             desktopWidth = Math.round( (float)desktopHeight * wide / high / 8 ) * 8;
-            ProcessBuilder stop = new ProcessBuilder( env.get( "WINESERVER" ), "-k" );  // what an earlier start may have left
-            stop.environment().putAll( env );
-            stop.start().waitFor();
             String[] more = getIntent().getStringArrayExtra( EXTRA_ENVIRONMENT );
             if (more != null) for (String e : more) { int i = e.indexOf( '=' ); if (i > 0) env.put( e.substring( 0, i ), e.substring( i + 1 )); }
             app.medium.companion.Windows.INSTANCE.prepare( this, env, text -> { glass.setWaiting( text ); return kotlin.Unit.INSTANCE; } );
             glass.setWaiting( app.medium.companion.ShelfKt.t( "Starting the game", "Das Spiel startet" ));
             openFrames( env );
+            app.medium.companion.Windows.INSTANCE.forget12( this );
             for (Map.Entry<String,String> e : env.entrySet()) setenv( e.getKey(), e.getValue(), true );
             File libs = new File( engine( this ), "arm64-v8a/lib/wine/aarch64-unix" );
             for (String lib : new String[] { "ntdll.so", "win32u.so", "wineandroid.so" }) System.load( new File( libs, lib ).toString() );
@@ -372,12 +380,16 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             wine.directory( folder( program ));  // an app starts in "/", which it may not read
             wine.environment().putAll( env );  // Java hands on a copy made before setenv
             process = wine.start();
+            began = System.currentTimeMillis();
             playing = true;
+            uiHandler.postDelayed( this::freeze, 1500 );  // the player left while it was being prepared
             int code = process.waitFor();
             playing = false;
             Log.i( LOGTAG, "Wine's first process ended with " + code );
             if (ending) return;
-            if (shown) runOnUiThread( this::end );
+            String missing = frames.getLong( 8 ) > 3 ? null : app.medium.companion.Windows.INSTANCE.missing( this );
+            if (missing != null) glass.setTrouble( missing );
+            else if (shown) runOnUiThread( this::end );
             else glass.setTrouble( app.medium.companion.ShelfKt.t( "The game ended right after it started.", "Das Spiel ist gleich nach dem Start wieder ausgegangen." ));
         }
         catch ( Throwable e )

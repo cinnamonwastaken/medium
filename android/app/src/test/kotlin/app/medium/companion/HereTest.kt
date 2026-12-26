@@ -16,6 +16,24 @@ class HereTest {
         assertNull(Programs.best(listOf("readme.txt" to 5L, "setup.exe" to m), "X"))
     }
 
+    @Test fun saysWhatDirectX12Lacks() {
+        assertEquals("Lacking support for transform feedback.", Windows.missing12(sequenceOf("0124:fixme:x: y", "0124:err:vkd3d_init_device_caps: Lacking support for transform feedback.")))
+        assertNull(Windows.missing12(sequenceOf("0124:err:d3d12_command_queue_execute: Command list is not closed.")))
+    }
+
+    @Test fun saysWhatTheDriverLacks() {
+        val skip = "info:    Skipping: Device does not support required feature 'robustBufferAccess2' (extension: VK_EXT_robustness2)"
+        assertEquals("robustBufferAccess2", Windows.missingDx(sequenceOf("info:  Found device: x", skip, "warn:  DXVK: No adapters found. Please check your device filter settings")))
+        // Passed over one graphics chip and took the other: nothing is wrong.
+        assertNull(Windows.missingDx(sequenceOf(skip, "info:  Found device: y")))
+    }
+
+    @Test fun tellsASaleOnce() {
+        fun wish(app: Int, off: Int) = Item(app, "$app", Price("1", "2", off, 0), false, false, "", "", "", 0, true, emptyList(), emptyList(), emptyList())
+        // Steam answered for 1 and 2 only; that 3 was told stays known, that 2 was cheaper once does not.
+        assertEquals(setOf("1:50", "3:20"), Sales.kept(listOf(wish(1, 50), wish(2, 0)), setOf("2:75", "3:20")))
+    }
+
     @Test fun cutsArguments() = assertEquals(listOf("-a", "b c", "", "-d=x y"), Here.words("  -a \"b c\" \"\" -d=\"x y\" "))
 
     @Test fun staysInTheFolder() {

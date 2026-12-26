@@ -91,7 +91,7 @@ object Link {
 
     fun cancel() { offer = null; pairing = false; drop() }
     fun pair(o: Offer) { offer = o; until = System.nanoTime() + 90_000_000_000; refused = 0; pairFailed = false; pairing = true; drop(); start() }
-    fun forget() { home = null; offer = null; Keep.forget(); Shelf.clear(); state = State.None; drop() }
+    fun forget() { home = null; offer = null; Keep.forget(); Shelf.clear(); state = State.None; drop(); Me.again() }
 
     private fun run(mine: Int) {
         var pause = 300L; var closed = 0; var said = false

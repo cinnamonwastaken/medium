@@ -159,7 +159,7 @@ import org.json.JSONObject
             !fits -> t("It needs ${Here.size(n)}, but only ${Here.size(free)} are free on this phone.", "Es braucht ${Here.size(n)}, aber auf diesem Handy sind nur ${Here.size(free)} frei.")
             else -> t("Needs ${Here.size(n)}, ${Here.size(free)} are free.", "Braucht ${Here.size(n)}, ${Here.size(free)} sind frei.") + if (paid) t(" This phone is on mobile data right now.", " Dieses Handy nutzt gerade mobile Daten.") else ""
         }, 15.sp, color = Quiet)
-        if (fits) Words(t("Games that insist on Steam running beside them do not start on the phone, and neither do games that need DirectX 12.", "Spiele, die ein laufendes Steam neben sich verlangen, starten auf dem Handy nicht, ebenso Spiele, die DirectX 12 brauchen."), 13.sp, color = Quiet)
+        if (fits) Words(t("Games that insist on Steam running beside them do not start on the phone. Games that need DirectX 12 start only if the phone's graphics driver can do enough.", "Spiele, die ein laufendes Steam neben sich verlangen, starten auf dem Handy nicht. Spiele, die DirectX 12 brauchen, starten nur, wenn der Grafiktreiber des Handys genug kann."), 13.sp, color = Quiet)
         Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Second(t("Cancel", "Abbrechen")) { Nav.fetching = null }
             if (fits) Main("Download", "tray.and.arrow.down") { Nav.fetching = null; Here.steam(g) }
