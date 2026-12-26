@@ -49,30 +49,8 @@ extension CoverPictures {
     }()
     private nonisolated static func tone(_ cg: CGImage) -> CGColor? { ArtPalette.tint(of: cg).map { NSColor($0).cgColor } }
 
-    private nonisolated(unsafe) static let stickers: [CaseSticker: CGImage] = {
-        var all: [CaseSticker: CGImage] = [:]
-        for s in CaseSticker.allCases {
-            guard let look = s.look, let url = Bundle.main.resourceURL?.appending(path: "Icons/\(look.icon).svg"),
-                  let i = NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: [.ctm: NSAffineTransform(transform: AffineTransform(scale: 8))]),
-                  let shape = canvas(256, 256), let c = canvas(256, 256) else { continue }
-            let r = CGRect(x: 36, y: 36, width: 184, height: 184)
-            func tinted(_ col: CGColor) -> CGImage? {
-                shape.clear(CGRect(x: 0, y: 0, width: 256, height: 256)); shape.setBlendMode(.normal); shape.interpolationQuality = .high
-                shape.draw(i, in: r); shape.setBlendMode(.sourceIn); shape.setFillColor(col); shape.fill(CGRect(x: 0, y: 0, width: 256, height: 256))
-                return shape.makeImage()
-            }
-            // Cut out with a white rim, as stickers are.
-            guard let rim = tinted(CGColor(gray: 1, alpha: 1)), let face = tinted(color(look.color)) else { continue }
-            let full = CGRect(x: 0, y: 0, width: 256, height: 256)
-            for k in 0..<28 { let a = CGFloat(k) / 28 * 2 * .pi; c.draw(rim, in: full.offsetBy(dx: cos(a) * 16, dy: sin(a) * 16)); c.draw(rim, in: full.offsetBy(dx: cos(a) * 8, dy: sin(a) * 8)) }
-            c.draw(face, in: full)
-            all[s] = c.makeImage()
-        }
-        return all
-    }()
-
     /// The front of a case: `picture` is the bare art, w × h.
-    private nonisolated static func dress(_ design: CaseDesign, _ picture: CGImage, name: String?, tint: CGColor?, in c: CGContext, _ w: CGFloat, _ h: CGFloat) {
+    private nonisolated static func dress(_ design: CaseDesign, _ stickers: [Sticker]?, _ picture: CGImage, name: String?, tint: CGColor?, in c: CGContext, _ w: CGFloat, _ h: CGFloat) {
         let all = CGRect(x: 0, y: 0, width: w, height: h), chosen = design.color.map { color($0) }
         let tint = chosen ?? tint ?? CGColor(srgbRed: 0.25, green: 0.3, blue: 0.42, alpha: 1)
         func grey(_ v: CGFloat, _ a: CGFloat = 1) -> CGColor { CGColor(srgbRed: v, green: v, blue: v, alpha: a) }
@@ -183,14 +161,17 @@ extension CoverPictures {
             }
             fill(CGRect(x: side, y: 0, width: h * 0.0035, height: h), grey(boxed ? 0.93 : 1, boxed ? 0.5 : 0.22))
         }
-        if let s = stickers[design.sticker] {
-            let d = w * 0.26
+        func stick(_ kind: String, _ x: CGFloat, _ y: CGFloat, _ d: CGFloat, _ turn: CGFloat) {
+            guard let s = StickerBook.picture(kind) else { return }
             c.saveGState()
-            c.translateBy(x: front.maxX - d * 0.62, y: front.minY + d * 0.62); c.rotate(by: -0.2)
+            c.translateBy(x: x, y: y); c.rotate(by: -turn * .pi / 180)
             c.setShadow(offset: CGSize(width: 0, height: -h * 0.004), blur: h * 0.012, color: grey(0, 0.45))
             c.draw(s, in: CGRect(x: -d / 2, y: -d / 2, width: d, height: d))
             c.restoreGState()
         }
+        if let stickers {
+            for s in stickers { stick(s.kind, w * CGFloat(s.x) / 1000, h * (1 - CGFloat(s.y) / 1000), w * CGFloat(s.size) / 1000, CGFloat(s.turn)) }
+        } else if design.sticker != .none { let d = w * 0.26; stick(design.sticker.rawValue, front.maxX - d * 0.62, front.minY + d * 0.62, w * 0.22, 11) }
         if boxed || design.worn {   // scuffs along the edges, on worn ones scratches too
             var seed: UInt32 = 11
             func random() -> CGFloat { seed = seed &* 1_664_525 &+ 1_013_904_223; return CGFloat(seed) / CGFloat(UInt32.max) }
@@ -240,7 +221,7 @@ extension CoverPictures {
     }
 
     /// `height`: the cover's, in points; drawn for a 2× display. Below the case and its shadow lies its reflection, a part of its own.
-    nonisolated static func draw(_ art: DecodedImage?, wide: Bool, name: String?, height: CGFloat, design: CaseDesign) -> DecodedImage? {
+    nonisolated static func draw(_ art: DecodedImage?, wide: Bool, name: String?, height: CGFloat, design: CaseDesign, stickers: [Sticker]? = nil) -> DecodedImage? {
         let h = height * 2, w = (h * 2 / 3).rounded(), px = h / 330   // measures below: pixels for a cover 330 high
         guard let front = canvas(w, h) else { return nil }
         // Whole pixels, whatever the size: else a cover shifts a little when its sharp picture arrives.
@@ -277,7 +258,7 @@ extension CoverPictures {
                 NSGraphicsContext.restoreGraphicsState()
             }
         }
-        if let picture = front.makeImage() { dress(design, picture, name: name, tint: art.flatMap { tone($0.cg) }, in: front, w, h) }
+        if let picture = front.makeImage() { dress(design, stickers, picture, name: name, tint: art.flatMap { tone($0.cg) }, in: front, w, h) }
         // The fold where the front opens.
         if !design.spine, design.style == .plain || design.style == .console, let fold = gradient([(0, 1, 0.3), (0.5, 0, 0.3), (1, 0, 0)]) {
             front.drawLinearGradient(fold, start: .zero, end: CGPoint(x: 11 * px, y: 0), options: [])

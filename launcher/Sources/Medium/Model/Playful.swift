@@ -79,10 +79,10 @@ struct SecretCode {
     mutating func forget() { pressed = [] }
 }
 
-/// Seven clicks, each soon after the last.
+/// Three clicks, each soon after the last.
 struct QuickTaps {
-    static let needed = 7, pause = 0.5
-    private var count = 0
+    static let needed = 3, pause = 1.2
+    private(set) var count = 0
     private var last: TimeInterval = -.infinity
 
     mutating func tap(at now: TimeInterval) -> Bool {

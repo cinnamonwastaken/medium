@@ -73,6 +73,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
     }
 
+    func application(_ app: NSApplication, open urls: [URL]) { Arrivals.shared.take(urls) }
+
     /// Without this macOS shows nothing while Medium is in front.
     nonisolated func userNotificationCenter(_ c: UNUserNotificationCenter, willPresent n: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
 

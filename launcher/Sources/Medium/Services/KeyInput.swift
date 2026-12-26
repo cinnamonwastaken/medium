@@ -33,6 +33,8 @@ final class KeyInput {
     private(set) var leads = false
     /// The panel of the keys lies on a control, not on a list that moves its own choice.
     var onControl = false
+    /// Something was picked up with the keys: the arrows move it instead of the choice.
+    @ObservationIgnored var carried: ((KeyStep) -> Bool)?
     /// Counts what was pressed, so that nothing chooses for the user after they went on.
     @ObservationIgnored private(set) var presses = 0
     func used() {

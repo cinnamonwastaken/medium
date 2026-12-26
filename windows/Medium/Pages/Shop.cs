@@ -155,15 +155,16 @@ public sealed class WishPage : Page
         var all = (items ?? []).OrderByDescending(i => i.Price?.Discount > 0).ToList();
         var says = string.Join("|", all.Select(i => $"{i.Id} {i.PriceText} {i.Price?.Discount} {i.Name}"));
         if (says == shown && (all.Count == 0 || grid.Children.Count > 0)) return;   // the same as before: nothing to build
-        shown = says;
+        shown = "";   // only a list that stands complete is kept: a second look in the middle of it would find half of it
         if (grid.Children.Count == 0 && IsVisible) grid.Appear();
         grid.Children.Clear();
         foreach (var (i, n) in all.Select((i, n) => (i, n)))
         {
             // First what can be seen, then a few at a time.
-            if (n >= 16 && n % 4 == 0) { await Task.Delay(20); await Window.Calm(); if (mine != asked) { shown = ""; return; } }
+            if (n >= 16 && n % 4 == 0) { await Task.Delay(20); await Window.Calm(); if (mine != asked) return; }
             grid.Children.Add(Tiles.Wide(i).With(t => t.Margin = new(0, 0, 20, 26)));
         }
+        shown = says;
         Window.Settle(this);
     }
     private string shown = "";

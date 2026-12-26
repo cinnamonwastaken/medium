@@ -54,7 +54,7 @@ if "--unwrapped" in sys.argv:
 r = subprocess.run(["plutil", "-convert", "xml1", "-o", "-", str(EN)], capture_output=True)
 if r.returncode: sys.exit(r.stdout.decode() + r.stderr.decode())
 english = plistlib.loads(r.stdout)
-missing = sorted(set(keys) - set(english)); unused = sorted(set(english) - set(keys))
+missing = sorted(set(keys) - set(english)); unused = sorted(k for k in set(english) - set(keys) if re.search(r"[^\W\d_]", re.sub(r"%(lld|@|lf)", "", k)))   # quotation marks alone count too
 wrong = [k for k in keys if k in english and placeholders(k) != placeholders(english[k])]
 for name, items in (("missing", missing), ("unused", unused), ("placeholders differ", wrong)):
     for k in items: print(f"{name}: {k!r}", *(keys.get(k, [])[:1]))

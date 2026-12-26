@@ -330,8 +330,9 @@ private struct CatalogGames: View {
             if c.rule == nil { Button("Spiele auswählen", icon: "plus") { filling = true }.buttonStyle(SoftButtonStyle()) }
             ArtCircleMenu(title: L("Sammlung bearbeiten"), systemImage: "ellipsis", items: [
                 ArtMenuItem(title: L("Umbenennen …")) { newName = c.name; renaming = true },
+                ArtMenuItem(title: L("Teilen …")) { nav.share(c, store) },
                 ArtMenuItem(title: L("Sammlung löschen …")) { deleting = c },
-            ])
+            ].filter { !store.family.isOn || $0.title != L("Teilen …") })
         } else if item == .allGames {
             IconButton(title: L("Eine Windows-.exe zur Mediathek hinzufügen (⌘O)"), symbol: "plus") { nav.showAddGame = true }
         }

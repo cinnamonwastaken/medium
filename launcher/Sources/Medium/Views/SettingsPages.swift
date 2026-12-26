@@ -124,6 +124,10 @@ struct LookSettings: View {
     @State private var arranges = false
     @State private var designs = false
     @State private var naming = false
+    @State private var renaming: LookTheme?
+    @State private var editing: LookTheme?
+    @State private var dropping: LookTheme?
+    @Environment(Navigation.self) private var nav
     @State private var picking = false
     @AppStorage(Preferences.Key.backdropOwn) private var picture = ""
     @State private var asks = false
@@ -140,8 +144,19 @@ struct LookSettings: View {
             HStack {
                 Text("Themes").font(.ui(15, .semibold))
                 Spacer()
-                if now == nil { Button("Diesen Look speichern …") { naming = true }.buttonStyle(SoftButtonStyle()) }
-                else if let now, all.saved.contains(now) { Button("„\(now.title)“ löschen") { all.drop(now) }.buttonStyle(SoftButtonStyle()) }
+                if let now {
+                    if all.saved.contains(now) { Button("Bearbeiten …") { editing = now }.buttonStyle(SoftButtonStyle()) }
+                    if !store.family.isOn { Button("Teilen …") { nav.sending = Parcel(kind: .look, title: now.title, design: now.design, shelf: now.shelf) }.buttonStyle(SoftButtonStyle()) }
+                    if all.saved.contains(now) {
+                        ArtCircleMenu(title: L("Mehr"), systemImage: "ellipsis", items: [
+                            ArtMenuItem(title: L("Umbenennen …")) { renaming = now },
+                            ArtMenuItem(title: L("Look löschen …")) { dropping = now },
+                        ])
+                    }
+                } else {
+                    if let old = all.saved.first(where: { $0.title == all.base }) { Button("In „\(old.title)“ übernehmen") { Haptics.snap(); withAnimation(.smooth(duration: 0.25)) { all.change(old) } }.buttonStyle(SoftButtonStyle()) }
+                    Button("Diesen Look speichern …") { naming = true }.buttonStyle(SoftButtonStyle())
+                }
             }
             .frame(height: 32)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 6), spacing: 10) { ForEach(themes) { theme($0) } }.padding(.leading, -8)
@@ -149,8 +164,11 @@ struct LookSettings: View {
         .task(id: all.saved.map(\.id)) { await draw() }
         SettingsCard {
             SettingsRow(title: L("Hüllen und Discs"), text: L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Mehr“.")) { Button("Gestalten …") { designs = true }.buttonStyle(SoftButtonStyle()) }
-            if !all.own.isEmpty {
-                SettingsRow(title: L("Eigene Hüllen: \(all.own.count)")) { Button("Alle zurücksetzen …") { asks = true }.buttonStyle(SoftButtonStyle()) }
+            if !store.family.isOn {
+                SettingsRow(title: L("Von einem Freund"), text: L("Looks, Hüllen, Spiele und Sammlungen kommen als verpackte Disc.")) { Button("Öffnen …") { nav.receiving = true }.buttonStyle(SoftButtonStyle()) }
+            }
+            if !all.own.isEmpty || !all.stickers.isEmpty {
+                SettingsRow(title: L("Eigene Hüllen: \(Set(all.own.keys).union(all.stickers.keys).count)")) { Button("Alle zurücksetzen …") { asks = true }.buttonStyle(SoftButtonStyle()) }
             }
             SettingsRow(title: L("Spiegelung")) { ChoiceChips(selection: shelf(\.floor), choices: Shelf.Floor.allCases.map { ($0, $0.title) }) }
             SettingsRow(title: L("Abstand")) { ChoiceChips(selection: shelf(\.spacing), choices: Shelf.Spacing.allCases.map { ($0, $0.title) }) }
@@ -173,6 +191,11 @@ struct LookSettings: View {
         }
         .sheet(isPresented: $arranges) { HomeOrderSheet() }
         .sheet(isPresented: $naming) { ThemeNameSheet() }
+        .sheet(item: $renaming) { ThemeNameSheet(old: $0) }
+        .sheet(item: $editing) { DesignSheet(look: $0) }
+        .confirmationDialog("Look „\(dropping?.title ?? "")“ löschen?", isPresented: Binding { dropping != nil } set: { if !$0 { dropping = nil } }, presenting: dropping) { t in
+            Button("Löschen", role: .destructive) { all.drop(t) }
+        } message: { _ in Text("Dein Regal bleibt, wie es gerade aussieht.") }
         .picksFile(isPresented: $picking, kinds: ["jpg", "jpeg", "png", "heic", "webp", "tiff"], title: L("Eigenes Bild")) { url in
             Task {
                 do {
@@ -228,16 +251,22 @@ struct LookSettings: View {
 
 private struct ThemeNameSheet: View {
     @Environment(\.dismiss) private var dismiss
+    var old: LookTheme?
     @State private var name = ""
     private var good: String { String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24)) }
 
     var body: some View {
-        SheetFrame(L("Look speichern"), subtitle: L("Hüllen, Discs und wie sie stehen."), width: 420) {
+        SheetFrame(old == nil ? L("Look speichern") : L("Look umbenennen"), subtitle: L("Hüllen, Discs und wie sie stehen."), width: 420) {
             PlainTextField(title: L("Name"), prompt: L("Mein Look"), text: $name, starts: true)
         } footer: {
             Button("Abbrechen") { dismiss() }.buttonStyle(SoftButtonStyle())
-            Button("Speichern") { Designs.shared.save(as: good.isEmpty ? L("Mein Look") : good); dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+            Button("Speichern") {
+                let n = good.isEmpty ? old?.title ?? L("Mein Look") : good
+                if let old { Designs.shared.change(old, to: n) } else { Designs.shared.save(as: n) }
+                dismiss()
+            }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
         }
+        .onAppear { if let old { name = old.title } }
     }
 }
 

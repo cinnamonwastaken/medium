@@ -139,6 +139,12 @@ struct LookTheme: Identifiable, Equatable {
         self.init(id: "own " + line, title: w[2], design: d, shelf: s)
     }
 
+    /// The name, or the same one with a number when somebody already has it.
+    static func free(_ name: String, taken: (String) -> Bool) -> String {
+        guard taken(name) else { return name }
+        return (2...).lazy.map { "\(name) \($0)" }.first { !taken($0) }!
+    }
+
     @MainActor static var all: [LookTheme] { [
         LookTheme(id: "original", title: "Medium", design: CaseDesign(), shelf: Shelf()),
         LookTheme(id: "console", title: L("Konsole"), design: CaseDesign(style: .console, color: 0x2F6BDE, finish: .gloss), shelf: Shelf()),
@@ -155,9 +161,13 @@ final class Designs {
     static let shared = Designs()
     private(set) var common: CaseDesign
     private(set) var own: [String: CaseDesign]
+    /// What the user has put on single cases. An empty list: there is nothing on this one, not even the sticker all others have.
+    private(set) var stickers: [String: [Sticker]]
     private(set) var shelf: Shelf
     /// Themes the user has saved.
     private(set) var saved: [LookTheme]
+    /// The saved theme used last: what is changed afterwards can go back into it.
+    private(set) var base: String?
     @ObservationIgnored private let store: UserDefaults
 
     init(_ store: UserDefaults = .standard) {
@@ -167,7 +177,9 @@ final class Designs {
             common = CaseDesign(style: store.string(forKey: "caseStyle").flatMap(CaseStyle.init) ?? .plain, disc: store.string(forKey: "discStyle").flatMap(DiscStyle.init) ?? .printed)
         }
         own = (store.dictionary(forKey: "caseDesigns") as? [String: String] ?? [:]).compactMapValues(CaseDesign.init(code:))
+        stickers = (store.dictionary(forKey: "caseStickers") as? [String: String] ?? [:]).mapValues { Sticker.read($0) }
         saved = (store.stringArray(forKey: "lookThemes") ?? []).compactMap(LookTheme.init(line:))
+        base = store.string(forKey: "lookBase")
         func read<T: RawRepresentable>(_ k: String, _ other: T) -> T where T.RawValue == String { store.string(forKey: k).flatMap(T.init) ?? other }
         let s = Shelf()
         shelf = Shelf(floor: read("shelfFloor", s.floor), spacing: read("shelfSpacing", s.spacing), lean: read("shelfLean", s.lean), spin: read("shelfSpin", s.spin), showsDisc: store.object(forKey: "shelfDisc") as? Bool ?? true)
@@ -176,13 +188,25 @@ final class Designs {
     static func key(_ appID: Int?, _ name: String) -> String { appID.map { "steam:\($0)" } ?? "name:\(name)" }
     func of(_ e: CatalogEntry) -> CaseDesign { own[Self.key(e.appID, e.name)] ?? common }
 
+    /// nil: none of its own.
+    func stickers(of e: CatalogEntry) -> [Sticker]? { stickers[Self.key(e.appID, e.name)] }
+    func set(stickers all: [Sticker]?, for key: String) {
+        guard stickers[key] != all else { return }
+        stickers[key] = all; store.set(stickers.mapValues(Sticker.text), forKey: "caseStickers"); CoverPictures.shared.clear()
+    }
+    /// The user has thrown one of the own pictures away: it comes off every case.
+    func peel(_ kind: String) {
+        stickers = stickers.mapValues { $0.filter { $0.kind != kind } }
+        store.set(stickers.mapValues(Sticker.text), forKey: "caseStickers"); CoverPictures.shared.clear()
+    }
+
     func set(_ d: CaseDesign) { guard d != common else { return }; common = d; store.set(d.code, forKey: "caseDesign"); CoverPictures.shared.clear() }
     /// nil: like all others again.
     func set(_ d: CaseDesign?, for key: String) {
         guard own[key] != d else { return }
         own[key] = d; store.set(own.mapValues(\.code), forKey: "caseDesigns"); CoverPictures.shared.clear()
     }
-    func forgetOwn() { own = [:]; store.removeObject(forKey: "caseDesigns"); CoverPictures.shared.clear() }
+    func forgetOwn() { own = [:]; stickers = [:]; store.removeObject(forKey: "caseDesigns"); store.removeObject(forKey: "caseStickers"); CoverPictures.shared.clear() }
     func set(_ s: Shelf) {
         guard s != shelf else { return }
         shelf = s
@@ -192,9 +216,24 @@ final class Designs {
     /// Saves what stands on the shelf now. The same name replaces the older one.
     func save(as name: String) {
         guard let t = LookTheme(line: LookTheme(id: "", title: name, design: common, shelf: shelf).line) else { return }
-        saved.removeAll { $0.title == name }; saved.append(t); keep()
+        saved.removeAll { $0.title == name }; saved.append(t); keep(); stand(on: t)
     }
-    func drop(_ t: LookTheme) { saved.removeAll { $0.id == t.id }; keep() }
+    /// Puts what stands on the shelf now into a saved theme, or gives it another name. It keeps its place.
+    func change(_ t: LookTheme, to name: String? = nil) {
+        guard let i = saved.firstIndex(where: { $0.id == t.id }) else { return }
+        let free = LookTheme.free(name ?? t.title) { n in saved.contains { $0.id != t.id && $0.title == n } }
+        guard let new = LookTheme(line: LookTheme(id: "", title: free, design: common, shelf: shelf).line) else { return }
+        saved[i] = new; keep(); stand(on: new)
+    }
+    /// One from somebody else. It never replaces an own one.
+    @discardableResult func add(_ name: String, _ design: CaseDesign, _ s: Shelf) -> LookTheme? {
+        if let t = (LookTheme.all + saved).first(where: { $0.design == design && $0.shelf == s }) { return t }
+        guard let t = LookTheme(line: LookTheme(id: "", title: LookTheme.free(name) { n in (LookTheme.all + saved).contains { $0.title == n } }, design: design, shelf: s).line) else { return nil }
+        saved.append(t); keep()
+        return t
+    }
+    func drop(_ t: LookTheme) { saved.removeAll { $0.id == t.id }; keep(); if base == t.title { stand(on: nil) } }
+    private func stand(on t: LookTheme?) { base = t.flatMap { t in saved.contains { $0.id == t.id } ? t.title : nil }; store.set(base, forKey: "lookBase") }
     private func keep() { store.set(saved.map(\.line), forKey: "lookThemes") }
-    func use(_ t: LookTheme) { set(t.design); set(t.shelf) }
+    func use(_ t: LookTheme) { set(t.design); set(t.shelf); stand(on: t) }
 }

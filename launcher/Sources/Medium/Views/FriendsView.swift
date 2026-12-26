@@ -3,6 +3,7 @@ import SwiftUI
 /// Who is online on Steam and what they play.
 struct FriendsView: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
     @State private var signsIn = false
     @State private var chosen: SteamFriend?
     @State private var text = ""
@@ -21,6 +22,7 @@ struct FriendsView: View {
                     }
                     Spacer(minLength: 0)
                     if shop.friends.count > 8 || !text.isEmpty { PlainTextField(title: L("Suchen"), prompt: L("Freund oder Spiel"), text: $text).frame(width: 240) }
+                    if !store.family.isOn { Button("Von einem Freund …", icon: "tray.and.arrow.down") { nav.receiving = true }.buttonStyle(SoftButtonStyle()).help("Eine Disc auspacken, die dir ein Freund geschickt hat") }
                 }
                 if !store.hasSteamSignIn {
                     VStack(spacing: 22) {

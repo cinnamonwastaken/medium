@@ -88,7 +88,8 @@ import LocalAuthentication
             if bedtime, bedFrom != bedTo {
                 let c = calendar.dateComponents([.hour, .minute], from: now), m = (c.hour ?? 0) * 60 + (c.minute ?? 0)
                 let asleep = bedFrom < bedTo ? (bedFrom..<bedTo).contains(m) : m >= bedFrom || m < bedTo
-                let till = asleep ? max(Int(lateUntil.timeIntervalSince(now) / 60), 0) : (bedFrom - m + 1440) % 1440
+                // Time a parent added counts past the bedtime too, also when they gave it before that.
+                let till = max(Int(lateUntil.timeIntervalSince(now) / 60), asleep ? 0 : (bedFrom - m + 1440) % 1440)
                 if till < out?.0 ?? .max { out = (till, .bedtime) }
             }
             return out

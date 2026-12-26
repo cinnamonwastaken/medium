@@ -58,7 +58,7 @@ public static class SteamAccount
         Secrets.Write("steam-refresh", null);
         Secrets.Write("steam-access", null);
         Settings.Now.SteamId = Settings.Now.SteamAccount = "";
-        DropOwned(); WishPage.Forget();
+        DropOwned(); WishPage.Forget(); FriendsPage.Forget();
         Settings.Save();
     }
 
@@ -133,8 +133,15 @@ public static class SteamAccount
         })];
 
     /// <summary>State: 0 playing, 1 online, 2 away, 3 offline.</summary>
-    public sealed record Friend(string Id, string Name, int State, string? Avatar, string? Game, long? App, long Seen);
-    /// <summary>For a paired phone. Who plays first, then who is online, then by when they were last seen.</summary>
+    public sealed record Friend(string Id, string Name, int State, string? Avatar, string? Game, long? App, long Seen)
+    {
+        public string Note => State switch
+        {
+            0 => Game ?? Text.L("Spielt gerade", "Playing"), 1 => "Online", 2 => Text.L("Abwesend", "Away"),
+            _ => Seen is > 86400 and < 253402300799 ? Text.Last(DateTimeOffset.FromUnixTimeSeconds(Seen).LocalDateTime, DateTime.Now) : "Offline"
+        };
+    }
+    /// <summary>Who plays first, then who is online, then by when they were last seen.</summary>
     public static async Task<List<Friend>?> Friends()
     {
         var who = User;
@@ -159,6 +166,30 @@ public static class SteamAccount
         return new Friend(a.At("public_data", "steamid").Str()!, a.At("public_data", "persona_name").Str()!, name is not null || app is not null ? 0 : state == 0 ? 3 : state is 3 or 4 ? 2 : 1, avatar, name, app,
             a.At("private_data", "last_seen_online").Int() ?? a.At("private_data", "last_logoff_time").Int() ?? 0);
     })];
+
+    public sealed record Played(int Id, string Name, int Minutes, int Recent);
+    /// <summary>Games: most played first; null when the friend keeps them to themselves.</summary>
+    public sealed record Profile(int? Level, List<Played>? Games);
+    public sealed record SharedGame(Game Game, int Mine, int Theirs);
+    /// <summary>null: Steam could not be asked, which is not the same as a friend who shows no games.</summary>
+    public static async Task<Profile?> ProfileOf(string id)
+    {
+        var who = User;
+        if (await Token().ConfigureAwait(false) is not { } t) return null;
+        var level = Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/", ("access_token", t), ("steamid", id)));
+        var games = await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/", ("access_token", t), ("steamid", id), ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json"))).ConfigureAwait(false);
+        var up = await level.ConfigureAwait(false);
+        return games is null || !SignedIn || User != who ? null : new((int?)up.At("response", "player_level").Int(), ParseGames(games));
+    }
+    public static List<Played>? ParseGames(JsonNode? root) => root.At("response", "games") is not JsonArray list ? null
+        : [.. list.List().Where(g => g.At("appid").Int() > 0).Select(g => new Played((int)g.At("appid").Int()!, g.At("name").Str() ?? $"App {g.At("appid").Int()}", (int)(g.At("playtime_forever").Int() ?? 0), (int)(g.At("playtime_2weeks").Int() ?? 0)))
+            .OrderByDescending(g => g.Minutes).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
+    /// <summary>Games both have, the ones both spent time on first.</summary>
+    public static List<SharedGame> Shared(IEnumerable<Game> mine, IEnumerable<Played> theirs)
+    {
+        var own = mine.Where(g => g is { Store: Store.Steam, Owned: true, SteamId: not null }).GroupBy(g => g.SteamId!.Value).ToDictionary(g => g.Key, g => g.First());
+        return [.. theirs.Where(t => own.ContainsKey(t.Id)).Select(t => new SharedGame(own[t.Id], own[t.Id].Minutes, t.Minutes)).OrderByDescending(g => Math.Min(g.Mine, g.Theirs)).ThenByDescending(g => (long)g.Mine + g.Theirs).ThenBy(g => g.Game.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
 
     /// <summary>The wish list in the user's own order.</summary>
     public static async Task<int[]?> Wishes()

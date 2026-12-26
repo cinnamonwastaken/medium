@@ -65,6 +65,7 @@ private struct GamePage: View {
             HStack(spacing: 10) {   // one group: they never part when the window is small
             ArtCircleButton(title: game.favorite ? L("Aus Favoriten entfernen") : L("Zu Favoriten hinzufügen"),
                             systemImage: game.favorite ? "star.fill" : "star") { game.favorite.toggle() }
+            CustomizeButton(entry: store.entry(game), game: game) { choosingCover = true }
             if store.family.isOn {   // the age stands beside Play and needs the room
                 ArtCircleButton(title: L("Spieleinstellungen (⌘I)"), systemImage: "slider.horizontal.3") { nav.showGameSettings = true }
             } else {
@@ -73,8 +74,7 @@ private struct GamePage: View {
             }
             if let id = steamID, !store.family.isOn { SteamLinksMenu(appID: id) }
             MoreActionsMenu(appID: steamID, folder: folder,
-                            log: store.logURL(game), game: game,
-                            chooseCover: { choosingCover = true }) { confirmUninstall = true }
+                            log: store.logURL(game), game: game) { confirmUninstall = true }
             }
         } content: {
             status

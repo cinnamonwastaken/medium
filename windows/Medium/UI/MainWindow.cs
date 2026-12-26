@@ -271,6 +271,18 @@ public sealed class MainWindow : Window
     }
     public void ComeForward() { if (WindowState == WindowState.Minimized) WindowState = BigPicture ? WindowState.FullScreen : settled; Activate(); }
 
+    private string? arrived;
+    /// <summary>A friend's disc came by a link or a file. It waits until nothing else covers Medium; the newest one counts.</summary>
+    public async void Arrive(string text)
+    {
+        var waits = arrived is not null; arrived = text;
+        if (waits) return;
+        while (!Settings.Now.Introduced || starts || over.Children.Any(c => c is Opening or Introduction or LaunchView) || !IsVisible) await Task.Delay(200);
+        text = arrived; arrived = null;
+        if (over.Children.LastOrDefault() is ParcelDialog or OpenDialog) ((Dialog)over.Children[^1]).Close();
+        Show(Parcel.Read(text, out var broken) is { } p ? new ParcelDialog(p) : new OpenDialog(OpenDialog.Words(broken)));
+    }
+
     // MARK: Pages
 
     public void Go(Page next)
@@ -303,7 +315,7 @@ public sealed class MainWindow : Window
     private Page PlaceOf(string name)
     {
         if (places.TryGetValue(name, out var p)) { if (!p.Stale) return p; if (p != page) pages.Children.Remove(p); }
-        return places[name] = name switch { "library" => new LibraryPage(), "shop" => new ShopPage(), _ => new WishPage() };
+        return places[name] = name switch { "library" => new LibraryPage(), "shop" => new ShopPage(), "friends" => new FriendsPage(), _ => new WishPage() };
     }
     /// <summary>Gives the waiting pages away, e.g. their pictures while a game runs.</summary>
     private void Drop() { preparing++; foreach (var p in places.Values) if (p != page) pages.Children.Remove(p); places.Clear(); }
@@ -311,7 +323,7 @@ public sealed class MainWindow : Window
     {
         var mine = ++preparing;
         await Task.Delay(after);
-        foreach (var name in new[] { "library", "shop", "wishes" })
+        foreach (var name in new[] { "library", "shop", "wishes", "friends" })
         {
             await Calm();
             if (mine != preparing || !Library.Now.Loaded || WindowState == WindowState.Minimized) return;
@@ -374,7 +386,7 @@ public sealed class MainWindow : Window
     }
 
     /// <summary>The places in the order of the bar: a page comes from the side where its word stands.</summary>
-    private static int Order(Page p) => p switch { HomePage => 0, LibraryPage => 1, ShopPage => 2, WishPage => 3, SearchPage => 4, SettingsPage => 5, _ => 6 };
+    private static int Order(Page p) => p switch { HomePage => 0, LibraryPage => 1, ShopPage => 2, WishPage => 3, FriendsPage => 4, SearchPage => 5, SettingsPage => 6, _ => 7 };
     /// <summary>Ends the change of pages that is on its way.</summary>
     private Action? swap;
 
@@ -480,14 +492,21 @@ public sealed class MainWindow : Window
         try { wrong = await global::Medium.Launcher.Now.Play(g); } finally { starts = false; }
         if (wrong is not null) { if (wrong != "") Say(L("Das hat nicht geklappt", "That did not work"), wrong); return; }
         if (runs) return;
+        ShowLaunch(g);
+    }
+    /// <summary>The case leaves the page for the start and is back when that is over.</summary>
+    internal void ShowLaunch(Game g)
+    {
         var chosen = KeyCursor.Current;
         KeyCursor.Choose(null);
-        over.Children.Add(new LaunchView(g, v =>
+        var case_ = page is GamePage { Case: { } c } p && p.Subject?.Id == g.Id ? c : null; var flow = page == home ? home.Flow : null;
+        var from = case_?.Give() ?? flow?.Give(g);
+        over.Children.Add(new LaunchView(g, from, v =>
         {
             over.Children.Remove(v); PaintHints();
             // The keys go on where they were, not at the page's first game.
             if (KeyCursor.Active && KeyCursor.Current is null && chosen is { IsEffectivelyVisible: true } && chosen.GetVisualRoot() is not null) KeyCursor.Choose(chosen, false);
-        })); PaintHints();
+        }, () => { case_?.Return(); if (from is not null) flow?.Take(null); })); PaintHints();
     }
     private void GameChanged()
     {
@@ -511,7 +530,7 @@ public sealed class MainWindow : Window
         var g = new Bar();
         Border? line = null;
         var tabs = Kit.Row(4);
-        foreach (var (id, name) in new[] { ("home", L("Übersicht", "Home")), ("library", L("Mediathek", "Library")), ("shop", "Shop"), ("wishes", L("Wunschliste", "Wishlist")) })
+        foreach (var (id, name) in new[] { ("home", L("Übersicht", "Home")), ("library", L("Mediathek", "Library")), ("shop", "Shop"), ("wishes", L("Wunschliste", "Wishlist")), ("friends", L("Freunde", "Friends")) })
         {
             var here = page?.Tab == id;
             var word = Kit.T(name, 14, FontWeight.SemiBold, here ? 1 : 0.72);
@@ -651,7 +670,7 @@ public sealed class MainWindow : Window
     private void Heart() { if (page?.Pointed is { } g) { if (g.Owned) Library.Now.Favorite(g); else if (g.SteamId is { } id) Library.Now.Wish(id); PaintHints(); } }
     private void NextTab(int by)
     {
-        string[] all = ["home", "library", "shop", "wishes"];
+        string[] all = ["home", "library", "shop", "wishes", "friends"];
         var i = Array.IndexOf(all, page?.Tab ?? "home");
         Place(all[(i + by + all.Length) % all.Length]);
     }
@@ -660,7 +679,8 @@ public sealed class MainWindow : Window
     private bool Coded(CodeKey k)
     {
         if (page != home || over.Children.Count > 0) { code.Forget(); return false; }
-        if (!code.Take(k)) return false;
+        // From the third right key on the covers nod: somebody is on to something.
+        if (!code.Take(k)) { if (code.Matched >= 3) home.Flow.Nod(code.Matched); return false; }
         home.Lives(); return true;
     }
     private static CodeKey CodeOf(Way w) => w switch { Way.Left => CodeKey.Left, Way.Right => CodeKey.Right, Way.Up => CodeKey.Up, _ => CodeKey.Down };

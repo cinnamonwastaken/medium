@@ -909,14 +909,14 @@ struct ArtCircleMenu: View {
 }
 
 /// The AppKit view behind a button, so its menu opens at the button (also with the keyboard).
-private struct AnchorView: NSViewRepresentable {
+struct AnchorView: NSViewRepresentable {
     @MainActor final class Box { weak var view: NSView? }
     var box: Box
     func makeNSView(context: Context) -> NSView { let v = NSView(); box.view = v; return v }
     func updateNSView(_ v: NSView, context: Context) { box.view = v }
 }
 
-@MainActor private enum ArtMenuPopup {
+@MainActor enum ArtMenuPopup {
     final class Target: NSObject {
         let action: () -> Void
         init(_ action: @escaping () -> Void) { self.action = action }

@@ -90,12 +90,14 @@ public sealed class LibraryPage : Page
         var lib = Library.Now;
         if (kinds.All(k => k.Item1 != filter)) filter = "all";
         var title = Kit.Row(14, Kit.Title(L("Mediathek", "Library")), count.With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(0, 0, 0, 6); }));
-        var add = Kit.Button(L("Programm hinzufügen", "Add a Program"), "plus", Look.Soft, Pick.Program, 13.5); add.HorizontalAlignment = HorizontalAlignment.Right;
+        var add = Kit.Button(L("Programm hinzufügen", "Add a Program"), "plus", Look.Soft, Pick.Program, 13.5); var from = Kit.Button(L("Von einem Freund", "From a Friend"), "tray.and.arrow.down", Look.Soft, () => Window.Show(new OpenDialog()), 13.5);
+        var right = Kit.Row(10, from, add); right.HorizontalAlignment = HorizontalAlignment.Right;
         var choices = new WrapPanel { Children = { Kit.Choice(kinds, filter, f => { filter = f; list!.Jump(0); Fill(); grid!.Appear(); }).Margin(0, 0, 14, 8), Kit.Choice<string>([("recent", L("Zuletzt", "Recent")), ("name", "A–Z"), ("time", L("Spielzeit", "Playtime"))], order, o => { order = o; Fill(); grid!.Appear(); }).Margin(0, 0, 0, 8) } };
-        choices.Children.Add(drop.Margin(0, 0, 0, 8));
+        choices.Children.Add(give.Margin(0, 0, 0, 8)); choices.Children.Add(drop.Margin(0, 0, 0, 8));
+        give.Press = () => { if (lib.Mine.Collections.FirstOrDefault(c => "c:" + c.Name == filter) is { } c && c.Games.Select(id => lib[id]).OfType<Game>().ToList() is { Count: > 0 } some) Window.Show(new SendDialog(new(ParcelKind.List) { Title = c.Name, Games = [.. some.Select(Parcel.Of)] })); };
         drop.Press = () => Window.Show(new Dialog(L("Sammlung löschen?", "Delete the collection?"), Kit.T(L("Die Spiele darin bleiben in deiner Mediathek.", "The games in it stay in your library."), 14, FontWeight.Normal, 0.85, true),
             (L("Löschen", "Delete"), () => { var name = filter[2..]; filter = "all"; lib.Drop(name); Window.Renew(); }), (L("Abbrechen", "Cancel"), null)));
-        head.Children.Add(new Panel { Children = { title, add } }); head.Children.Add(choices); head.Children.Add(none);
+        head.Children.Add(new Panel { Children = { title, right } }); head.Children.Add(choices); head.Children.Add(none);
         var box = new StackPanel { Margin = new(48, 84, 48, 60) };
         list = new Scroller(box);
         grid = new TileGrid(list, () => 84 + head.Bounds.Height + 14);
@@ -104,6 +106,9 @@ public sealed class LibraryPage : Page
         Fill();
     }
     private readonly Tap drop = Kit.Button(L("Sammlung löschen", "Delete Collection"), "trash", Look.Bare, () => { }, 13);
+    private readonly Tap give = Kit.Button(L("Teilen …", "Share…"), "person.2", Look.Bare, () => { }, 13);
+    /// <summary>The page with this collection chosen.</summary>
+    public static LibraryPage At(string collection) { filter = "c:" + collection; return new(); }
     public override Page Fresh() => new LibraryPage();
     private bool been;
     public override void Came() { Library.Now.Changed += Fill; if (been) Fill(); been = true; }
@@ -114,7 +119,7 @@ public sealed class LibraryPage : Page
         var some = lib.Games.Where(g => filter switch { "all" => true, "installed" => g.Installed, "hearts" => lib.IsFavorite(g), "new" => g is { Minutes: 0, LastPlayed: null }, ['c', ':', .. var name] => lib.Mine.Collections.Any(c => c.Name == name && c.Games.Contains(g.Id)), _ => g.Store.ToString() == filter });
         var all = (order switch { "name" => some.OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase), "time" => some.OrderByDescending(g => g.Minutes), _ => some.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenByDescending(g => g.Installed) }).ToList();
         count.Text = all.Count == 1 ? L("1 Spiel", "1 game") : L($"{all.Count} Spiele", $"{all.Count} games");
-        drop.IsVisible = filter.StartsWith("c:"); none.IsVisible = all.Count == 0;
+        give.IsVisible = drop.IsVisible = filter.StartsWith("c:"); none.IsVisible = all.Count == 0;
         none.Say(filter == "hearts" ? L("Tippe bei einem Spiel auf das Herz, dann steht es hier.", "Press the heart on a game and it shows up here.") : L("Hier ist noch nichts.", "Nothing here yet."), all.Count == 0, filter == "hearts" ? "heart" : "square.stack.3d.up");
         var chosen = KeyCursor.Current is { Game: { } c } t && grid.Children.Contains(t) ? c.Id : null;
         grid.Show(all);

@@ -16,12 +16,16 @@ public sealed class Settings
     /// <summary>The code of the design of all cases, those of single games, and saved themes.</summary>
     public string Design { get; set; } = "";
     public Dictionary<string, string> Designs { get; set; } = [];
+    /// <summary>What sticks on single cases, by game (Sticker.Text).</summary>
+    public Dictionary<string, string> Stickers { get; set; } = [];
     public List<string> Themes { get; set; } = [];
     public ShelfFloor ShelfFloor { get; set; } = ShelfFloor.Soft;
     public ShelfSpacing ShelfSpacing { get; set; } = ShelfSpacing.Normal;
     public ShelfLean ShelfLean { get; set; } = ShelfLean.Normal;
     public ShelfSpin ShelfSpin { get; set; } = ShelfSpin.Normal;
     public bool ShelfDisc { get; set; } = true;
+    /// <summary>Name of the saved look used last.</summary>
+    public string LookBase { get; set; } = "";
     public BackdropStyle Backdrop { get; set; }
     public BackdropLight BackdropLight { get; set; } = BackdropLight.Normal;
     /// <summary>The user's own picture behind everything.</summary>
@@ -61,7 +65,7 @@ public sealed class Settings
     private static Settings Load()
     {
         var s = Paths.Load<Settings>(Paths.File("settings.json")) ?? new Settings();
-        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3); s.Designs ??= []; s.Themes ??= []; s.Design ??= ""; s.OwnBackdrop ??= ""; s.SeenNews ??= "";
+        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3); s.Designs ??= []; s.Stickers ??= []; s.Themes ??= []; s.Design ??= ""; s.OwnBackdrop ??= ""; s.SeenNews ??= "";
         Text.Use(s.Language);
         return s;
     }

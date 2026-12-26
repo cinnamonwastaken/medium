@@ -2,6 +2,20 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.2.0 (2026-12-26)
+
+- **Stickers**: Put stickers on your covers: 27 come with Medium, and any picture of yours becomes one. Drag, turn and resize them where you like.
+- **Customize**: A button on every game’s page leads straight to stickers, case design and your own cover.
+- **Gift a case**: Design a case for a friend’s game, with stickers and a dedication. It arrives as a wrapped disc, and they unwrap it.
+- **Share with friends**: Recommend a game, or send a collection or a look: as a link that opens in Medium, or as a file. Between Mac and Windows, without an account.
+- **Friends on Windows** (Windows): See who is online and what they play, look at the games you both have and compare achievements.
+- **Calmer starts**: The start animation moves more smoothly, and Steam’s own “Launching” window stays out of the way.
+- **Edit your looks**: Change a look you have saved, put changes back into it, rename it or share it.
+- **Tilt follows your setting**: With less motion the cases kept one fixed tilt, and clicks on them could miss.
+- **Extra time in Medium Mini** (Mac): Time a parent adds before bedtime now also counts after it.
+- **Free games** (Mac): If a store did not answer at the first look, its old games no longer count as news.
+- **Complete wishlist** (Windows): Long wishlists could end after the first games.
+
 ## 1.1.0 (2026-12-26)
 
 - **Design your own cases**: Case, color, finish, sticker, spine and disc, for all games or for just one.

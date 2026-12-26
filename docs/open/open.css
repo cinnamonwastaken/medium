@@ -1,0 +1,62 @@
+/* Looks like Medium's home: colours behind, the disc on the floor in the middle, its name, one white button. */
+@font-face { font-family: "Bricolage"; src: url(BricolageGrotesque.ttf); font-weight: 200 800; font-display: block }
+:root { --paper: #4A5160; --near: #37506B; --far: #6B4A3C; --gold: #E9BD3C; --side: clamp(190px, min(38vh, 62vw), 380px) }
+* { box-sizing: border-box; margin: 0 }
+[hidden] { display: none !important }
+html { height: 100%; background: #0b0a0f }
+body { min-height: 100%; display: flex; flex-direction: column; overflow-x: hidden; color: #fff; font: 500 16px/1.45 "Bricolage", system-ui, sans-serif; text-align: center; -webkit-font-smoothing: antialiased }
+
+/* The app blurs the game's picture; here the paper gives the colours. */
+.colours { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: color-mix(in srgb, var(--paper) 34%, #0b0a0f) }
+.colours i { position: absolute; width: 70vmax; height: 52vmax; border-radius: 50%; filter: blur(90px) }
+.colours i:nth-child(1) { left: -22vmax; top: -20vmax; background: color-mix(in srgb, var(--near) 70%, #0b0a0f) }
+.colours i:nth-child(2) { right: -24vmax; top: -10vmax; background: color-mix(in srgb, var(--paper) 66%, #0b0a0f) }
+.colours i:nth-child(3) { left: -12vmax; bottom: -30vmax; background: color-mix(in srgb, var(--paper) 40%, #0b0a0f) }
+.colours i:nth-child(4) { right: -20vmax; bottom: -30vmax; background: color-mix(in srgb, var(--far) 46%, #0b0a0f) }
+.colours::after { content: ""; position: absolute; inset: 0; background: linear-gradient(#0000008c, #00000024 24%, #00000038 60%, #0000009e) }
+
+header { padding: max(20px, env(safe-area-inset-top)) 28px 0; font-size: 15px; font-weight: 700; text-align: left }
+main { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 12px 24px 48px }
+
+.stage { display: block; position: relative; width: var(--side); height: var(--side); margin-bottom: calc(var(--side) * .26); perspective: 1100px; cursor: default; -webkit-tap-highlight-color: #0000 }
+.stage[href] { cursor: pointer }
+.mail { position: absolute; inset: 0; transform: rotateX(var(--up, 0deg)) rotateY(var(--turn, 0deg)); transition: transform .5s cubic-bezier(.2, .8, .2, 1); animation: come .8s cubic-bezier(.16, 1, .3, 1) both }
+.mail > * { position: absolute; inset: 0; width: 100%; height: 100% }
+.floor { transform: scaleY(-1) translateY(-101.5%); opacity: .34; -webkit-mask: linear-gradient(#0000 78%, #000); mask: linear-gradient(#0000 78%, #000); pointer-events: none; animation-name: glow }
+.back { border-radius: 3.6%; background: color-mix(in srgb, var(--paper) 45%, #000); box-shadow: 0 18px 40px #00000080 }
+.floor .back { box-shadow: none }
+.mail > .flap, .mail > .lid { height: 26%; transform-origin: top }
+.flap { filter: drop-shadow(0 3px 4px #0000004d); transition: transform .2s ease-in .16s }
+.lid { transform: scaleY(0); transition: transform .24s ease-out .36s }
+.lid path { fill: color-mix(in srgb, var(--paper) 66%, #000) }
+.mail > .disc { inset: 9% 5% 1%; width: auto; height: auto; transition: transform .7s cubic-bezier(.2, .8, .2, 1) .42s }
+.disc b { position: absolute; inset: 0; border-radius: 50%; background: url(shine.jpg) center / 100%; animation: turn 26s linear infinite;
+  -webkit-mask: radial-gradient(closest-side, #0000 13%, #000 13.6%); mask: radial-gradient(closest-side, #0000 13%, #000 13.6%) }
+.seal, .bow { transition: opacity .2s, transform .26s ease-out; transform-origin: 140px 67px }
+.seal { filter: drop-shadow(0 2px 3px #00000059) } .bow { display: none }
+.signs { display: none } .gift .signs { display: inline } .gift .seal { display: none } .gift .bow { display: inline }
+/* Unwrapped: the seal goes, the flap opens, the disc comes up. */
+.opened .seal, .opened .bow { opacity: 0; transform: scale(1.35) }
+.opened .flap { transform: scaleY(0) } .opened .lid { transform: scaleY(-1) } .opened .disc { transform: translateY(-34%) }
+.opened .disc b { animation-duration: 5s }
+
+.light { stop-color: color-mix(in srgb, var(--paper) 90%, #fff) } .dark { stop-color: color-mix(in srgb, var(--paper) 68%, #000) }
+.flap1 { stop-color: color-mix(in srgb, var(--paper) 94%, #fff) } .flap2 { stop-color: color-mix(in srgb, var(--paper) 80%, #fff) }
+.wax1 { stop-color: color-mix(in srgb, var(--gold) 78%, #fff) } .wax2 { stop-color: color-mix(in srgb, var(--gold) 76%, #000) }
+.well { fill: color-mix(in srgb, var(--gold) 92%, #000) } .deep { fill: color-mix(in srgb, var(--gold) 58%, #000) }
+.band1 { stop-color: color-mix(in srgb, var(--gold) 82%, #000) } .band2 { stop-color: var(--gold) }
+.loop { fill: var(--gold) } .tail { fill: color-mix(in srgb, var(--gold) 78%, #000) } .knot { fill: color-mix(in srgb, var(--gold) 86%, #fff) }
+
+h1 { font-size: clamp(30px, 6vw, 44px); font-weight: 700; line-height: 1.12; letter-spacing: -.01em; text-wrap: balance; overflow-wrap: anywhere }
+#line { margin-top: 6px; max-width: 520px; color: #ffffffa8; overflow-wrap: anywhere }
+.row { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; margin-top: 24px; min-height: 50px }
+.white, .soft { display: flex; align-items: center; height: 50px; padding: 0 28px; border-radius: 99px; font-size: 17px; font-weight: 600; text-decoration: none; cursor: pointer; transition: transform .22s cubic-bezier(.2, .8, .2, 1), background .15s }
+.white { background: #fff; color: #000 } .soft { background: #ffffff24; color: #fff; font-size: 15px; padding: 0 22px } .soft:hover { background: #ffffff38 }
+.white:hover, .white:focus-visible, .soft:focus-visible { transform: scale(1.05); outline: none } .soft:focus-visible { background: #fff; color: #000 } .white:active, .soft:active { transform: scale(.97) }
+#hint { min-height: 1.45em; margin-top: 16px; max-width: 460px; font-size: 14px; color: #ffffffa8; opacity: 0; transition: opacity .3s; text-wrap: balance } #hint.on { opacity: 1 }
+@keyframes come { from { opacity: 0; transform: translateY(26px) scale(.94) } }
+@keyframes glow { from { opacity: 0 } }
+@keyframes turn { to { transform: rotate(1turn) } }
+@media (prefers-reduced-motion: reduce) { *, .disc b { animation: none !important; transition: none !important } }
+/* The picture chats show (disc.png) is this page at 1200 x 630, see ci/disc-card.swift. */
+.card { --side: 400px } .card :is(h1, p, .row) { display: none } .card main { padding: 30px 0 0 } .card .stage { margin-bottom: 60px } .card :is(.mail, .disc b) { animation: none }

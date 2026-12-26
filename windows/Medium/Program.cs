@@ -16,6 +16,9 @@ public static partial class Program
     [System.Runtime.InteropServices.LibraryImport("user32.dll")] [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
     private static partial bool AllowSetForegroundWindow(int process);
 
+    /// <summary>The disc this Medium was started with.</summary>
+    public static string? First { get; private set; }
+
     [STAThread]
     public static int Main(string[] args)
     {
@@ -28,6 +31,7 @@ public static partial class Program
             try { using var old = System.Diagnostics.Process.GetProcessById(id); old.WaitForExit(60_000); }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         }
+        var arrived = Arrivals.TextOf(args);
         // One Medium at a time: a second start brings the first one to the front.
         Mutex? one = null; bool first;
         try { one = new Mutex(true, "Local\\MediumLauncher", out first); } catch (UnauthorizedAccessException) { first = false; }   // started as administrator before
@@ -37,9 +41,10 @@ public static partial class Program
             const int any = -1;
             // Only the program the user has just started may hand the front to another.
             if (OperatingSystem.IsWindows()) AllowSetForegroundWindow(any);
-            try { using var p = new NamedPipeClientStream(".", Pipe, PipeDirection.Out, PipeOptions.CurrentUserOnly); p.Connect(800); p.WriteByte(1); } catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException) { }
+            try { using var p = new NamedPipeClientStream(".", Pipe, PipeDirection.Out, PipeOptions.CurrentUserOnly); p.Connect(800); using var late = new CancellationTokenSource(2000); Arrivals.Send(p, arrived, late.Token).GetAwaiter().GetResult(); } catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException or OperationCanceledException) { }
             return 0;
         }
+        First = arrived;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("crash", e.ExceptionObject.ToString() ?? "");
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("task", e.Exception.ToString()); e.SetObserved(); };
         try { return Build().StartWithClassicDesktopLifetime(args); }
@@ -58,7 +63,7 @@ public static partial class Program
         .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
         .With(new FontManagerOptions { DefaultFamilyName = "avares://Medium/Assets/Fonts#Medium Text" });
 
-    public static async void Listen(Action show)
+    public static async void Listen(Action<string?> show)
     {
         while (true)
         {
@@ -66,7 +71,9 @@ public static partial class Program
             {
                 using var p = new NamedPipeServerStream(Pipe, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
                 await p.WaitForConnectionAsync();
-                Dispatcher.UIThread.Post(show);
+                string? text = null;
+                using (var late = new CancellationTokenSource(3000)) try { text = await Arrivals.Receive(p, late.Token); } catch (OperationCanceledException) { }
+                Dispatcher.UIThread.Post(() => show(text));
             }
             // Whatever goes wrong: a second start must still be able to call this one.
             catch (Exception e) { Log.Write("pipe", e.Message); await Task.Delay(5000); }
@@ -94,7 +101,8 @@ public sealed class App : Application
             d.MainWindow = w;
             // Windows shuts down or signs off: the power plan goes back before Medium is ended.
             d.ShutdownRequested += (_, _) => Boost.End();
-            if (OperatingSystem.IsWindows()) Program.Listen(w.ComeForward);
+            if (OperatingSystem.IsWindows()) { Program.Listen(text => { w.ComeForward(); if (text is not null) w.Arrive(text); }); _ = Task.Run(Arrivals.Register); }
+            if (Program.First is { } first) w.Arrive(first);
         }
         base.OnFrameworkInitializationCompleted();
     }

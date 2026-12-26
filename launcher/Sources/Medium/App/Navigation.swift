@@ -31,6 +31,12 @@ final class Navigation {
     @ObservationIgnored let big = BigShelves()
     var showAddGame = false
     var showNewBottle = false
+    /// Something for a friend, or from one.
+    var sending: Parcel?
+    var gifting: CatalogEntry?
+    var receiving = false
+    /// What a link or a file brought.
+    var arrived: String?
     var showGameSettings = false
     /// The search over everything lies on top of the page (SearchView).
     private var searchingNow: Bool = false

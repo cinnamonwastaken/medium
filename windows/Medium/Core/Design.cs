@@ -117,13 +117,34 @@ public sealed record LookTheme(string Title, CaseDesign Design, ShelfLook Shelf,
         .. Settings.Now.Themes.Select(Read).OfType<LookTheme>()
     ];
     public bool On => Design == CaseDesign.Common && Shelf == ShelfLook.Now;
-    public void Use() { ShelfLook.Now = Shelf; CaseDesign.Set(null, Design); }
+    public void Use() { ShelfLook.Now = Shelf; Settings.Now.LookBase = Own ? Title : ""; CaseDesign.Set(null, Design); }
+    /// <summary>The saved theme used last: what is changed afterwards can go back into it.</summary>
+    public static LookTheme? Base => Settings.Now.LookBase == "" ? null : All.FirstOrDefault(t => t.Own && t.Title == Settings.Now.LookBase);
+    /// <summary>The name, or the same one with a number when somebody already has it.</summary>
+    public static string Free(string name, Func<string, bool> taken) { var s = name; for (var n = 2; taken(s); n++) s = $"{name} {n}"; return s; }
     /// <summary>Saves what stands on the shelf now. The same name replaces the older one.</summary>
     public static void Save(string name)
     {
         var t = new LookTheme(name, CaseDesign.Common, ShelfLook.Now, true);
-        Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => Read(x)?.Title != name), t.Line];
+        Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => Read(x)?.Title != name), t.Line]; Settings.Now.LookBase = name;
         Settings.Save();
     }
-    public void Drop() { Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => x != Line)]; Settings.Save(); }
+    /// <summary>Puts what stands on the shelf now into this saved theme, or gives it another name. It keeps its place.</summary>
+    public void Change(string? name = null)
+    {
+        var others = Settings.Now.Themes.Where(x => x != Line).Select(x => Read(x)?.Title).ToHashSet();
+        var t = new LookTheme(Free(name ?? Title, others.Contains), CaseDesign.Common, ShelfLook.Now, true);
+        Settings.Now.Themes = [.. Settings.Now.Themes.Select(x => x == Line ? t.Line : x)]; Settings.Now.LookBase = t.Title;
+        Settings.Save();
+    }
+    /// <summary>One from somebody else. It never replaces an own one.</summary>
+    public static LookTheme Add(string name, CaseDesign design, ShelfLook shelf)
+    {
+        var all = All;
+        if (all.FirstOrDefault(t => t.Design == design && t.Shelf == shelf) is { } same) return same;
+        var t = new LookTheme(Free(name, n => all.Any(x => x.Title == n)), design, shelf, true);
+        Settings.Now.Themes = [.. Settings.Now.Themes, t.Line]; Settings.Save();
+        return t;
+    }
+    public void Drop() { Settings.Now.Themes = [.. Settings.Now.Themes.Where(x => x != Line)]; if (Settings.Now.LookBase == Title) Settings.Now.LookBase = ""; Settings.Save(); }
 }

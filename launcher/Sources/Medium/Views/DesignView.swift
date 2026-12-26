@@ -6,6 +6,10 @@ import SwiftUI
 struct DesignSheet: View {
     /// nil: the design of all games without one of their own.
     var game: CatalogEntry?
+    /// A saved look that is worked on.
+    var look: LookTheme?
+    /// It is made for a friend, nothing changes on this shelf.
+    var isGift = false
     @Environment(LibraryStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var draft: CaseDesign
@@ -17,17 +21,25 @@ struct DesignSheet: View {
     @State private var discs: [DiscStyle: CGImage] = [:]
     @State private var note: String?
 
+    @State private var sending: Parcel?
+    /// Only of a single game.
+    @State private var stickers: [Sticker]?
+    @State private var sticking = false
+
     init(game: CatalogEntry?) {
         self.game = game
         _draft = State(initialValue: game.map { Designs.shared.of($0) } ?? Designs.shared.common)
+        _stickers = State(initialValue: game.flatMap { Designs.shared.stickers(of: $0) })
     }
+    init(look: LookTheme) { self.look = look; _draft = State(initialValue: look.design) }
+    init(gift: CatalogEntry) { game = gift; isGift = true; _draft = State(initialValue: Designs.shared.of(gift)); _stickers = State(initialValue: Designs.shared.stickers(of: gift)) }
 
     private var shown: CatalogEntry? { game ?? store.homeGames.first }
-    private var hasOwn: Bool { game.map { Designs.shared.own[Designs.key($0.appID, $0.name)] != nil } ?? false }
+    private var hasOwn: Bool { !isGift && game.map { Designs.shared.own[Designs.key($0.appID, $0.name)] != nil || Designs.shared.stickers(of: $0) != nil } ?? false }
     private let high: CGFloat = 324
 
     var body: some View {
-        SheetFrame(game == nil ? L("Hüllen gestalten") : L("Hülle gestalten"), subtitle: game?.name ?? L("Für alle Spiele, die keine eigene haben."), width: 880) {
+        SheetFrame(isGift ? L("Hülle verschenken") : look != nil ? L("Look bearbeiten") : game == nil ? L("Hüllen gestalten") : L("Hülle gestalten"), subtitle: look?.title ?? game?.name ?? L("Für alle Spiele, die keine eigene haben."), width: 880) {
             HStack(alignment: .top, spacing: 40) {
                 DesignStage(picture: picture, print: draft.style.hasDisc && Designs.shared.shelf.showsDisc ? print : nil, design: draft, height: high)
                     .frame(width: high * 2 / 3 * 1.36, height: high + 48, alignment: .topLeading)
@@ -41,11 +53,14 @@ struct DesignSheet: View {
             }.buttonStyle(SoftButtonStyle())
             if let note { Text(note).font(.ui(13)).foregroundStyle(QuietStyle()).lineLimit(2).transition(.opacity) }
             Spacer(minLength: 0)
-            if hasOwn, let game { Button("Wie alle anderen") { Designs.shared.set(nil, for: Designs.key(game.appID, game.name)); dismiss() }.buttonStyle(SoftButtonStyle()) }
-            Button("Fertig") { save(); dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+            if hasOwn, let game { Button("Wie alle anderen") { let key = Designs.key(game.appID, game.name); Designs.shared.set(nil, for: key); Designs.shared.set(stickers: nil, for: key); dismiss() }.buttonStyle(SoftButtonStyle()) }
+            if isGift { Button("Einpacken") { sending = Parcel(kind: .gift, games: shown.map { [$0.parcelItem] } ?? [], design: draft, stickers: stickers) }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction) }
+            else { Button("Fertig") { save(); dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction) }
         }
+        .sheet(isPresented: $sticking) { if let game { StickerSheet(entry: game, design: draft, stickers: stickers) { stickers = $0 } } }
+        .sheet(item: $sending) { SendSheet($0) { dismiss() } }
         .task { await fetch() }
-        .task(id: "\(draft.code) \(ready)") { await draw() }
+        .task(id: "\(draft.code) \(ready) \(stickers.map(Sticker.text) ?? "-")") { await draw() }
     }
 
     @ViewBuilder private var parts: some View {
@@ -69,13 +84,16 @@ struct DesignSheet: View {
         .disabled(!usesColor).opacity(usesColor ? 1 : 0.4)
         row(L("Oberfläche")) { ChoiceChips(selection: $draft.finish, choices: CaseFinish.allCases.map { ($0, $0.title) }) }
         row(L("Sticker")) {
-            HStack(spacing: 2) {
+            if game != nil {
+                let n = stickers?.count ?? (draft.sticker == .none ? 0 : 1)
+                Button(n == 0 ? L("Aussuchen …") : L("\(n) auf der Hülle …")) { sticking = true }.buttonStyle(SoftButtonStyle())
+            } else { HStack(spacing: 2) {
                 ForEach(CaseSticker.allCases) { s in
                     pick(s.title, s == draft.sticker, inset: 4) { draft.sticker = s } label: {
                         Icon(s.look?.icon ?? "xmark").font(.system(size: 15)).foregroundStyle(s.look.map { Color(cgColor: CoverPictures.color($0.color)).mix(with: .white, by: 0.2) } ?? .white).frame(width: 26, height: 26)
                     }
                 }
-            }
+            } }
         }
         HStack(spacing: 28) {
             // What a cartridge does not have stays in its place, quiet: the window keeps its size.
@@ -120,7 +138,8 @@ struct DesignSheet: View {
 
     private func say(_ text: String) { withAnimation(.smooth(duration: 0.2)) { note = text } }
     private func save() {
-        if let game { Designs.shared.set(draft == Designs.shared.common ? nil : draft, for: Designs.key(game.appID, game.name)) } else { Designs.shared.set(draft) }
+        if let game { Designs.shared.set(draft == Designs.shared.common ? nil : draft, for: Designs.key(game.appID, game.name)); Designs.shared.set(stickers: stickers, for: Designs.key(game.appID, game.name)) } else { Designs.shared.set(draft) }
+        if let look { Designs.shared.change(look) }
     }
 
     private func fetch() async {
@@ -139,9 +158,9 @@ struct DesignSheet: View {
     }
     private func draw() async {
         guard ready else { return }
-        let picture = art, name = shown?.name ?? "Medium", d = draft
+        let picture = art, name = shown?.name ?? "Medium", d = draft, on = game == nil ? nil : stickers
         async let round = disc(d)
-        let made = await Task.detached(priority: .userInitiated) { CoverPictures.draw(picture, wide: false, name: name, height: 360, design: d) }.value?.cg
+        let made = await Task.detached(priority: .userInitiated) { CoverPictures.draw(picture, wide: false, name: name, height: 360, design: d, stickers: on) }.value?.cg
         let p = await round
         guard !Task.isCancelled else { return }
         self.picture = made; print = p
@@ -149,7 +168,7 @@ struct DesignSheet: View {
 }
 
 /// One case to look at from all sides.
-private struct DesignStage: View {
+struct DesignStage: View {
     var picture: CGImage?
     var print: CGImage?
     var design: CaseDesign

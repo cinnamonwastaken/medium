@@ -25,7 +25,7 @@ public static class Cases
     private static SKImage? empty;
     public static SKImage Empty => empty ??= Draw(null, false, null, 300, new(CaseDesign.Common.Style, CaseDesign.Common.Color));
 
-    public static string Key(Game g) => $"{CaseDesign.Of(g).Code} {Art(g)}";
+    public static string Key(Game g) => $"{CaseDesign.Of(g).Code} {(Settings.Now.Stickers.TryGetValue(g.Id, out var on) ? $"({on})" : "")} {Art(g)}";
     private static string Art(Game g) => $"{g.SteamId} {g.Cover} {(g.SteamId is null ? g.Id : "")}";
     /// <summary>A disc is the same in every case.</summary>
     private static string DiscKey(Game g) { var d = CaseDesign.Of(g); return $"{d.Disc} {(d.Disc == DiscStyle.Colored ? d.Color : null)} {Art(g)}"; }
@@ -45,7 +45,7 @@ public static class Cases
 
     public static Task Load(Game g, bool preview = false)
     {
-        var key = Key(g); var design = CaseDesign.Of(g);
+        var key = Key(g); var design = CaseDesign.Of(g); var on = Sticker.Of(g);
         if (preview ? small[key] is not null : !Wanting(g)) return Task.CompletedTask;
         return Once((preview ? "s " : "l ") + key, async () =>
         {
@@ -53,7 +53,7 @@ public static class Cases
             var found = await Pictures.First(portrait.Concat(await Pictures.Wide(g).ConfigureAwait(false)), preview ? 160 : 600).ConfigureAwait(false);
             using var art = found?.Picture;
             var wide = art is not null && art.Width > art.Height * 1.05;
-            var made = Draw(art, wide, g.Name, preview ? Small : Pixels, design);
+            var made = Draw(art, wide, g.Name, preview ? Small : Pixels, design, on);
             var mark = (preview ? "s " : "l ") + key;
             if (art is null) bare[mark] = DateTime.UtcNow; else { bare.TryRemove(mark, out _); if (!preview && bare.TryRemove("s " + key, out _)) small.Remove(key); }
             (preview ? small : large).Add(key, made, 4L * made.Width * made.Height);
@@ -94,7 +94,7 @@ public static class Cases
 
     public static float Corner(CaseStyle s) => s switch { CaseStyle.Console => 14, CaseStyle.Jewel => 7, CaseStyle.Box => 4, CaseStyle.Metal => 10, CaseStyle.Acrylic => 12, _ => 16 };
 
-    public static SKImage Draw(SKBitmap? art, bool wide, string? name, int height, CaseDesign design)
+    public static SKImage Draw(SKBitmap? art, bool wide, string? name, int height, CaseDesign design, IReadOnlyList<Sticker>? stickers = null)
     {
         float h = height, w = MathF.Round(h * 2 / 3), px = h / 330;
         var all = new SKRect(0, 0, w, h);
@@ -117,7 +117,7 @@ public static class Cases
             using (var p = Shade(new(0, 0), new(0, h), (0, 1, 0.12f), (1, 0, 0.25f))) c.DrawRect(all, p);
             if (name is not null) Lettering(c, name, all, h * 0.062f);
         }
-        using (var plain = front.Snapshot()) Dress(c, design, plain, name, art is null ? null : Tint(art), w, h);
+        using (var plain = front.Snapshot()) Dress(c, design, stickers, plain, name, art is null ? null : Tint(art), w, h);
         // The fold where the front opens.
         if (!design.Spine && (design.Style is CaseStyle.Plain or CaseStyle.Console))
             using (var p = Shade(new(0, 0), new(11 * px, 0), (0, 1, 0.3f), (0.5f, 0, 0.3f), (1, 0, 0))) c.DrawRect(new SKRect(0, 0, 11 * px, h), p);
@@ -163,6 +163,7 @@ public static class Cases
         return tiny;
     }
 
+    public static SKTypeface Bold => bold.Value;
     private static readonly Lazy<SKTypeface> bold = new(() =>
     {
         try { using var s = Avalonia.Platform.AssetLoader.Open(new Uri("avares://Medium/Assets/Fonts/MediumText-Bold.ttf")); return SKTypeface.FromStream(s) ?? SKTypeface.Default; }
@@ -214,20 +215,8 @@ public static class Cases
         return (Band(false), Band(true));
     });
 
-    private static readonly ConcurrentDictionary<CaseSticker, SKPath?> stickers = new();
-    private static SKPath? Shape(CaseSticker sticker) => stickers.GetOrAdd(sticker, k =>
-    {
-        if (CaseDesign.Look(k) is not { } look) return null;
-        using var s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("icon." + look.Icon);
-        if (s is null) return null;
-        var text = new StreamReader(s).ReadToEnd(); var from = text.IndexOf(" d=\"", StringComparison.Ordinal) + 4;
-        var p = SKPath.ParseSvgPathData(text[from..text.IndexOf('"', from)]);
-        if (p is not null) p.FillType = SKPathFillType.EvenOdd;
-        return p;
-    });
-
     /// <summary>The front of a case; `plain` is the bare art.</summary>
-    private static void Dress(SKCanvas c, CaseDesign design, SKImage plain, string? name, SKColor? fromArt, float w, float h)
+    private static void Dress(SKCanvas c, CaseDesign design, IReadOnlyList<Sticker>? stickers, SKImage plain, string? name, SKColor? fromArt, float w, float h)
     {
         var all = new SKRect(0, 0, w, h); var style = design.Style;
         SKColor? chosen = design.Color is { } rgb ? Rgb(rgb) : null; var tint = chosen ?? fromArt ?? new SKColor(64, 77, 107);
@@ -338,15 +327,15 @@ public static class Cases
             }
             Box(SKRect.Create(side, 0, h * 0.0035f, h), Grey(boxed ? 0.93f : 1, boxed ? 0.5f : 0.22f));
         }
-        if (Shape(design.Sticker) is { } sticker)
+        void Stick(string kind, float x, float y, float d, float turn)
         {
-            var d = w * 0.26f;
-            c.Save(); c.Translate(front.Right - d * 0.62f, front.Bottom - d * 0.62f); c.RotateRadians(0.2f); c.Scale(d * 184 / 256 / 256); c.Translate(-128, -128);
-            // Cut out with a white rim, as stickers are.
-            using (var rim = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.StrokeAndFill, StrokeWidth = 44, StrokeJoin = SKStrokeJoin.Round, IsAntialias = true, ImageFilter = SKImageFilter.CreateDropShadow(0, 6, 9, 9, Grey(0, 0.45f)) }) c.DrawPath(sticker, rim);
-            using (var face = Fill(Rgb(CaseDesign.Look(design.Sticker)!.Value.Color))) c.DrawPath(sticker, face);
-            c.Restore();
+            if (StickerBook.Picture(kind) is not { } sticker) return;
+            float a = turn * MathF.PI / 180, down = h * 0.004f;   // the light comes from above, however it is turned
+            using var p = new SKPaint { FilterQuality = SKFilterQuality.High, IsAntialias = true, ImageFilter = SKImageFilter.CreateDropShadow(MathF.Sin(a) * down, MathF.Cos(a) * down, h * 0.006f, h * 0.006f, Grey(0, 0.45f)) };
+            c.Save(); c.Translate(x, y); c.RotateDegrees(turn); c.DrawImage(sticker, SKRect.Create(-d / 2, -d / 2, d, d), p); c.Restore();
         }
+        if (stickers is not null) foreach (var s in stickers) Stick(s.Kind, w * s.X / 1000, h * s.Y / 1000, w * s.Size / 1000, s.Turn);
+        else if (design.Sticker != CaseSticker.None) { var d = w * 0.26f; Stick(design.Sticker.ToString().ToLowerInvariant(), front.Right - d * 0.62f, front.Bottom - d * 0.62f, w * 0.22f, 11); }
         if (!boxed && !design.Worn) return;
         uint seed = 11;   // scuffs along the edges, on worn ones scratches too
         float Random() { seed = unchecked(seed * 1_664_525 + 1_013_904_223); return seed / (float)uint.MaxValue; }
@@ -397,7 +386,7 @@ public static class Cases
 
     public const int DiscPixels = 560;
     public const float DiscRoom = 1.16f;   // the shadow's
-    private static SKPath Ring(SKRect r)
+    public static SKPath Ring(SKRect r)
     {
         var p = new SKPath { FillType = SKPathFillType.EvenOdd };
         p.AddOval(r); p.AddCircle(r.MidX, r.MidY, r.Width * 0.06f);

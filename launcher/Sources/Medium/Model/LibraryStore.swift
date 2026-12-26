@@ -43,7 +43,7 @@ final class LibraryStore {
     @ObservationIgnored private var keepsOldLibrary = false
     @ObservationIgnored var adoptWatch: Task<Void, Never>?
     /// Starts Steam has been sitting on for a while.
-    var slowStarts: Set<Game.ID> = []
+    var slowStarts: Set<Game.ID> = [] { didSet { if slowStarts != oldValue { hush() } } }
     /// Given up by the user although Steam may still bring them.
     @ObservationIgnored var cancelled: [Game.ID: Date] = [:]
     var runtime: [RuntimeComponent] = []
@@ -88,11 +88,13 @@ final class LibraryStore {
     /// What Steam was last asked to do, repeated when it has to start again soon after.
     @ObservationIgnored var steamRequest: [Bottle.ID: [String]] = [:] { didSet { steamAsked = .now } }
     @ObservationIgnored var steamAsked = Date.distantPast
+    @ObservationIgnored private var hushed: Set<Bottle.ID> = []
+    @ObservationIgnored private var hushMarks: [Bottle.ID: UUID] = [:]
     /// Updates whose mods are being put in, or could not be.
     @ObservationIgnored var modsTried: [Game.ID: String] = [:]
     @ObservationIgnored var rescanned: Set<Game.ID> = []
     /// Steam games Medium started, waiting for Steam to report them.
-    @ObservationIgnored var steamStarts: [Game.ID: Date] = [:]
+    @ObservationIgnored var steamStarts: [Game.ID: Date] = [:] { didSet { if Set(steamStarts.keys) != Set(oldValue.keys) { hush() } } }
     /// Which start of a game is the latest one.
     @ObservationIgnored private var startTurn: [Game.ID: Int] = [:]
     @ObservationIgnored private var startCount = 0
@@ -510,6 +512,22 @@ final class LibraryStore {
     func logURL(_ game: Game) -> URL {
         guard usesRosetta, game.steamAppID != nil, let b = bottle(game.bottleID) else { return game.logURL }
         return RosettaRuntime.bottleLogURL(b)
+    }
+
+    /// Steam's own "Launching…" window stays out of sight while Medium shows the start; it comes back when that takes long.
+    private func hush() {
+        for b in bottles {
+            let on = games.contains { $0.bottleID == b.id && steamStarts[$0.id] != nil && !slowStarts.contains($0.id) }
+            let slow = games.contains { $0.bottleID == b.id && slowStarts.contains($0.id) }
+            guard on != hushed.contains(b.id) else { continue }
+            if on { hushed.insert(b.id) } else { hushed.remove(b.id) }
+            let mark = UUID(); hushMarks[b.id] = mark
+            guard !on, !slow else { SteamHush.set(on, prefix: b.prefixURL, steam: SteamLocal.steamRoot(in: b)); continue }
+            Task {   // the game is there: Steam closes its window by itself a few seconds later
+                try? await Task.sleep(for: .seconds(8))
+                if hushMarks[b.id] == mark { SteamHush.set(false, prefix: b.prefixURL, steam: SteamLocal.steamRoot(in: b)) }
+            }
+        }
     }
 
     /// Takes over what Steam reports: games that started, games that ended, starts that never came.

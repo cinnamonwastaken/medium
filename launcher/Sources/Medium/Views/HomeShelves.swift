@@ -138,6 +138,7 @@ struct HomeShelves: View {
     @ViewBuilder private func collectionActions(_ title: String, _ id: GameCollection.ID) -> some View {
         Button("Umbenennen …") { newName = title; renaming = store.collections.first { $0.id == id } }
         if store.collections.first(where: { $0.id == id })?.rule == nil { Button("Spiele wählen …") { filling = store.collections.first { $0.id == id } } }
+        if !store.family.isOn, let c = store.collections.first(where: { $0.id == id }) { Button("Teilen …") { nav.share(c, store) } }
         Button("Sammlung löschen …", role: .destructive) { deleting = store.collections.first { $0.id == id } }
     }
 }

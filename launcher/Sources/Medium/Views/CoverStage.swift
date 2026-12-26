@@ -26,7 +26,7 @@ final class CoverStageView: NSView {
                 rest = Task { [weak self] in
                     do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
                     guard let self else { return }
-                    self.rest = nil; self.closeDisc(now: true); self.flight = nil; self.entrance = nil; self.turning = nil; self.place(); self.link?.isPaused = true
+                    self.rest = nil; self.closeDisc(now: true); self.flight = nil; self.entrance = nil; self.turning = nil; self.nodding = nil; self.place(); self.link?.isPaused = true
                 }
             }
         }
@@ -68,6 +68,7 @@ final class CoverStageView: NSView {
     // Seconds since the covers began to come in after the opening, and since they began to turn around once.
     private var entrance: CFTimeInterval?
     private var turning: CFTimeInterval?
+    private var nodding: (at: CFTimeInterval, angle: CGFloat)?
     /// The opening ended before the covers were there: they come in as soon as they are.
     private static var entersUntil: CFTimeInterval = 0
 
@@ -191,6 +192,12 @@ final class CoverStageView: NSView {
         for s in DiscHandover.stages.allObjects where s.window != nil && s.isActive && !s.reduceMotion && s.turning == nil { s.turning = 0; s.wake() }
     }
 
+    /// A short nod of all covers.
+    static func nod(_ angle: CGFloat) {
+        for s in DiscHandover.stages.allObjects where s.window != nil && s.isActive && !s.reduceMotion && s.turning == nil { s.nodding = (0, angle); s.wake() }
+    }
+
+    static let nodTakes = 0.5
     static let enterApart = 0.03, enterTakes = 0.35, turnApart = 0.07, turnTakes = 0.85
     /// The disc is in its case before the first cover turns.
     static let turnWaits = 0.2
@@ -226,6 +233,7 @@ final class CoverStageView: NSView {
         let near = !held && abs(position - CGFloat(target)) < 0.03 && abs(velocity) < 0.4
         if let t = entrance { entrance = t + dt < Self.enterTakes + 5 * Self.enterApart ? t + dt : nil }
         if let t = turning { turning = t + dt < Self.turnWaits + Self.turnTakes + 8 * Self.turnApart ? t + dt : nil }
+        if let n = nodding { nodding = n.at + dt < Self.nodTakes ? (n.at + dt, n.angle) : nil }
         let busy = entrance != nil || turning != nil
         if near, !busy { openDisc() } else if flight == nil { closeDisc() }   // a disc in the air lands first
         let outTarget: CGFloat = discReady && (near && !busy || flight != nil) ? 1 : 0
@@ -319,6 +327,10 @@ final class CoverStageView: NSView {
                     let left = 1 - Self.entered(t, d)
                     if i == target { l.opacity = Float(1 - left); l.transform = CATransform3DScale(l.transform, 1 - 0.08 * left, 1 - 0.08 * left, 1) }
                     else { l.position.x += (d < 0 ? -1 : 1) * left * bounds.width * 0.5 }
+                }
+                if let n = nodding {
+                    let t = n.at / Self.nodTakes
+                    l.transform = CATransform3DRotate(l.transform, n.angle * sin(t * 3 * .pi) * (1 - t), 0, 1, 0)
                 }
                 if let t = turning {
                     let turn = Self.turned(t, d) * 2 * .pi
@@ -650,7 +662,7 @@ final class CoverStageView: NSView {
         // Front to back: the first cover under the pointer.
         for (i, l) in layers.sorted(by: { abs(CGFloat($0.key) - position) < abs(CGFloat($1.key) - position) }) {
             let t = min(abs(CGFloat(i) - position), 1)
-            let half = coverWidth / 2 * (1 - 0.16 * t) * (reduceMotion ? 1 : cos(t * 52 * .pi / 180))
+            let half = coverWidth / 2 * (1 - 0.16 * t) * (reduceMotion ? 1 : cos(t * Designs.shared.shelf.lean.degrees * .pi / 180))
             let onDisc = i == target && out > 0.5 && abs(x - disc.frame.midX) < coverWidth * 0.47 && x > l.position.x
             guard abs(x - l.position.x) < half || onDisc else { continue }
             if i == target { open(entries[i]) } else { go(to: i); tell(i) }
@@ -723,7 +735,7 @@ final class CoverPictures {
 /// Rises with every change: what was looked up before is out of date.
     private(set) var version = 0
 
-    static func key(_ e: CatalogEntry, _ height: Int) -> String { "\(Designs.shared.of(e).code) \(height) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" }
+    static func key(_ e: CatalogEntry, _ height: Int) -> String { "\(Designs.shared.of(e).code) \(Designs.shared.stickers(of: e).map { "(\(Sticker.text($0)))" } ?? "") \(height) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" }
     subscript(key: String) -> CGImage? { cache.object(forKey: key as NSString) }
 
     func load(_ e: CatalogEntry, _ height: Int) async {
@@ -735,8 +747,8 @@ final class CoverPictures {
         guard !Task.isCancelled else { return }
         let source = found?.image.cgImage(forProposedRect: nil, context: nil, hints: nil).map(DecodedImage.init)
         let wide = found.map { art.header.contains($0.url) } ?? false
-        let name = e.name, design = Designs.shared.of(e)
-        let drawn = await Task.detached(priority: .medium) { Self.draw(source, wide: wide, name: name, height: CGFloat(height), design: design) }.value
+        let name = e.name, design = Designs.shared.of(e), on = Designs.shared.stickers(of: e)
+        let drawn = await Task.detached(priority: .medium) { Self.draw(source, wide: wide, name: name, height: CGFloat(height), design: design, stickers: on) }.value
         guard let cg = drawn?.cg else { return }
         cache.setObject(cg, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
     }
@@ -760,8 +772,8 @@ final class CoverPictures {
         let art = await SteamArt.assets(e.art)
         guard !Task.isCancelled, let found = await ArtworkCache.shared.first(of: art.portrait + art.header, .row, keep: false),
               let cg = found.image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return }
-        let source = DecodedImage(cg: cg), wide = art.header.contains(found.url), design = Designs.shared.of(e), now = version
-        let made = await Task.detached(priority: .utility) { Self.draw(source, wide: wide, name: nil, height: 90, design: design) }.value?.cg
+        let source = DecodedImage(cg: cg), wide = art.header.contains(found.url), design = Designs.shared.of(e), on = Designs.shared.stickers(of: e), now = version
+        let made = await Task.detached(priority: .utility) { Self.draw(source, wide: wide, name: nil, height: 90, design: design, stickers: on) }.value?.cg
         if now == version { small[e.art] = made }
     }
 }

@@ -88,21 +88,25 @@ public sealed class DesignStage : Control
 /// <summary>Makes a case: for all games, or for one. The same parts as on the Mac (DesignView.swift).</summary>
 public sealed class Designer : Dialog
 {
-    public Designer(Game? game) : this(game, Kit.Col(18), new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 }) { }
+    /// <summary>gift: it is made for a friend, nothing changes on this shelf. look: a saved look that is worked on.</summary>
+    public Designer(Game? game, bool gift = false, LookTheme? look = null) : this(game, gift, look, Kit.Col(18), new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Spacing = 10 }) { }
     private readonly Game? game;
     private readonly Game shown;
     private readonly StackPanel parts = Kit.Col(17);
     private readonly DesignStage stage = new(300);
     private readonly TextBlock note = Kit.T("", 13, FontWeight.Normal, 0.62);
     private CaseDesign draft;
+    /// <summary>Only of a single game.</summary>
+    private IReadOnlyList<Sticker>? stickers;
     private int drawn;
 
-    private Designer(Game? game, StackPanel all, StackPanel below) : base(game is null ? L("Hüllen gestalten", "Design Cases") : L("Hülle gestalten", "Design Case"), all, 860)
+    private readonly LookTheme? look;
+    private Designer(Game? game, bool gift, LookTheme? look, StackPanel all, StackPanel below) : base(gift ? L("Hülle verschenken", "Gift a Case") : look is not null ? L("Look bearbeiten", "Edit Look") : game is null ? L("Hüllen gestalten", "Design Cases") : L("Hülle gestalten", "Design Case"), all, 860)
     {
-        this.game = game; shown = game ?? MainWindow.Now.Home.Flow.Current ?? new Game { Id = "none", Name = "Medium" };
-        draft = game is null ? CaseDesign.Common : CaseDesign.Of(game);
+        this.game = game; this.look = look; shown = game ?? MainWindow.Now.Home.Flow.Current ?? new Game { Id = "none", Name = "Medium" };
+        draft = game is null ? CaseDesign.Common : CaseDesign.Of(game); stickers = game is null ? null : Sticker.Of(game);
         var two = new Grid { ColumnDefinitions = new("300,*") }; Grid.SetColumn(parts, 1); two.Children.Add(stage); two.Children.Add(parts);
-        all.Children.Add(Kit.T(game?.Name ?? L("Für alle Spiele, die keine eigene haben.", "For all games without one of their own."), 14, FontWeight.Normal, 0.62));
+        all.Children.Add(Kit.T(look?.Title ?? game?.Name ?? L("Für alle Spiele, die keine eigene haben.", "For all games without one of their own."), 14, FontWeight.Normal, 0.62));
         all.Children.Add(two); all.Children.Add(note); all.Children.Add(below);
         Tap Small(string name, string? icon, Action act) => Kit.Button(name, icon, Look.Soft, act, 13).With(t => t.Height = 38);
         below.Children.Add(Small(L("Überrasch mich", "Surprise Me"), "dice", () => Turn(draft.Surprise())));
@@ -112,25 +116,25 @@ public sealed class Designer : Dialog
             var text = TopLevel.GetTopLevel(this)?.Clipboard is { } c ? await c.TryGetTextAsync() : null;
             if (CaseDesign.Read(text) is { } d) Turn(d); else note.Text = L("In der Zwischenablage ist kein Code für eine Hülle.", "There is no code for a case on the clipboard.");
         }));
-        if (game is not null && CaseDesign.HasOwn(game)) below.Children.Add(Small(L("Wie alle anderen", "Like All Others"), null, () => Keep(null)));
-        var done = Kit.Button(L("Fertig", "Done"), null, Look.White, () => Keep(draft), 13).With(t => t.Height = 38); below.Children.Add(done); SetFirst(done);
+        if (game is not null && !gift && (CaseDesign.HasOwn(game) || stickers is not null)) below.Children.Add(Small(L("Wie alle anderen", "Like All Others"), null, () => { stickers = null; Keep(null); }));
+        var done = Kit.Button(gift ? L("Einpacken", "Wrap It") : L("Fertig", "Done"), null, Look.White, () => { if (gift) MainWindow.Now.Show(new SendDialog(new(ParcelKind.Gift) { Games = [Parcel.Of(shown)], Design = draft, Stickers = stickers }, Close)); else Keep(draft); }, 13).With(t => t.Height = 38); below.Children.Add(done); SetFirst(done);
         Fill(); _ = Draw();
     }
     private void Keep(CaseDesign? d)
     {
-        Close(); CaseDesign.Set(game, d);
+        Close(); if (game is not null) Sticker.Set(game, stickers); CaseDesign.Set(game, d); look?.Change();
         if (game is not null) (MainWindow.Now.Page as GamePage)?.Case?.Show(game);
     }
     private void Turn(CaseDesign d) { draft = d; note.Text = ""; Fill(); _ = Draw(); }
 
     private async Task Draw()
     {
-        var mine = ++drawn; var d = draft; var disc = d.HasDisc && Settings.Now.ShelfDisc;
+        var mine = ++drawn; var d = draft; var disc = d.HasDisc && Settings.Now.ShelfDisc; var on = stickers;
         var (a, b) = await Task.Run(async () =>
         {
             var found = await Pictures.First(await Pictures.Portrait(shown), 600); using var art = found?.Picture;
             var wide = disc ? await Pictures.First(await Pictures.Hero(shown), 700) : null; using var face = wide?.Picture;
-            return (Cases.Draw(art, false, shown.Name, 520, d), disc ? Cases.Printed(face, face is not null && face.Width > face.Height * 2.2, d.Disc, d.Color) : null);
+            return (Cases.Draw(art, false, shown.Name, 520, d, on), disc ? Cases.Printed(face, face is not null && face.Width > face.Height * 2.2, d.Disc, d.Color) : null);
         });
         if (mine == drawn) stage.Show(a, b, d);
     }
@@ -160,13 +164,18 @@ public sealed class Designer : Dialog
         parts.Children.Add(Part(L("Farbe", "Color"), draft.Color is null ? L("Vom Spiel", "From the game") : null, draft.Style != CaseStyle.Plain || draft.Spine || draft.Disc == DiscStyle.Colored,
             CaseDesign.Colors.Select(c => Pick(Dot(Brush(c), draft.Color == c, c is 0xF2F2F0 or 0xE9BD3C), $"#{c:X6}", draft.Color == c, 4, () => Turn(draft with { Color = c }), false)).Prepend(Pick(Dot(rainbow, draft.Color is null), L("Vom Spiel", "From the game"), draft.Color is null, 4, () => Turn(draft with { Color = null }), false))));
         parts.Children.Add(Kit.Line(L("Oberfläche", "Finish"), null, Kit.Choice<CaseFinish>([.. Enum.GetValues<CaseFinish>().Select(f => (f, CaseDesign.Title(f)))], draft.Finish, f => Turn(draft with { Finish = f }))).With(c => c.MinHeight = 36));
-        var stickers = Kit.Row(2, [.. Enum.GetValues<CaseSticker>().Select(s =>
+        Control choice = Kit.Row(2, [.. Enum.GetValues<CaseSticker>().Select(s =>
         {
             var icon = new Icon(CaseDesign.Look(s)?.Icon ?? "xmark", s == CaseSticker.None ? 16 : 21) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             Avalonia.Controls.Documents.TextElement.SetForeground(icon, CaseDesign.Look(s) is { } l ? Brush(l.Color, 0.2) : Brushes.White);
             return Pick(new Panel { Width = 26, Height = 26, Children = { icon } }, CaseDesign.Title(s), s == draft.Sticker, 4, () => Turn(draft with { Sticker = s }));
         })]);
-        parts.Children.Add(Kit.Line(L("Sticker", "Sticker"), null, stickers).With(c => c.MinHeight = 36));
+        if (game is not null)
+        {
+            var n = stickers?.Count ?? (draft.Sticker == CaseSticker.None ? 0 : 1);
+            choice = Kit.Button(n == 0 ? L("Aussuchen …", "Choose…") : L($"{n} auf der Hülle …", $"{n} on the case…"), null, Look.Soft, () => MainWindow.Now.Show(new StickerDialog(game, draft, stickers, s => { stickers = s; Fill(); _ = Draw(); })), 13);
+        }
+        parts.Children.Add(Kit.Line(L("Sticker", "Sticker"), null, choice).With(c => c.MinHeight = 36));
         Control Word(string title, bool on, bool can, Action<bool> set) => Kit.Row(6, Kit.T(title, 15, FontWeight.SemiBold), Kit.Switch(on, set)).With(r => { r.Opacity = can ? 1 : 0.4; r.IsHitTestVisible = can; });
         parts.Children.Add(Kit.Row(26, Word(L("Rücken mit Namen", "Spine with name"), draft.Spine, draft.Style != CaseStyle.Cartridge, on => Turn(draft with { Spine = on })), Word(L("Gebraucht", "Worn"), draft.Worn, true, on => Turn(draft with { Worn = on }))));
         parts.Children.Add(Part("Disc", CaseDesign.Title(draft.Disc), draft.HasDisc, Enum.GetValues<DiscStyle>().Select(s => Pick(new Preview(shown, new(Disc: s, Color: s == DiscStyle.Colored ? draft.Color : null), 52, true), CaseDesign.Title(s), s == draft.Disc, 7, () => Turn(draft with { Disc = s })))));

@@ -260,6 +260,30 @@ public static partial class SteamShop
             mine = await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetUserAchievements/v1/", ("access_token", t), ("steamid", Settings.Now.SteamId), ("appid", $"{id}"))).ConfigureAwait(false);
         return ParseAchievements(all, mine, id);
     }
+    public sealed record Compared(Achievement Item, bool Mine, bool Theirs);
+    /// <summary>Both players' achievements in one game. null: Steam does not hand them out.</summary>
+    public static async Task<Compared[]?> Compare(int id, string friend)
+    {
+        if (await SteamAccount.Token().ConfigureAwait(false) is not { } t) return null;
+        var me = Settings.Now.SteamId;
+        Task<JsonNode?> Of(string who) => Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetUserAchievements/v1/", ("access_token", t), ("steamid", who), ("appid", $"{id}")));
+        var all = Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/", ("appid", $"{id}"), ("language", Text.Steam))); var mine = Of(me); var theirs = Of(friend);
+        await Task.WhenAll(all, mine, theirs).ConfigureAwait(false);
+        return all.Result is null || mine.Result is null || theirs.Result is null || Settings.Now.SteamId != me ? null : ParseCompared(all.Result, mine.Result, theirs.Result, id);
+    }
+    /// <summary>First what one of the two is missing, then what both have, then what nobody has yet.</summary>
+    public static Compared[] ParseCompared(JsonNode? all, JsonNode? mine, JsonNode? theirs, int id)
+    {
+        HashSet<long> Has(JsonNode? n) => [.. n.At("response", "achievements").List().Where(a => a.At("unlocked").Yes()).Select(a => a.At("internal_key").Int() ?? 0)];
+        HashSet<long> me = Has(mine), them = Has(theirs);
+        return [.. all.At("response", "achievements").List().Where(a => !a.At("archived").Yes()).Select(a =>
+        {
+            var key = a.At("internal_key").Int() ?? 0; bool m = me.Contains(key), o = them.Contains(key); var icon = a.At("icon").Str();
+            return new Compared(new Achievement(a.At("localized_name").Str() ?? "", a.At("hidden").Yes() && !m ? Text.L("Geheim", "Secret") : a.At("localized_desc").Str() ?? "",
+                string.IsNullOrEmpty(icon) ? null : $"https://shared.fastly.steamstatic.com/community_assets/images/apps/{id}/{icon}", a.At("player_percent_unlocked").Num() ?? 0, m, null), m, o);
+        }).OrderBy(c => c.Mine != c.Theirs ? 0 : c.Mine ? 1 : 2).ThenByDescending(c => c.Item.Share)];
+    }
+
     /// <summary>The user's own first, newest on top; then the ones most players have: those are next in reach.</summary>
     public static Achievement[] ParseAchievements(JsonNode? all, JsonNode? mine, int id)
     {

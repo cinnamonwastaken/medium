@@ -213,13 +213,14 @@ struct SettingsRow<Control: View>: View {
     var symbol: String? = nil
     /// Told about clicks on the title.
     var tapped: (() -> Void)? = nil
+    var beside: AnyView? = nil
     @ViewBuilder var control: Control
 
     var body: some View {
         HStack(spacing: 14) {
             if let symbol { Icon(symbol).font(.ui(17)).foregroundStyle(.white).frame(width: 24) }
             VStack(alignment: .leading, spacing: 3) {
-                if let tapped { Text(title).font(.ui(15, .semibold)).contentShape(Rectangle()).onTapGesture(perform: tapped) } else { Text(title).font(.ui(15, .semibold)) }
+                if let tapped { HStack(spacing: 9) { Text(title).font(.ui(15, .semibold)); beside }.contentShape(Rectangle()).onTapGesture(perform: tapped) } else { Text(title).font(.ui(15, .semibold)) }
                 if let text { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true) }
             }
             .frame(minWidth: 190, alignment: .leading)

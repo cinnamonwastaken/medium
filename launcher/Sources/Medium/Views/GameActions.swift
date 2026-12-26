@@ -24,20 +24,49 @@ struct SteamLinksMenu: View {
     }
 }
 
+/// Everything that changes how this game looks on the shelf, with its name on the button.
+struct CustomizeButton: View {
+    @Environment(LibraryStore.self) private var store
+    var entry: CatalogEntry
+    /// Set for games in the library: they can have a cover of their own.
+    var game: Game?
+    var chooseCover: (() -> Void)?
+    @State private var designs = false
+    @State private var sticking = false
+    @State private var anchor = AnchorView.Box()
+
+    var body: some View {
+        Button("Gestalten", icon: "wand.and.stars") { ArtMenuPopup.show(items, below: anchor.view) }
+            .buttonStyle(SoftButtonStyle()).help(L("Sticker, Hülle und Titelbild"))
+            .background(AnchorView(box: anchor))
+            .sheet(isPresented: $designs) { DesignSheet(game: entry) }
+            .sheet(isPresented: $sticking) {
+                StickerSheet(entry: entry, design: Designs.shared.of(entry), stickers: Designs.shared.stickers(of: entry)) { Designs.shared.set(stickers: $0, for: Designs.key(entry.appID, entry.name)) }
+            }
+    }
+
+    private var items: [ArtMenuItem] {
+        var list = [ArtMenuItem(title: L("Sticker aufkleben …"), symbol: "sticker") { sticking = true },
+                    ArtMenuItem(title: L("Hülle gestalten …"), symbol: "wand.and.stars") { designs = true }]
+        if let chooseCover { list.append(ArtMenuItem(title: L("Eigenes Titelbild …"), symbol: "photo", action: chooseCover)) }
+        if let game, game.cover != nil { let store = store; list.append(ArtMenuItem(title: L("Titelbild zurücksetzen"), symbol: "arrow.uturn.backward") { store.setCover(nil, for: game.id) }) }
+        return list
+    }
+}
+
 /// "…" button: folder, log, file check and uninstall. Items that do not apply are left out.
 struct MoreActionsMenu: View {
     @Environment(LibraryStore.self) private var store
     var appID: Int?
     var folder: URL?
     var log: URL?
-    /// Set on library pages: collections, cover and the log check.
+    /// Set on library pages: collections and the log check.
     var game: Game?
-    var chooseCover: (() -> Void)?
     var onUninstall: (() -> Void)?
     @State private var hasLog = false
     @State private var newCollection = false
     @State private var mods = false
-    @State private var designs = false
+    @Environment(Navigation.self) private var nav
 
     var body: some View {
         ArtCircleMenu(title: L("Mehr"), systemImage: "ellipsis", items: items)
@@ -46,7 +75,6 @@ struct MoreActionsMenu: View {
                 let path = log?.path
                 hasLog = await Task.detached { path.map(FileManager.default.fileExists) ?? false }.value
             }
-            .sheet(isPresented: $designs) { if let game { DesignSheet(game: store.entry(game)) } }
             .sheet(isPresented: $mods) { if let game { ModsSheet(game: game) } }
             .sheet(isPresented: $newCollection) { NewCollectionSheet(entry: game.map { store.entry($0) }) }
     }
@@ -65,12 +93,12 @@ struct MoreActionsMenu: View {
             }
             list.append(ArtMenuItem(title: L("Sammlungen"), symbol: "folder.badge.plus",
                                     children: own + [.separator, ArtMenuItem(title: L("Neue Sammlung …")) { newCollection = true }]))
-            list.append(ArtMenuItem(title: L("Hülle gestalten …"), symbol: "wand.and.stars") { designs = true })
-            if let chooseCover {
-                list.append(ArtMenuItem(title: L("Eigenes Titelbild …"), symbol: "photo", action: chooseCover))
-            }
-            if game.cover != nil {
-                list.append(ArtMenuItem(title: L("Titelbild zurücksetzen"), symbol: "arrow.uturn.backward") { store.setCover(nil, for: game.id) })
+            if !store.family.isOn {
+                let nav = nav, e = store.entry(game)
+                list.append(ArtMenuItem(title: L("Für einen Freund"), symbol: "person.2", children: [
+                    ArtMenuItem(title: L("Spiel empfehlen …")) { nav.sending = Parcel(kind: .game, games: [e.parcelItem]) },
+                    ArtMenuItem(title: L("Hülle verschenken …")) { nav.gifting = e },
+                ]))
             }
             if !store.family.isOn, folder != nil { list.append(ArtMenuItem(title: "Mods …", symbol: "puzzlepiece") { mods = true }) }
             list.append(.separator)

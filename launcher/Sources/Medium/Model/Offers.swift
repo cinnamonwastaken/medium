@@ -214,7 +214,8 @@ final class FreeGames {
         found = new
         let old = UserDefaults.standard.stringArray(forKey: Self.told)
         let news = Self.news(new.now, told: old)
-        if !news.isEmpty || old == nil { UserDefaults.standard.set((news.map(\.id) + (old ?? [])).prefix(400).map { $0 }, forKey: Self.told) }
+        // The first look decides what is old: with a store missing, its games would all be news the next time.
+        if old == nil ? new.missing.isEmpty : !news.isEmpty { UserDefaults.standard.set((news.map(\.id) + (old ?? [])).prefix(400).map { $0 }, forKey: Self.told) }
         if old != nil, Self.tells { await tell(news) }
     }
 

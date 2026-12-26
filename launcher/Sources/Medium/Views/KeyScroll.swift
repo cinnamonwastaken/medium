@@ -269,6 +269,7 @@ final class PageKeys: NSResponder {
 
     /// Moves to the control or shelf in this direction. false: there is none near.
     func walk(_ step: KeyStep) -> Bool {
+        if let carried = KeyInput.shared.carried, carried(step) { return true }
         guard let window, let content = window.contentView else { return false }
         let pages = anchors.compactMap(\.scrollView).filter { !$0.isHiddenOrHasHiddenAncestor }
         let focus = window.firstResponder as? NSView

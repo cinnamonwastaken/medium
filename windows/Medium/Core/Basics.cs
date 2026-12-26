@@ -37,6 +37,18 @@ public static class Text
         };
     }
 
+    /// <summary>When a friend was last there.</summary>
+    public static string Last(DateTime then, DateTime now)
+    {
+        var minutes = (now - then).TotalMinutes; var days = (now.Date - then.Date).Days;
+        return minutes switch
+        {
+            < 2 => L("Gerade noch da", "Here a moment ago"), < 60 => L($"Vor {(int)minutes} Minuten da", $"Here {(int)minutes} minutes ago"),
+            _ when days <= 0 => (int)(minutes / 60) == 1 ? L("Vor einer Stunde da", "Here an hour ago") : L($"Vor {(int)(minutes / 60)} Stunden da", $"Here {(int)(minutes / 60)} hours ago"),
+            _ => days == 1 ? L("Gestern da", "Here yesterday") : days < 60 ? L($"Vor {days} Tagen da", $"Here {days} days ago") : L($"Zuletzt im {then.ToString("MMMM yyyy", Culture)}", $"Last here in {then.ToString("MMMM yyyy", Culture)}")
+        };
+    }
+
     public static string Percent(double part) => part.ToString("P0", Culture);
     public static string Day(DateTime d) => d.ToString(German ? "d. MMMM yyyy" : "MMMM d, yyyy", Culture);
     public static string Size(long bytes) => bytes >= 1L << 30 ? (bytes / (double)(1L << 30)).ToString("0.#", Culture) + " GB" : (bytes / (double)(1L << 20)).ToString("0", Culture) + " MB";

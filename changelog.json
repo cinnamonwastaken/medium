@@ -1,6 +1,137 @@
 {
  "versions": [
   {
+   "version": "1.2.0",
+   "date": "2026-12-26",
+   "items": [
+    {
+     "icon": "sticker",
+     "en": [
+      "Stickers",
+      "Put stickers on your covers: 27 come with Medium, and any picture of yours becomes one. Drag, turn and resize them where you like."
+     ],
+     "de": [
+      "Sticker",
+      "Kleb Sticker auf deine Hüllen: 27 bringt Medium mit, und jedes eigene Bild wird auch einer. Schieb, dreh und vergrößere sie, wie du magst."
+     ]
+    },
+    {
+     "icon": "wand.and.stars",
+     "en": [
+      "Customize",
+      "A button on every game’s page leads straight to stickers, case design and your own cover."
+     ],
+     "de": [
+      "Gestalten",
+      "Ein Knopf auf jeder Spielseite führt direkt zu Stickern, Hüllen und eigenem Titelbild."
+     ]
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "Gift a case",
+      "Design a case for a friend’s game, with stickers and a dedication. It arrives as a wrapped disc, and they unwrap it."
+     ],
+     "de": [
+      "Hüllen verschenken",
+      "Gestalte eine Hülle für das Spiel eines Freundes, mit Stickern und Widmung. Sie kommt als eingepackte Disc an und wird ausgepackt."
+     ]
+    },
+    {
+     "icon": "arrow.up.forward",
+     "en": [
+      "Share with friends",
+      "Recommend a game, or send a collection or a look: as a link that opens in Medium, or as a file. Between Mac and Windows, without an account."
+     ],
+     "de": [
+      "Mit Freunden teilen",
+      "Empfiehl ein Spiel oder schick eine Sammlung oder einen Look: als Link, der in Medium aufgeht, oder als Datei. Zwischen Mac und Windows, ohne Konto."
+     ]
+    },
+    {
+     "icon": "person.2",
+     "en": [
+      "Friends on Windows",
+      "See who is online and what they play, look at the games you both have and compare achievements."
+     ],
+     "de": [
+      "Freunde unter Windows",
+      "Sieh, wer online ist und was gespielt wird, welche Spiele ihr beide habt, und vergleicht eure Erfolge."
+     ],
+     "only": "windows"
+    },
+    {
+     "icon": "play.fill",
+     "en": [
+      "Calmer starts",
+      "The start animation moves more smoothly, and Steam’s own “Launching” window stays out of the way."
+     ],
+     "de": [
+      "Ruhigere Starts",
+      "Die Startanimation läuft weicher, und Steams eigenes „Wird gestartet“-Fenster bleibt weg."
+     ]
+    },
+    {
+     "icon": "wand.and.stars",
+     "en": [
+      "Edit your looks",
+      "Change a look you have saved, put changes back into it, rename it or share it."
+     ],
+     "de": [
+      "Eigene Looks bearbeiten",
+      "Ändere einen gespeicherten Look, übernimm Änderungen in ihn, benenne ihn um oder teile ihn."
+     ]
+    },
+    {
+     "icon": "checkmark",
+     "en": [
+      "Tilt follows your setting",
+      "With less motion the cases kept one fixed tilt, and clicks on them could miss."
+     ],
+     "de": [
+      "Neigung wie eingestellt",
+      "Mit weniger Bewegung standen die Hüllen immer gleich schräg, und Klicks auf sie gingen manchmal daneben."
+     ]
+    },
+    {
+     "icon": "plus",
+     "en": [
+      "Extra time in Medium Mini",
+      "Time a parent adds before bedtime now also counts after it."
+     ],
+     "de": [
+      "Mehr Zeit in Medium Mini",
+      "Zeit, die Eltern schon vor der Schlafenszeit dazugeben, zählt jetzt auch danach."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "bag",
+     "en": [
+      "Free games",
+      "If a store did not answer at the first look, its old games no longer count as news."
+     ],
+     "de": [
+      "Kostenlose Spiele",
+      "Hat ein Shop beim ersten Mal nicht geantwortet, gelten seine alten Spiele nicht mehr als neu."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "heart",
+     "en": [
+      "Complete wishlist",
+      "Long wishlists could end after the first games."
+     ],
+     "de": [
+      "Vollständige Wunschliste",
+      "Lange Wunschlisten hörten manchmal nach den ersten Spielen auf."
+     ],
+     "only": "windows"
+    }
+   ]
+  },
+  {
    "version": "1.1.0",
    "date": "2026-12-26",
    "items": [

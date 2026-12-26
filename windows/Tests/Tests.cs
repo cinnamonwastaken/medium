@@ -442,6 +442,66 @@ public class PictureTests
     }
     [Theory] [InlineData(DiscStyle.Vinyl)] [InlineData(DiscStyle.Gold)] [InlineData(DiscStyle.Clear)]
     public void A_disc_has_two_sides(DiscStyle style) { var u = Cases.Under(style); Assert.Equal(u.Width, u.Height); Assert.Same(u, Cases.Under(style)); }
+    /// <summary>Made by the Mac edition (ParcelTests.swift): a game, a collection, a look and a gift.</summary>
+    private static readonly string[] fromTheMac =
+    [
+        "MEDIUM1-q1ZKK8rPVbJS8s1MVNJRSk/MTS1WsoquVspMUbIyMzLQUcoDCgHlA/KLShJzFIyUamN1lLIz84DSYNVATXn5JSAVLonFCrmlxcUlCimlCsUFmak5qXmKCh/m961TeNQw7/CSw9sO73nUMEepFgA",
+        "MEDIUM1-q1ZKK8rPVbJS8s1MVNJRSk/MTS1WsoquVspMUbIyMzLQUcoDCgHlA/KLShJzFIyUanWqYWKumXkKqZnpqXmpxQrBBZmpOUq1sTpK2Zl5QL1KOZnFJUATSzJLckBq3Q7vKVKoKk/NVKoFAA",
+        "MEDIUM1-DYyxDsJQCAB/pWGW4U0aVwcn/YeXQl9JEUwh6aD+u4yX3N0HiEOGwRUeDV+cXbGd26XdcKhHoHm8xRgj+47GBw5XghNsYlSRum9FsbIuhZG728BDiHHRnpWJak1IYi4vJZXLu9dk+k7PPq8Jvz8",
+        "MEDIUM1-FYyxCgIxEER/5Zz6FswVKunEwurAXiwC2QvBZCPZiMVx/26unHnzZoVnjUFgMRvK3FwiczYXc6OQiipJ0U8UJm2ukvCPQkkeI5Za8i5F10NwmRX2uSJ62NN0HCG96vxRar8cJmyvEe8oHSPEpXVJStsX15RYh/u38QHbHw"
+    ];
+    [Fact] public void Parcels_of_the_mac_can_be_read()
+    {
+        var all = fromTheMac.Select(x => { var p = Parcel.Read("Schau mal:\n" + x + "\nBis später", out var broken); Assert.False(broken); return p!; }).ToArray();
+        Assert.Equal((ParcelKind.Game, "Mia", "Das musst du spielen! 🎮 „äöü“", new ParcelItem(620, "Portal 2")), (all[0].Kind, all[0].From, all[0].Note, all[0].Games.Single()));
+        Assert.Equal((ParcelKind.List, "Für zwei"), (all[1].Kind, all[1].Title)); Assert.Equal([new(620, "Portal 2"), new(null, "Ein eigenes Spiel")], all[1].Games);
+        var gold = CaseDesign.Read("M1-metal-17181C-gloss-nospine-star-new-gold");
+        Assert.Equal((ParcelKind.Look, "Gold | Nacht", gold, new ShelfLook(ShelfFloor.Strong, ShelfSpacing.Wide, ShelfLean.Flat, ShelfSpin.Still, false)), (all[2].Kind, all[2].Title, all[2].Design, all[2].Shelf));
+        Assert.Equal((ParcelKind.Gift, "Alles Gute!", gold), (all[3].Kind, all[3].Note, all[3].Design));
+        Assert.All(all, p =>
+        {
+            var back = Parcel.Read(p.Message, out _)!; Assert.Equal(p with { Games = [] }, back with { Games = p.Games.Count == 0 ? back.Games : [] }, (a, b) => a.Kind == b.Kind && a.Title == b.Title && a.From == b.From && a.Note == b.Note && a.Design == b.Design && a.Shelf == b.Shelf);
+            Assert.Equal(p.Games, back.Games); Assert.Null(Parcel.Read(p.Code[..^9], out var broken)); Assert.True(broken);
+        });
+        if (Environment.GetEnvironmentVariable("PARCELS") is { } file) File.WriteAllLines(file, all.Select(p => p.Code));
+    }
+    [Fact] public async Task Discs_travel_as_links_and_files()
+    {
+        var p = new Parcel(ParcelKind.Game) { From = "Mia", Note = string.Concat(Enumerable.Range(0, 40).Select(n => (char)(0x3040 + n * 7))), Games = [new(620, "Portal 2: \"Zwei\"/2")] };
+        // Nothing in a link that a browser or a chat would change.
+        Assert.Matches("^MEDIUM1-[A-Za-z0-9_-]+$", p.Code); Assert.True(p.FitsLink); Assert.EndsWith(Parcel.Page + "#" + p.Code, p.Message);
+        Assert.Equal("Portal 2 Zwei 2.medium", p.FileName);
+        Assert.Equal(p.Note, Parcel.Read(Arrivals.TextOf(["medium://open/" + p.Code + "/"])!, out _)!.Note);
+        Assert.Equal(p.Note, Parcel.Read(p.Message, out _)!.Note);
+        Assert.Null(Arrivals.TextOf([])); Assert.Null(Arrivals.TextOf(["--after", "12"])); Assert.Null(Arrivals.TextOf(["medium://pair/x"]));
+        var f = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".medium"); File.WriteAllText(f, p.FileText);
+        try { Assert.Equal(p.Note, Parcel.Read(Arrivals.TextOf([f])!, out _)!.Note); } finally { File.Delete(f); }
+        Assert.Null(Parcel.Read(Arrivals.TextOf([f])!, out _));   // gone: nothing in it, but it is told
+        // From one Medium to the other.
+        using var way = new MemoryStream(); await Arrivals.Send(way, p.Message, default); way.Position = 0; Assert.Equal(p.Message, await Arrivals.Receive(way, default));
+        using var bare = new MemoryStream(); await Arrivals.Send(bare, null, default); bare.Position = 0; Assert.Null(await Arrivals.Receive(bare, default));
+        // A big collection only fits a file.
+        Assert.False(new Parcel(ParcelKind.List) { Title = "x", Games = [.. Enumerable.Range(1, 200).Select(n => new ParcelItem(n * 7919, "Spiel " + n * 104729 % 9973))] }.FitsLink);
+    }
+
+    [Fact] public void Gifts_carry_their_stickers()
+    {
+        var p = new Parcel(ParcelKind.Gift) { Design = CaseDesign.Read("M1-metal-17181C-gloss-nospine-star-new-gold"), Stickers = Sticker.Read("trophy:300,250,320,-12;own-0123456789abcdef:1,2,300,0"), Games = [new(620, "Portal 2")] };
+        Assert.Equal(["trophy"], Parcel.Read(p.Code, out _)!.Stickers!.Select(s => s.Kind));   // own pictures stay where they are
+        Assert.Empty(Parcel.Read((p with { Stickers = [] }).Code, out _)!.Stickers!);
+    }
+
+    [Fact] public void Parcels_from_strangers_are_read_with_care()
+    {
+        foreach (var bad in new[] { null, "", "Hallo", "MEDIUM2-abc" }) { Assert.Null(Parcel.Read(bad, out var broken)); Assert.False(broken); }
+        foreach (var bad in new[] { "MEDIUM1-", "MEDIUM1-????", "MEDIUM1-AAAA" }) { Assert.Null(Parcel.Read(bad, out var broken)); Assert.True(broken); }
+        var much = new Parcel(ParcelKind.List) { Title = new('t', 500), From = "a\u202Eb\nc", Note = new('n', 9000), Games = [.. Enumerable.Range(0, 900).Select(i => new ParcelItem(i == 0 ? -5 : i, $"Spiel {i}"))] };
+        var p = Parcel.Read(much.Code, out _)!;
+        Assert.Equal((Parcel.LongName, "ab c", Parcel.LongNote, Parcel.MostGames, (int?)null), (p.Title.Length, p.From, p.Note.Length, p.Games.Count, p.Games[0].Id));
+        Assert.Null(Parcel.Read(new Parcel(ParcelKind.Gift) { Games = [new(620, "Portal 2")] }.Code, out var half)); Assert.True(half);
+        Assert.Equal(CaseStyle.Metal, Parcel.Read("Hier: M1-metal-17181C-gloss-nospine-star-new-gold", out _)!.Design!.Style);
+    }
+    [Fact] public void Names_of_looks_stay_free() { Assert.Equal("A", LookTheme.Free("A", _ => false)); Assert.Equal("A 3", LookTheme.Free("A", n => n is "A" or "A 2")); }
     [Fact] public void Every_sticker_has_its_picture() => Assert.All(Enum.GetValues<CaseSticker>().Where(s => s != CaseSticker.None), s => Assert.True(Icon.Exists(CaseDesign.Look(s)!.Value.Icon)));
     [Fact] public void Designs_travel_as_text()
     {
@@ -862,5 +922,57 @@ public class MotionTests
     {
         Assert.Equal(1, CoverFlow.GatherPart(0, 0)); Assert.True(CoverFlow.GatherPart(0.2, 1) > CoverFlow.GatherPart(0.2, -3)); Assert.Equal(1, CoverFlow.GatherPart(0.5, 20), 6);
         Assert.Equal(0, CoverFlow.WhirlPart(0.2, 0)); Assert.True(CoverFlow.WhirlPart(0.8, 0) > CoverFlow.WhirlPart(0.8, 4)); Assert.Equal(1, CoverFlow.WhirlPart(1.75, 30), 6);
+    }
+}
+public class NewTogetherTests
+{
+    private static System.Text.Json.Nodes.JsonNode? J(string t) => System.Text.Json.Nodes.JsonNode.Parse(t);
+    [Fact] public void Stickers_have_one_text_on_both_editions()
+    {
+        const string text = "trophy:300,250,320,-12;star:720,820,260,15";
+        var all = Sticker.Read(text); Assert.Equal(2, all.Count); Assert.Equal(new Sticker("trophy", 300, 250, 320, -12), all[0]); Assert.Equal(text, Sticker.Text(all));
+        Assert.Equal(new Sticker("star", 1000, 0, 1000, 10), Sticker.Read("star:9000,-4,5000,370")[0]);
+        Assert.Empty(Sticker.Read("star:1,2,3;nonsense:1,2,300,0;star:a,b,c,d;:1,2,3,4;star:1,2,300,99999999999")); Assert.Empty(Sticker.Read(null));
+        Assert.Equal(Sticker.Most, Sticker.Read(string.Join(';', Enumerable.Repeat("star:1,2,300,0", 50))).Count);
+        Assert.Single(Sticker.Read("own-0123456789abcdef:1,2,300,0")); Assert.Empty(Sticker.Read("own-0123456789abcdef:1,2,300,0", own: false)); Assert.Empty(Sticker.Read("own-../../0123456789:1,2,300,0"));
+        Assert.Null(Sticker.From(CaseSticker.None)); foreach (var k in Enum.GetValues<CaseSticker>().Where(k => k != CaseSticker.None)) Assert.True(StickerBook.Known(Sticker.From(k)!.Value.Kind));
+    }
+    [Fact] public void Steam_window_titles_are_read_in_every_language()
+    {
+        string? Of(string t) => Hush.Title(System.Text.Encoding.UTF8.GetBytes(t));
+        Assert.Equal("Launching…", Of("{\"a\":\"b\",\"GameAction_LaunchingDialog_Title\":\"Launching…\",\"c\":1}"));
+        Assert.Equal("Wird gestartet\u00A0…", Of("\"GameAction_LaunchingDialog_Title\":\"Wird gestartet\\u00a0…\""));
+        Assert.Equal("a \"b\" \\", Of("\"GameAction_LaunchingDialog_Title\":\"a \\\"b\\\" \\\\\",\"x\":\"y\""));
+        foreach (var bad in new[] { "", "\"GameAction_LaunchingDialog_Title\":", "\"GameAction_LaunchingDialog_Title\":\"open", "\"GameAction_LaunchingDialog_Title\":\"\"", "\"GameAction_LaunchingDialog_Title\":12" }) Assert.Null(Of(bad));
+    }
+    [Fact] public void Friends_games_are_read_and_shared_ones_found()
+    {
+        var games = SteamAccount.ParseGames(J("{\"response\":{\"games\":[{\"appid\":620,\"name\":\"Portal 2\",\"playtime_forever\":60},{\"appid\":0},{\"appid\":70,\"playtime_forever\":600,\"playtime_2weeks\":5}]}}"))!;
+        Assert.Equal([70, 620], games.Select(g => g.Id)); Assert.Equal("App 70", games[0].Name); Assert.Equal(5, games[0].Recent);
+        Assert.Null(SteamAccount.ParseGames(J("{\"response\":{}}"))); Assert.Null(SteamAccount.ParseGames(null));
+        Game G(int id, int minutes) => new() { Id = $"steam:{id}", Name = $"G{id}", Store = Store.Steam, SteamId = id, Owned = true, Minutes = minutes };
+        var both = SteamAccount.Shared([G(620, 5000), G(70, 10), G(1, 1)], games);
+        Assert.Equal([620, 70], both.Select(g => g.Game.SteamId!.Value)); Assert.Equal((5000, 60), (both[0].Mine, both[0].Theirs));
+    }
+    [Fact] public void Achievements_of_two_stand_side_by_side()
+    {
+        var all = J("{\"response\":{\"achievements\":[" + string.Join(',', Enumerable.Range(1, 4).Select(n => $"{{\"internal_key\":{n},\"localized_name\":\"A{n}\",\"localized_desc\":\"d\",\"hidden\":{(n == 2 ? "true" : "false")}}}")) + "]}}");
+        System.Text.Json.Nodes.JsonNode? Has(params int[] keys) => J("{\"response\":{\"achievements\":[" + string.Join(',', keys.Select(k => $"{{\"internal_key\":{k},\"unlocked\":true}}")) + "]}}");
+        var c = SteamShop.ParseCompared(all, Has(1, 3), Has(2, 3), 620);
+        Assert.Equal(4, c.Length); Assert.Equal(["A1", "A2"], c[..2].Select(a => a.Item.Name).Order()); Assert.Equal("A3", c[2].Item.Name); Assert.Equal("A4", c[3].Item.Name);
+        Assert.NotEqual("d", c.First(a => a.Item.Name == "A2").Item.Detail);   // a secret stays one
+    }
+    [Fact] public void Last_seen_is_said_in_words()
+    {
+        var now = new DateTime(2026, 12, 26, 20, 0, 0); var said = new[] { 1, 30, 70, 300, 60 * 24, 60 * 24 * 5, 60 * 24 * 200 }.Select(m => Text.Last(now.AddMinutes(-m), now)).ToList();
+        Assert.Equal(said.Count, said.Distinct().Count()); Assert.Contains("30", said[1]); Assert.Contains("5", said[3]); Assert.Contains("5", said[5]);
+    }
+    [Fact] public void A_disc_keeps_turning_and_comes_to_rest()
+    {
+        var d = new DiscSpin(300); Assert.Equal("4x", d.Step); d.Advance(1); Assert.InRange(d.PerMinute, 230, 299);
+        for (var i = 0; i < 6000 && !d.Rests; i++) d.Advance(1 / 60.0); Assert.True(d.Rests); Assert.Null(d.Step);
+        for (var i = 0; i < 200; i++) d.Push(0.1, 0.016); Assert.True(d.TooFast);
+        Assert.Equal(0.1, DiscSpin.Way(Math.PI * 0.9, -Math.PI * 0.9), 6);
+        var taps = new QuickTaps(); Assert.Equal([false, false, true, false], new[] { 0, 0.9, 1.8, 2.0 }.Select(taps.Tap)); var slow = new QuickTaps(); Assert.DoesNotContain(true, Enumerable.Range(0, 9).Select(n => slow.Tap(n * 1.4)));
     }
 }

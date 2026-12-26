@@ -44,8 +44,11 @@ final class Eggs {
         case "b": keys.insert(.b)
         default: break
         }
-        if code.press(keys) { lives() }
+        if code.press(keys) { lives() } else { hint() }
     }
+
+    /// From the third right key on the covers nod: somebody is on to something.
+    private func hint() { if code.matched >= 3 { CoverStageView.nod(0.05 + 0.035 * CGFloat(code.matched - 2)) } }
 
     /// A controller's button. true: it was the B or A at the end. There they would leave Big Picture or start the game.
     func pad(_ p: PadInput.Press) -> Bool {
@@ -61,7 +64,7 @@ final class Eggs {
         }
         let last = code.matched >= 8 && (p == .back || p == .confirm)
         let done = code.press(keys)
-        if done { lives() }
+        if done { lives() } else { hint() }
         return last && (done || code.matched == 9)
     }
 
@@ -79,11 +82,32 @@ final class Eggs {
         }
     }
 
-    /// A click on the version number.
-    func tapVersion() {
-        guard taps.tap(at: ProcessInfo.processInfo.systemUptime) else { return }
+    /// A click on the version number or the little disc beside it. How many turns the disc makes for it.
+    func tapVersion() -> Int {
+        guard taps.tap(at: ProcessInfo.processInfo.systemUptime) else { Haptics.tick(); return taps.count }
         Haptics.thump()
         withAnimation(.smooth(duration: 0.35)) { disc = true }
+        return 3
+    }
+}
+
+/// Medium's blank disc, small beside the version number: it turns with every click, and says so that there is more.
+struct SmallDisc: View {
+    var turns: Int
+    @Environment(\.lessMotion) private var lessMotion
+    private static let picture = DiscLayer.blank().flatMap { i -> CGImage? in
+        guard let c = CoverPictures.canvas(80, 80) else { return nil }
+        c.interpolationQuality = .high; c.draw(i, in: CGRect(x: 0, y: 0, width: 80, height: 80))
+        // So small, the tracks are one grey: the light has to be stronger to be seen turning.
+        c.setBlendMode(.sourceAtop)
+        if let g = CGGradient(colorsSpace: nil, colors: [0.65, 0, 0.5, 0, 0.65].map { CGColor(srgbRed: 1, green: 1, blue: 1, alpha: $0) } as CFArray, locations: [0, 0.25, 0.5, 0.75, 1]) { CGContextDrawConicGradient(c, g, CGPoint(x: 40, y: 40), 0) }
+        return c.makeImage()
+    }
+    var body: some View {
+        if let p = Self.picture {
+            Image(decorative: p, scale: 4).resizable().interpolation(.high).frame(width: 20, height: 20)
+                .rotationEffect(.degrees(Double(turns) * 360)).animation(lessMotion ? nil : .easeOut(duration: 1.1), value: turns)
+        }
     }
 }
 

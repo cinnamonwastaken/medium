@@ -43,14 +43,14 @@ import Testing
     c.forget(); #expect(c.matched == 0)
 }
 
-@Test func sevenQuickTaps() {
+@Test func threeQuickTaps() {
     var t = QuickTaps()
-    let quick = (0..<7).map { t.tap(at: Double($0) * 0.2) }
-    #expect(quick == [false, false, false, false, false, false, true])
-    let eighth = t.tap(at: 1.4)
-    #expect(!eighth)
+    let quick = (0..<3).map { t.tap(at: Double($0) * 0.9) }
+    #expect(quick == [false, false, true])
+    let fourth = t.tap(at: 2.0)
+    #expect(!fourth)
     var slow = QuickTaps()
-    let hits = (0..<20).map { slow.tap(at: Double($0) * 0.7) }
+    let hits = (0..<20).map { slow.tap(at: Double($0) * 1.4) }
     #expect(!hits.contains(true))
 }
 

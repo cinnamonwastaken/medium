@@ -157,6 +157,7 @@ android/      companion app (Kotlin, Compose; run.sh = Gradle), PROTOCOL.md; bui
               also plays Windows games on the phone: Windows.kt (engine), Here.kt (games), GameTouch.kt/GameGlass.kt (touch), org/winehq/wine (Wine's
               Java side); the engine comes from ci/build-android-engine.sh and is packed inside the APK
 windows/      Medium for Windows (C#, Avalonia): Medium/ the app, Tests/, docs/; built by ci/build-windows.sh
+docs/open/    the page behind a shared link (static, plain HTML and JavaScript)
 build/        output of ci/build-app.sh (Medium.app) and the packages in dist/, not checked in
 ```
 
@@ -616,3 +617,16 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
   and never reuse a word for something else, or shared codes break. Each case draws its own reflection now, hidden by the case in front; before, reflections shone through each other.
 - 2026-12-26: `changelog.json` is the only list of what is new (owner's wish: always current). Both apps show it as "What's New", `ci/changelog.py` writes `CHANGELOG.md` and stops a build whose version has no entry, `ci/release-info.sh` takes the update's notes from it.
 - 2026-12-26: Released: Mac and Windows 1.1.0, Android 0.5.1. Tests: 157 (Mac), 168 (Windows). Not tried: 1.0.4 updating itself to 1.1.0, and 1.1.0 on a real Windows PC.
+- 2026-12-26: DirectX 12 on the phone (owner's wish), Android 0.6.0: vkd3d-proton 3.2 beside DXVK in the engine, for 64-bit and 32-bit games, built by `ci/build-android-engine.sh`. `patches/vkd3d-proton/0001` lets it go on without transform feedback and single-texel alignment.
+  Nearly everything else it insists on DXVK 3.2.1 insists on too (maintenance5/6, robustness2, null descriptors), and DXVK runs on the Nothing Phone (3). Left to see there: the number of descriptors and push descriptors. If the driver lacks something,
+  Medium names it instead of only saying that the game ended (`Windows.missing12`). Seen in an emulator with a software driver of our own build: four test programs (64 and 32 bit, clearing and drawing with shaders) gave the right pixels; a picture
+  in a window was not possible there. **Not run on a real phone.** This replaces "No D3D12" above. A release needs vkd3d-proton's source next to the APK (LGPL).
+- 2026-12-26: Sharing between two people (owner's choice: "Share anything" and "Gift a case"; game night and nearby friends were offered and not chosen). A game, a collection, a look or a wrapped case travels as a text in any chat (`MEDIUM1-` + Base64 of raw
+  DEFLATE of JSON), no server and no account. `Model/Parcel.swift` and `windows/Medium/Core/Parcel.cs` read the same text: change both together, both test suites hold codes made by the other edition. What arrives is a stranger's: limits on length and number, no
+  links, nothing runs. Not offered while Medium Mini is on. Saved looks can be edited, updated, renamed and shared; a look from a friend never replaces an own one.
+- 2026-12-26: What a friend sends comes as a wrapped disc (owner's wish), as a link or a `.medium` file (owner's choice; "straight to a Steam friend" not chosen). The link is `https://cinnamonwastaken.github.io/medium/open/#MEDIUM1-…`, the page lies in `docs/open/` and opens
+  Medium through `medium://open/…`; what stands behind the `#` never reaches a server. **The page is not online yet**, that needs the owner's yes. A code over 1,800 characters only goes as a file. Paper colour and movements are the same in `Views/DiscMail.swift`, `UI/DiscMail.cs` and `docs/open/open.js`.
+- 2026-12-26: Friends on Windows (owner's wish; replaces "Left out: friends" of 2026-12-24): who is online, shared games, achievements side by side. Not tried with a real account.
+- 2026-12-26: Steam's "Launching…" window stays hidden while Medium shows the start: on the Mac through the steamwebhelper stand-in, on Windows by its title in every language Steam brings along. Only that window; it comes back after 45 seconds. Tried in a throwaway prefix with a stand-in, not with the real Steam.
+- 2026-12-26: Stickers on covers (owner's wish): 27 of our own in `stickers.json` (drawn by `ci/stickers.swift`, used by both editions) and own pictures; the Mac can cut out the subject, Windows cannot. Text per sticker `kind:x,y,size,turn`, read by `Model/Stickers.swift` and `windows/Medium/Core/Stickers.cs`:
+  change both together, never reuse an id. They are not part of a design's code. "Customize" on every game's page leads to stickers, design and own cover (owner: it was too hidden in the menu).

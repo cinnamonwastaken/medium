@@ -12,8 +12,8 @@ Medium's own code is under the MIT license ([`LICENSE`](LICENSE)).
 
 | Work | By | Used for | License |
 |---|---|---|---|
-| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) | Mathieu Triay and the Bricolage Grotesque Project Authors, © 2022 | the typeface | OFL-1.1 |
-| [Phosphor Icons](https://github.com/phosphor-icons/core) | Phosphor Icons, © 2023 | the icons | MIT |
+| [Bricolage Grotesque](https://github.com/ateliertriay/bricolage) | Mathieu Triay and the Bricolage Grotesque Project Authors, © 2022 | the typeface, also in the stickers with words | OFL-1.1 |
+| [Phosphor Icons](https://github.com/phosphor-icons/core) | Phosphor Icons, © 2023 | the icons, also in some of the stickers | MIT |
 | [Start Sounds #2](https://opengameart.org/content/start-sounds-2) | Jesús Lastra (jalastram) | the opening sound, shortened | CC0 |
 
 The Windows edition contains single weights cut from Bricolage Grotesque by `ci/windows-fonts.py`, renamed "Medium Text"
@@ -55,7 +55,7 @@ Medium doesn't pass these on.
 | [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer), also [Sergio López's fork](https://gitlab.freedesktop.org/slp/virglrenderer) | the virglrenderer authors | MIT |
 | [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (KosmicKrisp, Venus) | the Mesa authors, LunarG | MIT and others |
 | [MoltenVK](https://github.com/KhronosGroup/MoltenVK) | The Brenwill Workshop, Khronos Group | Apache-2.0 |
-| [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) | Hans-Kristian Arntzen and the authors in its `AUTHORS` file | LGPL-2.1-or-later |
+| [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) | Hans-Kristian Arntzen and the authors in its `AUTHORS` file; also inside the Android app (Direct3D 12 on Vulkan), with the change in `patches/vkd3d-proton` | LGPL-2.1-or-later |
 | [Vulkan-Loader](https://github.com/KhronosGroup/Vulkan-Loader), [glslang](https://github.com/KhronosGroup/glslang) | Khronos Group, LunarG, Google and others | Apache-2.0; BSD-3-Clause and others |
 | [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock) | Red Hat and contributors | Apache-2.0 |
 | [QEMU](https://www.qemu.org) (`qemu-img` only) | the QEMU project | GPL-2.0 |

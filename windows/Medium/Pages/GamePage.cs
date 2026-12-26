@@ -80,6 +80,7 @@ public sealed class GamePage : Page
         }
         // The heart is a new one each time: one that was just switched on springs back filled.
         void Beat() { if (beat && buttons.Children[^1] is Tap heart) { heart.Sign()?.Beat(); double t = 0; Clock.Run(dt => (t += dt) < 0.2 || (beat = false)); } }
+        if (game.Owned) buttons.Children.Add(Kit.Button(L("Gestalten", "Customize"), "wand.and.stars", Look.Soft, Customize, 14).With(t => t.Height = 38));
         if (game.SteamId is not null) buttons.Children.Add(Kit.IconButton("globe", L("Auf Steam", "On Steam"), OnSteam));
         if (game.Owned) buttons.Children.Add(Kit.IconButton("ellipsis", L("Mehr", "More"), More));
         var parts = new List<string>();
@@ -107,14 +108,25 @@ public sealed class GamePage : Page
         Window.Say(L("Aus Medium entfernen", "Remove from Medium"), L($"„{game.Name}“ läuft gerade. Beende das Spiel, dann lässt es sich entfernen.", $"“{game.Name}” is running. Quit the game, then you can remove it."));
         return true;
     }
+    /// <summary>Everything that changes how this game looks on the shelf.</summary>
+    private void Customize()
+    {
+        var all = new List<(string, string, Action)>
+        {
+            ("sticker", L("Sticker aufkleben …", "Add Stickers…"), () => Window.Show(new StickerDialog(game, CaseDesign.Of(game), Sticker.Of(game), s => { Sticker.Set(game, s); Case?.Show(game); }))),
+            ("wand.and.stars", L("Hülle gestalten …", "Design Case…"), () => Window.Show(new Designer(game))),
+            ("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Pick.Cover(game))
+        };
+        if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Titelbild zurücksetzen", "Reset Cover"), () => Library.Now.SetCover(game, null)));
+        Window.Show(Dialog.Menu(L("Gestalten", "Customize"), all));
+    }
     private void More()
     {
         var all = new List<(string, string, Action)>();
         if (Directory.Exists(game.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(game.Folder!)));
         all.Add(("square.stack.3d.up", L("Sammlungen …", "Collections…"), () => Window.Show(new Shelving(game))));
-        all.Add(("wand.and.stars", L("Hülle gestalten …", "Design Case…"), () => Window.Show(new Designer(game))));
-        all.Add(("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Pick.Cover(game)));
-        if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Titelbild zurücksetzen", "Reset Cover"), () => Library.Now.SetCover(game, null)));
+        all.Add(("person.2", L("Einem Freund empfehlen …", "Recommend to a Friend…"), () => Window.Show(new SendDialog(new(ParcelKind.Game) { Games = [Parcel.Of(game)] }))));
+        all.Add(("sparkles", L("Hülle verschenken …", "Gift a Case…"), () => Window.Show(new Designer(game, true))));
         if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Verify Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));
         if (game.Store == Store.Own) all.Add(("trash", L("Aus Medium entfernen", "Remove from Medium"), () => { if (!Busy()) Window.Show(new Dialog(L("Aus Medium entfernen?", "Remove from Medium?"), Kit.T(L("Das Programm selbst bleibt auf deinem PC.", "The program itself stays on your PC."), 14, FontWeight.Normal, 0.85, true), (L("Entfernen", "Remove"), () => { if (Busy()) return; Library.Now.Remove(game); Window.GoBack(); }), (L("Abbrechen", "Cancel"), null))); }));
         else

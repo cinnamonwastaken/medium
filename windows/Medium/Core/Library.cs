@@ -16,6 +16,8 @@ public sealed class Library
     {
         public List<Own> Own { get; set; } = [];
         public List<string> Favorites { get; set; } = [];
+        /// <summary>Favourite friends, by their Steam number.</summary>
+        public List<string> Friends { get; set; } = [];
         public List<string> Hidden { get; set; } = [];
         public List<int> Wishes { get; set; } = [];
         public Dictionary<string, Played> Played { get; set; } = [];
@@ -141,6 +143,7 @@ public sealed class Library
     /// <summary>Also true for a hidden game.</summary>
     public bool Has(int id) => had.Contains($"steam:{id}");
     public bool IsFavorite(Game g) => Mine.Favorites.Contains(g.Id);
+    public void Keep(string friend, bool on) { Mine.Friends.Remove(friend); if (on) Mine.Friends.Insert(0, friend); SaveNotes(); Changed?.Invoke(); }
     public bool IsWished(int id) => Mine.Wishes.Contains(id);
     public void Favorite(Game g) { if (!Mine.Favorites.Remove(g.Id)) Mine.Favorites.Insert(0, g.Id); SaveNotes(); Changed?.Invoke(); }
     public void Wish(int id) { if (!Mine.Wishes.Remove(id)) Mine.Wishes.Insert(0, id); SaveNotes(); Changed?.Invoke(); }
@@ -152,6 +155,15 @@ public sealed class Library
         if (c is null) Mine.Collections.Add(c = new Group { Name = name });
         if (!c.Games.Contains(g.Id)) c.Games.Add(g.Id);
         SaveNotes(); Changed?.Invoke();
+    }
+    /// <summary>Makes a friend's collection from what the user has; the rest goes on the wish list if they want that. Returns its name.</summary>
+    public string Take(Parcel p, bool wishes)
+    {
+        var name = LookTheme.Free(p.Title, n => Mine.Collections.Any(c => c.Name.Equals(n, StringComparison.OrdinalIgnoreCase)));
+        Mine.Collections.Add(new Group { Name = name, Games = [.. p.Games.Select(Parcel.Mine).OfType<Game>().Select(g => g.Id).Distinct()] });
+        if (wishes) foreach (var id in p.Games.Where(g => Parcel.Mine(g) is null).Select(g => g.Id).OfType<int>().Reverse()) if (!IsWished(id)) Mine.Wishes.Insert(0, id);
+        SaveNotes(); Changed?.Invoke();
+        return name;
     }
     public void Drop(string name) { Mine.Collections.RemoveAll(c => c.Name == name); SaveNotes(); Changed?.Invoke(); }
     public void Hide(Game g) { if (!Mine.Hidden.Contains(g.Id)) Mine.Hidden.Add(g.Id); SaveNotes(); Rebuild(); }
@@ -269,6 +281,7 @@ public sealed partial class Launcher
         Process? fresh = null;
         if (g.Store is Store.Steam or Store.Epic)
         {
+            if (g.Store == Store.Steam) { coming = g.Id; Hush.Begin(() => coming == g.Id || Running?.Id == g.Id && Starting); }
             if (g.Link is null || !Opener.Open(g.Link)) return Text.L($"{g.Store.Title()} ließ sich nicht öffnen. Ist es installiert?", $"{g.Store.Title()} could not be opened. Is it installed?");
         }
         else

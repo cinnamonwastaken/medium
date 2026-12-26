@@ -35,6 +35,7 @@ struct SteamDetailView: View {
                 .buttonStyle(SoftButtonStyle())
             }
             FavoriteButton(entry: store.entry(app))
+            CustomizeButton(entry: store.entry(app))
             if !store.family.isOn { SteamLinksMenu(appID: app.appID) }
             if installed != nil {
                 MoreActionsMenu(appID: app.appID, folder: installed?.installDir) { confirmUninstall = true }

@@ -18,7 +18,7 @@ cp -R "$ROOT/launcher/Resources/en.lproj" "$ROOT/launcher/Resources/de.lproj" "$
 cp -R "$ROOT/launcher/Resources/Fonts" "$APP/Contents/Resources/Fonts"
 cp -R "$ROOT/launcher/Resources/Sounds" "$APP/Contents/Resources/Sounds"
 cp -R "$ROOT/launcher/Resources/Icons" "$APP/Contents/Resources/Icons"
-cp "$ROOT/LICENSE" "$ROOT/CREDITS.md" "$ROOT/changelog.json" "$APP/Contents/Resources/"
+cp "$ROOT/LICENSE" "$ROOT/CREDITS.md" "$ROOT/changelog.json" "$ROOT/stickers.json" "$APP/Contents/Resources/"
 cp "$ROOT/rosetta/steamwebhelper/NOTICE.txt" "$APP/Contents/Resources/steamwebhelper-NOTICE.txt"
 cp "$ROOT/rosetta/COPYING.MinGW-w64-runtime.txt" "$APP/Contents/Resources/"   # start-up code in the Windows helpers
 python3 "$ROOT/ci/credits-page.py" "$APP/Contents/Resources/Credits.html"
@@ -89,7 +89,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIconName</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1.0</string>
+  <key>CFBundleShortVersionString</key><string>1.2.0</string>
   <key>CFBundleVersion</key><string>$(date +%Y%m%d%H%M)</string>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleLocalizations</key><array><string>de</string><string>en</string></array>
@@ -103,6 +103,12 @@ $RUNTIME_KEY
   <!-- Medium reads the controller itself; macOS should not steer its windows on top of that. -->
   <key>GCSupportsControllerUserInteraction</key><true/>
   <key>GCSupportedGameControllers</key><array><dict><key>ProfileName</key><string>ExtendedGamepad</string></dict></array>
+  <!-- A friend's disc: a link of ours (medium://open/…) or a .medium file. -->
+  <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>app.medium.disc</string><key>CFBundleURLSchemes</key><array><string>medium</string></array></dict></array>
+  <key>UTExportedTypeDeclarations</key><array><dict><key>UTTypeIdentifier</key><string>app.medium.disc</string><key>UTTypeDescription</key><string>Medium Disc</string>
+    <key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><array><string>medium</string></array></dict></dict></array>
+  <key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Medium Disc</string><key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Owner</string>
+    <key>LSItemContentTypes</key><array><string>app.medium.disc</string></array></dict></array>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Medium talks to its companion app on your phone, in your own network only.</string>
 </dict></plist>

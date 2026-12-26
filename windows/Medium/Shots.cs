@@ -126,9 +126,35 @@ public static class Shots
                 case "signin": w.Show(new SteamSignIn()); break;
                 // The pairing code as text, so that a phone without a camera can take it; and what a phone changes.
                 case "pair": PhoneLink.Now.Start(); w.Show(new PhonePairing()); System.IO.File.WriteAllText(rest, PhoneLink.Now.Offer); break;
-                case "launch": ((Panel)w.Page!.GetVisualParent()!.GetVisualParent()!).Children.Add(new LaunchView(w.Page!.Subject!, _ => { })); break;
+                case "send": w.Show(new SendDialog(Parcel.Read(rest, out _)!)); break;
+                case "parcel": w.Show(new ParcelDialog(Parcel.Read(rest, out _)!)); break;
+                case "open": w.Show(new OpenDialog()); break;
+                case "friends":
+                {
+                    var now = DateTimeOffset.Now.ToUnixTimeSeconds(); string[] names = ["Mia", "Jonas", "Ayumi", "Ben", "Clara", "Dario", "Elif", "Finn", "Greta", "Henrik von der Langen Straße", "Ida", "Jack"];
+                    FriendsPage.Pretend([.. names.Select((n, i) => new SteamAccount.Friend($"{i + 1}", n, i < 3 ? 0 : i < 5 ? 1 : i < 6 ? 2 : 3, null, i < 3 ? new[] { "Hades", "Stardew Valley", "Portal 2" }[i] : null, i < 3 ? new[] { 1145360, 413150, 620 }[i] : null, now - i * i * 9000))]);
+                    FriendDialog.Pretend("1", new(42, [.. Library.Now.Games.Where(g => g.SteamId is not null).Take(12).Select((g, i) => new SteamAccount.Played(g.SteamId!.Value, g.Name, 9000 - i * 700, i < 5 ? 600 - i * 90 : 0))]));
+                    foreach (var g in Library.Now.Games.Where(g => g.SteamId is not null).Take(1)) if (await SteamShop.Achievements(g.SteamId!.Value) is { } them) FriendDialog.Pretend("1", g.SteamId!.Value, them);
+                    w.Place("friends"); break;
+                }
+                case "friend": w.Show(new FriendDialog(new(rest, "Mia", 0, null, "Hades", 1145360, 0))); break;
+                case "arrive": w.Arrive(rest); break;
+                case "gift": w.Show(new Designer(Library.Now[rest]!, true)); break;
+                case "launch": w.ShowLaunch(w.Page!.Subject!); break;
                 case "big": w.KeepWindow = true; w.SetBigPicture(true); w.WindowState = WindowState.Normal; break;
                 case "scroll": w.Page!.GetVisualDescendants().OfType<Scroller>().First(s => !s.Sideways).Jump(double.Parse(rest)); break;
+                // drag x y x y: with a mouse made here, on whatever lies there.
+                case "drag":
+                {
+                    var n = rest.Split(' ').Select(double.Parse).ToArray(); var mouse = new Pointer(79, PointerType.Mouse, true); Point a = new(n[0], n[1]), b = new(n[2], n[3]); ulong at = 9000;
+                    if (w.InputHitTest(a) is not InputElement t) break;
+                    KeyCursor.Mouse();
+                    t.RaiseEvent(new PointerPressedEventArgs(t, mouse, w, a, at, new(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed), KeyModifiers.None, 1)); t = mouse.Captured as InputElement ?? t;
+                    for (var i = 1; i <= 8 && a != b; i++) { t.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, t, mouse, w, a + (b - a) * (i / 8.0), at += 16, new(RawInputModifiers.LeftMouseButton, PointerUpdateKind.Other), KeyModifiers.None)); await Task.Delay(16); }
+                    t.RaiseEvent(new PointerReleasedEventArgs(t, mouse, w, b, at + 20, new(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left)); break;
+                }
+                case "sticker": Console.WriteLine($"sticker: {StickerBook.Add(rest)}"); break;
+                case "stickers": Console.WriteLine($"stickers: {string.Join(" | ", Settings.Now.Stickers.Select(p => p.Key + " " + p.Value))}"); break;
                 case "key": { var s = rest.Split(' '); for (var n = s.Length > 1 ? int.Parse(s[1]) : 1; n > 0; n--) { w.Keys(w, new KeyEventArgs { Key = Enum.Parse<Key>(s[0]) }); await Task.Delay(60); } break; }
                 case "press":
                 {

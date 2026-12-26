@@ -6,6 +6,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.VisualTree;
 using QRCoder;
+using SkiaSharp;
 using static Medium.Text;
 
 namespace Medium;
@@ -48,41 +49,161 @@ public sealed class Opening : Panel
     }
 }
 
-/// <summary>A game starts: the disc slides into its case.</summary>
+/// <summary>How far each part of a start is, from the seconds since Play (on the Mac: LaunchPose in LaunchView.swift).</summary>
+public readonly record struct LaunchPose(double T)
+{
+    /// <summary>From here on the game's picture opens: it waits until that is there.</summary>
+    public const double Opens = 1.4, Ends = 2.35;
+    private double Part(double from, double time) => Math.Clamp((T - from) / time, 0, 1);
+    private static double Soft(double x) => x * x * x * (x * (6 * x - 15) + 10);
+    private static double Out(double x) => 1 - Math.Pow(1 - x, 4);
+    public double Dark => Soft(Part(0, 0.5));
+    /// <summary>From the page to the middle, with a little lift on the way.</summary>
+    public double Way => Out(Part(0, 0.62));
+    public double Lift => Math.Sin(Math.PI * Math.Pow(Part(0, 0.62), 0.7));
+    /// <summary>The disc goes into its case.</summary>
+    public double In => Soft(Part(0.5, 0.62));
+    /// <summary>The case takes it: a small push, and light runs over the front.</summary>
+    public double Push => Math.Sin(Math.PI * Part(1.08, 0.34)) * (1 - 0.35 * Part(1.08, 0.34));
+    public double Light => Part(1.1, 0.55);
+    public double Open => Soft(Part(Opens, 0.85));
+    public double Gone => Part(Opens + 0.06, 0.34);
+    public double Words => Out(Part(Opens + 0.4, 0.55));
+}
+
+/// <summary>The moment between Play and the game: the case comes to the middle, its disc goes in, and the game's picture opens out of it until the game is there.</summary>
 public sealed class LaunchView : Panel
 {
     private bool left;
     private readonly Action<LaunchView> gone;
-    public void Leave() { if (left) return; left = true; IsHitTestVisible = false; Clock.Glide(0.35, t => Opacity = 1 - t, () => gone(this)); }
-    public LaunchView(Game g, Action<LaunchView> gone)
+    /// <summary>It begins to go: what it took from the page is there again behind it.</summary>
+    private readonly Action leaves;
+    private readonly Game game;
+    private readonly Handover? from;
+    private readonly Border dark = new() { Background = new SolidColorBrush(Color.FromRgb(10, 9, 14)), Opacity = 0 };
+    private readonly Image art = new() { Stretch = Stretch.UniformToFill, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false, RenderTransformOrigin = RelativePoint.Center };
+    private readonly Border floor = new() { IsHitTestVisible = false, Opacity = 0, Background = Backdrop.Down((Color.FromArgb(0, 0, 0, 0), 0), (Color.FromArgb(40, 0, 0, 0), 0.45), (Color.FromArgb(225, 0, 0, 0), 1)) };
+    private readonly LaunchCase stage;
+    private readonly StackPanel words;
+    private readonly TextBlock line;
+    private readonly Image logo = new() { MaxHeight = 120, MaxWidth = 420, Stretch = Stretch.Uniform, IsVisible = false };
+    private double t, waited, drift, turn;
+    private bool ready;
+
+    public void Leave() { if (left) return; left = true; IsHitTestVisible = false; Launcher.Now.Changed -= Look; leaves(); Clock.Glide(0.4, t => Opacity = 1 - t, () => gone(this)); }
+    public LaunchView(Game g, Handover? from, Action<LaunchView> gone, Action leaves)
     {
-        Background = new SolidColorBrush(Color.FromArgb(249, 10, 9, 14));
-        this.gone = gone;
-        var case_ = new LaunchCase(g) { HorizontalAlignment = HorizontalAlignment.Center };
-        var words = Kit.Title(g.Name, 30); words.HorizontalAlignment = HorizontalAlignment.Center; words.MaxWidth = 700;
-        var line = Kit.T(g.Store is Store.Steam or Store.Epic ? L($"{g.Store.Title()} startet das Spiel …", $"{g.Store.Title()} is starting the game…") : L("Wird gestartet …", "Starting…"), 15, FontWeight.Medium, 0.7); line.HorizontalAlignment = HorizontalAlignment.Center;
-        Children.Add(Kit.Col(10, case_.Margin(0, 0, 0, 34), words, line).With(c => c.VerticalAlignment = VerticalAlignment.Center));
+        (game, this.from, this.gone, this.leaves) = (g, from, gone, leaves);
+        ClipToBounds = true; Background = Brushes.Transparent;   // clicks land here from the first moment
+        stage = new(g, this, from?.DiscOut != false);
+        var title = Kit.Title(g.Name, 42).With(n => { n.TextWrapping = TextWrapping.Wrap; n.MaxLines = 2; n.TextAlignment = TextAlignment.Center; n.HorizontalAlignment = HorizontalAlignment.Center; n.MaxWidth = 760; });
+        line = Kit.T(g.Store is Store.Steam or Store.Epic ? L($"{g.Store.Title()} startet das Spiel …", $"{g.Store.Title()} is starting the game…") : L("Wird gestartet …", "Starting…"), 15, FontWeight.Medium, 0.85);
+        line.VerticalAlignment = VerticalAlignment.Center;
+        words = Kit.Col(18, new Panel { Children = { title, logo } }, Kit.Row(12, CaseDesign.ShowsDisc(g) ? new LaunchDisc(g, this) : null, line).With(r => r.HorizontalAlignment = HorizontalAlignment.Center));
+        words.VerticalAlignment = VerticalAlignment.Bottom; words.HorizontalAlignment = HorizontalAlignment.Center; words.Opacity = 0; words.IsHitTestVisible = false;
+        Children.Add(dark); Children.Add(art); Children.Add(floor); Children.Add(stage); Children.Add(words);
+        SizeChanged += (_, _) => { words.Margin = new(40, 0, 40, Math.Max(Bounds.Height * 0.09, 44)); Pose(); };
         PointerPressed += (_, e) => { e.Handled = true; Leave(); };
-        Clock.Glide(0.3, t => { if (!left) Opacity = t; });
-        _ = Wait();
-        async Task Wait() { await Task.Delay(3400); Leave(); }
+        Launcher.Now.Changed += Look;
+        if (!Clock.Moves) { t = LaunchPose.Opens; stage.IsVisible = false; Clock.Run(dt => { Opacity = Math.Min(1, Opacity + dt / 0.3); return Opacity < 1 && !left; }); Opacity = 0; }
+        _ = Art(); _ = Logo(title); _ = Wait();
+        Clock.Run(Tick); Pose();
+    }
+    private async Task Wait() { await Task.Delay(45_000); Leave(); }   // Steam asks something, or the PC is slow: what is behind it matters more now
+    private async void Look()
+    {
+        var now = Launcher.Now;
+        if (now.Running?.Id != game.Id) { Leave(); return; }
+        if (now.Starting || left) return;
+        line.Text = L("Läuft", "Running");
+        await Task.Delay(900); Leave();
+    }
+    private async Task Art()
+    {
+        try { if (await Task.Run(async () => await Pictures.First(await Pictures.Hero(game), 1920) is { } f ? Taken(f.Picture) : null) is { } b) { art.Source = b; art.IsVisible = true; Pose(); } }
+        catch (Exception e) when (e is IOException or HttpRequestException or TaskCanceledException) { Log.Write("launch", e.Message); }
+        ready = true;
+        static Avalonia.Media.Imaging.Bitmap Taken(SKBitmap p) { using (p) return Pictures.ToAvalonia(p); }
+    }
+    private async Task Logo(TextBlock title)
+    {
+        if (game.SteamId is not { } id || game.Cover is not null || await Pictures.Load($"logo {id}", () => Task.FromResult(new[] { SteamArt.Logo(id) }), 840) is not { } b) return;
+        logo.Source = b; logo.IsVisible = true; title.Opacity = 0; title.FontSize = 1; title.LineHeight = 1;   // the logo is the name
+    }
+    private bool Tick(double dt)
+    {
+        if (left && Opacity <= 0.01 || !this.IsAttachedToVisualTree() && t > 0.2) return false;
+        // The picture is still on its way: the closed case waits a moment for it.
+        if (t < LaunchPose.Opens && t + dt >= LaunchPose.Opens && !ready && waited < 1.5) { waited += dt; t = LaunchPose.Opens - 1e-6; } else t += dt;
+        turn = (turn - 40 * dt) % 360;
+        if (t > LaunchPose.Opens) drift = Math.Min(1, drift + dt / 9);
+        Pose();
+        return t < LaunchPose.Ends || drift < 1 && Clock.Moves && !Sheet.Slow;
+    }
+    /// <summary>Where the case stands: from the page to the middle.</summary>
+    internal Rect Front(LaunchPose p)
+    {
+        double h = Math.Min(Bounds.Height * 0.46, 420), w = h * 2 / 3; var middle = new Point(Bounds.Width / 2, Bounds.Height * 0.46);
+        double way = from is null ? 1 : p.Way, scale = 1 + 0.05 * p.Lift - 0.035 * p.Push + 0.1 * p.Gone;
+        if (from is { } f) { middle = new(f.Front.Center.X + (middle.X - f.Front.Center.X) * way, f.Front.Center.Y + (middle.Y - f.Front.Center.Y) * way); h = f.Front.Height + (h - f.Front.Height) * way; w = h * 2 / 3; }
+        w *= scale; h *= scale;
+        return new(middle.X - w / 2, middle.Y - h / 2, w, h);
+    }
+    private void Pose()
+    {
+        if (Bounds.Width < 1) return;
+        var p = new LaunchPose(t);
+        dark.Opacity = p.Dark; floor.Opacity = p.Open; words.Opacity = p.Words;
+        words.RenderTransform = new TranslateTransform(0, 22 * (1 - p.Words));
+        art.Width = Bounds.Width; art.Height = Bounds.Height;
+        // The picture opens out of the case, a little larger at first, and drifts on while the game loads.
+        var o = p.Open; var size = 1.14 - 0.09 * o - 0.05 * (1 - Math.Pow(1 - drift, 2)); var f = Front(new(LaunchPose.Opens));
+        art.RenderTransform = new ScaleTransform(size, size); art.Opacity = Math.Min(1, o * 12);
+        if (o < 1)
+        {
+            double x = f.X * (1 - o), y = f.Y * (1 - o), r = f.Right + (Bounds.Width - f.Right) * o, b = f.Bottom + (Bounds.Height - f.Bottom) * o, cx = Bounds.Width / 2, cy = Bounds.Height / 2;
+            // The cut is made in the picture's own measure, before it grows.
+            art.Clip = new RectangleGeometry(new Rect(new Point((x - cx) / size + cx, (y - cy) / size + cy), new Point((r - cx) / size + cx, (b - cy) / size + cy)), 14 * (1 - o), 14 * (1 - o));
+        }
+        else art.Clip = null;
+        stage.IsVisible = p.Gone < 1 && Clock.Moves;
+        if (stage.IsVisible) stage.Show(p, turn);
     }
 }
-file sealed class LaunchCase : Control
+internal sealed class LaunchCase : Control
 {
     private readonly Game game;
-    private double t;
-    public LaunchCase(Game g) { game = g; Height = 330; Width = 220; ClipToBounds = false; _ = Cases.Load(g); _ = Cases.LoadDisc(g); Clock.Run(Tick); }
-    private bool Tick(double dt) { t += dt; InvalidateVisual(); return t < 2.6; }
+    private readonly LaunchView view;
+    private readonly bool disc;
+    private LaunchPose pose;
+    private double turn;
+    public LaunchCase(Game g, LaunchView view, bool disc) { game = g; this.view = view; this.disc = disc; IsHitTestVisible = false; _ = Cases.Load(g); if (CaseDesign.ShowsDisc(g)) _ = Cases.LoadDisc(g); }
+    public void Show(LaunchPose p, double angle) { pose = p; turn = angle; InvalidateVisual(); }
     public override void Render(DrawingContext context)
     {
-        double k = Clock.Moves ? Math.Clamp((t - 0.45) / 1.15, 0, 1) : 1, hop = Clock.Moves ? Math.Sin(Math.Clamp((t - 1.5) / 0.35, 0, 1) * Math.PI) * 0.03 : 0;
-        var place = Sheet.Tilt(Width / 2, Height / 2, 1 + hop, 0, Height * 3.2);
+        var f = view.Front(pose); double w = f.Width; var d = CaseDesign.Of(game);
+        var place = Sheet.Tilt(f.Center.X, f.Center.Y, 1, 0, f.Height * 3.2);
         var items = new List<Sheet.Item>();
-        if (k < 1 && CaseDesign.ShowsDisc(game) && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, place, Width, 0.5, 1 - k, -k * 220, style: CaseDesign.Of(game).Disc));
+        if (disc && pose.In < 1 && CaseDesign.ShowsDisc(game) && Cases.Disc(game) is { } print) items.AddRange(Sheet.Disc(print, place, w, 0.5, 1 - pose.In, turn - 260 * pose.In, style: d.Disc));
         var picture = Cases.Ready(game) ?? Cases.Preview(game) ?? Cases.Empty;
-        items.AddRange(Sheet.Case(picture, place, Height, CaseDesign.Of(game)));
-        context.Custom(new Sheet(new Rect(-800, -500, 1900, 1500), items));
+        items.AddRange(Sheet.Case(picture, place, f.Height, d, at: pose.Light * 2 - 1, glint: 0.9 * Math.Sin(Math.PI * pose.Light)));
+        using (context.PushOpacity(1 - pose.Gone)) context.Custom(new Sheet(new Rect(-800, -500, Bounds.Width + 1600, Bounds.Height + 1000), items));
+    }
+}
+/// <summary>The game's disc, small beside the words: it turns while the game loads.</summary>
+internal sealed class LaunchDisc : Control
+{
+    private readonly Game game;
+    private double turn, speed;
+    public LaunchDisc(Game g, LaunchView view)
+    {
+        game = g; Width = Height = 30; IsHitTestVisible = false; VerticalAlignment = VerticalAlignment.Center;
+        // It picks up speed like a drive.
+        Clock.Run(dt => { if (view.Opacity <= 0.01 && speed > 0) return false; speed = Math.Min(420, speed + 110 * dt); turn = (turn + speed * dt) % 360; InvalidateVisual(); return Clock.Moves && !Sheet.Slow; });
+    }
+    public override void Render(DrawingContext context)
+    {
+        if (Cases.Disc(game) is { } print) context.Custom(new Sheet(new Rect(-4, -4, 38, 38), [.. Sheet.Disc(print, Sheet.Tilt(15, 15, 1, 0, 400), 30 / 0.94, 0, 1, turn, style: CaseDesign.Of(game).Disc)]));
     }
 }
 
@@ -90,6 +211,9 @@ file sealed class LaunchCase : Control
 public class Dialog : Panel
 {
     public Tap? FirstTap { get; private set; }
+    protected TextBlock? Heading { get; private set; }
+    /// <summary>What the pop-up was made with.</summary>
+    protected Control? Inside { get; private set; }
     /// <summary>What was chosen before it opened.</summary>
     public Tap? Before { get; set; }
     private Border? card;
@@ -113,6 +237,7 @@ public class Dialog : Panel
     {
         Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0));
         AddHandler(PointerPressedEvent, (_, e) => { if (!Guard.Click(e.ClickCount)) e.Handled = true; }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        Inside = content;
         var c = MainWindow.Now.Tint;
         Color Mix(double k) => Color.FromRgb((byte)(c.R * k + 14), (byte)(c.G * k + 13), (byte)(c.B * k + 18));
         var row = Kit.Row(10); row.HorizontalAlignment = HorizontalAlignment.Right;
@@ -130,7 +255,7 @@ public class Dialog : Panel
         // Title and buttons keep their own height, the middle gets what is left.
         var body = new Grid { RowDefinitions = new("Auto,*,Auto") };
         void Stand(Control what, int at) { Grid.SetRow(what, at); body.Children.Add(what); }
-        if (title is not null) { Stand(Kit.Title(title, 24).With(t => t.TextWrapping = TextWrapping.Wrap), 0); long_.Margin = new(-14, 4, -14, -14); }
+        if (title is not null) { Stand(Heading = Kit.Title(title, 24).With(t => t.TextWrapping = TextWrapping.Wrap), 0); long_.Margin = new(-14, 4, -14, -14); }
         Stand(long_, 1);
         void Below(Control answers) { long_.Margin = new(-14, long_.Margin.Top, -14, 4); Stand(answers.Margin(0, 6, 0, 0), 2); }
         if (buttons.Length > 0) Below(row);
@@ -294,6 +419,8 @@ public static class Pick
         var f = await MainWindow.Now.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions { Title = title, AllowMultiple = false, FileTypeFilter = [new FilePickerFileType(kind) { Patterns = patterns }] });
         return f.FirstOrDefault()?.TryGetLocalPath();
     }
+    /// <summary>Where to put a new file.</summary>
+    public static Task<IStorageFile?> Place(string name, string kind, string ending) => MainWindow.Now.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { SuggestedFileName = name, DefaultExtension = ending, FileTypeChoices = [new FilePickerFileType(kind) { Patterns = ["*" + ending] }] });
     public static async void Program()
     {
         if (await File(L("Welches Programm startet das Spiel?", "Which program starts the game?"), L("Programme", "Programs"), "*.exe", "*.lnk") is not { } path) return;

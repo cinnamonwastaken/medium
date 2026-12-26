@@ -41,6 +41,7 @@ struct MediumApp: App {
             }
             CommandGroup(replacing: .newItem) {
                 Button("Spiel hinzufügen …") { show { nav.showAddGame = true } }.keyboardShortcut("o")
+                Button("Von einem Freund …") { show { nav.receiving = true } }.keyboardShortcut("v", modifiers: [.command, .shift]).disabled(store.family.isOn)
                 Button("Neue Flasche …") { show { nav.showNewBottle = true } }.keyboardShortcut("n", modifiers: [.command, .shift])
             }
             CommandGroup(after: .textEditing) {

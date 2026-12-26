@@ -152,6 +152,10 @@ struct ContentView: View {
         .sheet(isPresented: $nav.showAddGame) { AddGameSheet { nav.open(game: $0) } }
         .sheet(isPresented: $nav.showNewBottle) { NewBottleSheet { _ in nav.open(settings: .bottles) } }
         .sheet(isPresented: $updater.offering) { UpdateSheet() }
+        .sheet(item: $nav.sending) { SendSheet($0) }
+        .sheet(item: $nav.gifting) { DesignSheet(gift: $0) }
+        .sheet(isPresented: $nav.receiving, onDismiss: { nav.arrived = nil }) { ReceiveSheet(text: nav.arrived) }
+        .onChange(of: arrivalReady, initial: true) { if arrivalReady { receive() } }
         .environment(backdrop)   // once more: the sheets above take their colours from it
         .alert("Etwas hat nicht geklappt",
                isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
@@ -164,6 +168,17 @@ struct ContentView: View {
     /// The introduction shows, or after an update its short form.
     private var welcomes: Bool { !didOnboard || renewed || asked }
     private var isShort: Bool { asked ? Showing.what?.name == "news" : renewed && didOnboard }
+
+    /// A friend's disc has come, and nothing is in its way.
+    private var arrivalReady: Bool { Arrivals.shared.text != nil && built && !opening && !welcomes && starting == nil }
+    private func receive() {
+        guard let text = Arrivals.shared.text else { return }
+        Arrivals.shared.text = nil
+        guard !store.family.isOn else { store.lastError = L("In Medium Mini kommen keine Discs von Freunden an."); return }
+        guard nav.receiving || nav.sending != nil || nav.gifting != nil else { nav.arrived = text; nav.receiving = true; return }
+        nav.receiving = false; nav.sending = nil; nav.gifting = nil
+        Task { try? await Task.sleep(for: .milliseconds(450)); nav.arrived = text; nav.receiving = true }
+    }
 
     private func build() {
         guard !built else { return }

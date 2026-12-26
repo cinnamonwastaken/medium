@@ -11,6 +11,7 @@ final class GameMenuAsks {
 /// A right click on a cover.
 struct GameMenu: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
     var entry: CatalogEntry
     var asks: GameMenuAsks
 
@@ -25,6 +26,12 @@ struct GameMenu: View {
             CollectionMenu(entry: entry) { asks.collecting = entry }
         } else if let id = entry.appID {
             Button("Nicht mehr vorschlagen") { store.dislike(id) }
+        }
+        if !store.family.isOn {
+            Menu("Für einen Freund") {
+                Button("Spiel empfehlen …") { nav.sending = Parcel(kind: .game, games: [entry.parcelItem]) }
+                Button("Hülle verschenken …") { nav.gifting = entry }
+            }
         }
         if let g = store.games.first(where: { $0.id == entry.gameID }) {
             if !store.family.isOn { Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: g.exePath)]) } }

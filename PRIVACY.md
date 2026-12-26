@@ -17,6 +17,9 @@ Medium has no server, no account of its own, no statistics and no crash reports.
 | Your IP address | every server asked | unavoidable |
 
 - The Steam sign-in is kept in the macOS Keychain. There is no sign-in for Epic Games, GOG or itch.io. Medium never sees your Steam password: you sign in by QR code.
+- What you share with a friend (a game, a collection, a look, a gift) is a text, as a link or as a file. It holds your words, the name you typed, the games in it and a gift's design and stickers. Where it goes is up to you.
+  The link leads to a small page on GitHub. The gift stands behind the `#`, a part browsers do not send: GitHub sees that somebody opens the page, not what is in it. The page has no cookies, loads nothing from elsewhere and hands the link on to Medium.
+- Your own pictures for stickers stay on this computer, as small copies made anew (without the place or time a photo carries). They do not go along with gifts.
 - The look for updates can be switched off: Settings → General.
 - Play time, taste answers, collections and the settings of Medium Mini stay on the Mac, in `~/Library/Application Support/Medium`.
 - Signing out of Steam also removes the list of your games and a saved Web API key.

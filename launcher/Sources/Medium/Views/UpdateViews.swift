@@ -79,10 +79,11 @@ struct UpdateSettings: View {
     @AppStorage(Preferences.Key.lookForUpdates) private var looks = true
     @State private var updater = Updater.shared
     @State private var tells = false
+    @State private var turns = 0
 
     var body: some View {
         SettingsToggle(title: L("Nach Updates suchen"), text: L("Höchstens einmal am Tag. Installiert wird erst, wenn du es willst."), isOn: $looks)
-        SettingsRow(title: L("Version \(updater.current)"), text: status, tapped: { Eggs.shared.tapVersion() }) {
+        SettingsRow(title: L("Version \(updater.current)"), text: status, tapped: { turns += Eggs.shared.tapVersion() }, beside: AnyView(SmallDisc(turns: turns))) {
             HStack(spacing: 10) {
                 if updater.found != nil {
                     Button("Aktualisieren") { updater.offering = true }.buttonStyle(SoftButtonStyle())

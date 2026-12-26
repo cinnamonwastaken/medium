@@ -435,7 +435,7 @@ public sealed class Tonight : Dialog
 /// <summary>A short text, e.g. the name of a collection.</summary>
 public sealed class AskText : Dialog
 {
-    public AskText(string title, string hint, string ok, Action<string> done) : this(title, hint, Kit.Field(hint, 18), ok, done) { }
+    public AskText(string title, string hint, string ok, Action<string> done, string start = "") : this(title, hint, Kit.Field(hint, 18).With(f => f.Text = start), ok, done) { }
     private AskText(string title, string hint, TextBox field, string ok, Action<string> done) : base(title, new Border { Background = Kit.White(0.1), CornerRadius = new(12), Padding = new(14, 8), Child = field }, 420, (ok, () => { if (field.Text?.Trim() is { Length: > 0 } t) done(t); else MainWindow.Now.Show(new AskText(title, hint, ok, done)); }), (L("Abbrechen", "Cancel"), null))
     {
         field.MaxLength = 40;

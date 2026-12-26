@@ -77,14 +77,22 @@ public sealed class SettingsPage : Page
     {
         var themes = LookTheme.All; var now = themes.FirstOrDefault(t => t.On);
         Add(Kit.Title(L("Aussehen", "Look")));
-        Control end = now is null ? Kit.Button(L("Diesen Look speichern …", "Save This Look…"), null, Look.Soft, () => Window.Show(new AskText(L("Look speichern", "Save Look"), L("Mein Look", "My look"), L("Speichern", "Save"), n => { LookTheme.Save(n.Length > 24 ? n[..24] : n); Show(false); })), 13)
-            : now.Own ? Kit.Button(L($"„{now.Title}“ löschen", $"Delete “{now.Title}”"), null, Look.Soft, () => { now.Drop(); Show(false); }, 13) : new Panel();
+        Tap Small(string name, Action act) => Kit.Button(name, null, Look.Soft, act, 13);
+        Control end = now is not null ? Kit.Row(8,
+                now.Own ? Small(L("Bearbeiten …", "Edit…"), () => Window.Show(new Designer(null, look: now))) : null,
+                Small(L("Teilen …", "Share…"), () => Window.Show(new SendDialog(new(ParcelKind.Look) { Title = now.Title, Design = now.Design, Shelf = now.Shelf }))),
+                now.Own ? Kit.IconButton("ellipsis", L("Mehr", "More"), () => Window.Show(Dialog.Menu(now.Title, [
+                    ("doc.text", L("Umbenennen …", "Rename…"), () => Window.Show(new AskText(L("Look umbenennen", "Rename Look"), L("Name", "Name"), L("Speichern", "Save"), n => { now.Change(n.Length > 24 ? n[..24] : n); Show(false); }, now.Title))),
+                    ("trash", L("Look löschen …", "Delete Look…"), () => Window.Show(new Dialog(L($"Look „{now.Title}“ löschen?", $"Delete the look “{now.Title}”?"), Kit.T(L("Dein Regal bleibt, wie es gerade aussieht.", "Your shelf stays the way it looks now."), 14, FontWeight.Normal, 0.85, true), (L("Löschen", "Delete"), () => { now.Drop(); Show(false); }), (L("Abbrechen", "Cancel"), null))))])), size: 34) : null)
+            : Kit.Row(8, LookTheme.Base is { } old ? Small(L($"In „{old.Title}“ übernehmen", $"Update “{old.Title}”"), () => { old.Change(); Show(false); }) : null, Kit.Button(L("Diesen Look speichern …", "Save This Look…"), null, Look.Soft, () => Window.Show(new AskText(L("Look speichern", "Save Look"), L("Mein Look", "My look"), L("Speichern", "Save"), n => { LookTheme.Save(n.Length > 24 ? n[..24] : n); Show(false); })), 13));
         var games = Library.Now.Games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).Take(themes.Count).ToList();
         if (games.Count == 0) games.Add(new Game { Id = "none", Name = "Medium" });
         Add(Kit.Col(8, Kit.Line("Themes", null, end), Choices(themes.Select((t, i) => (new Preview(games[i % games.Count], t.Design, 112) as Control, t.Title, t.On, (Action)t.Use)))));
         Add(Kit.Line(L("Hüllen und Discs", "Cases and discs"), L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Mehr“.", "You design the case of a single game on its page, under “More”."), Kit.Button(L("Gestalten …", "Design…"), null, Look.Soft, () => Window.Show(new Designer(null)), 13)));
-        if (S.Designs.Count > 0) Add(Kit.Line(L($"Eigene Hüllen: {S.Designs.Count}", $"Cases of their own: {S.Designs.Count}"), null, Kit.Button(L("Alle zurücksetzen …", "Reset All…"), null, Look.Soft, () =>
-            Window.Show(new Dialog(L("Alle eigenen Hüllen zurücksetzen?", "Reset all individual cases?"), Kit.T(L("Alle Spiele sehen dann wieder gleich aus.", "All games will look the same again."), 14.5, FontWeight.Normal, 0.8, true), (L("Zurücksetzen", "Reset"), () => Set(() => S.Designs = [])), (L("Abbrechen", "Cancel"), null))), 13)));
+        Add(Kit.Line(L("Von einem Freund", "From a friend"), L("Looks, Hüllen, Spiele und Sammlungen kommen als verpackte Disc.", "Looks, cases, games and collections arrive as a packaged disc."), Small(L("Öffnen …", "Open…"), () => Window.Show(new OpenDialog()))));
+        var made = S.Designs.Keys.Union(S.Stickers.Keys).Count();
+        if (made > 0) Add(Kit.Line(L($"Eigene Hüllen: {made}", $"Cases of their own: {made}"), null, Kit.Button(L("Alle zurücksetzen …", "Reset All…"), null, Look.Soft, () =>
+            Window.Show(new Dialog(L("Alle eigenen Hüllen zurücksetzen?", "Reset all individual cases?"), Kit.T(L("Alle Spiele sehen dann wieder gleich aus.", "All games will look the same again."), 14.5, FontWeight.Normal, 0.8, true), (L("Zurücksetzen", "Reset"), () => Set(() => { S.Designs = []; S.Stickers = []; })), (L("Abbrechen", "Cancel"), null))), 13)));
         Add(Kit.Line(L("Spiegelung", "Reflection"), null, Kit.Choice<ShelfFloor>([(ShelfFloor.Off, L("Aus", "Off")), (ShelfFloor.Soft, L("Sanft", "Soft")), (ShelfFloor.Strong, L("Stark", "Strong"))], S.ShelfFloor, v => Set(() => S.ShelfFloor = v))),
             Kit.Line(L("Abstand", "Spacing"), null, Kit.Choice<ShelfSpacing>([(ShelfSpacing.Tight, L("Eng", "Close")), (ShelfSpacing.Normal, L("Normal", "Standard")), (ShelfSpacing.Wide, L("Weit", "Wide"))], S.ShelfSpacing, v => Set(() => S.ShelfSpacing = v))),
             Kit.Line(L("Neigung", "Tilt"), null, Kit.Choice<ShelfLean>([(ShelfLean.Flat, L("Flach", "Flat")), (ShelfLean.Normal, L("Normal", "Standard")), (ShelfLean.Steep, L("Stark", "Strong"))], S.ShelfLean, v => Set(() => S.ShelfLean = v))),
@@ -248,7 +256,7 @@ public sealed class SettingsPage : Page
                 looked = !answered ? L("Gerade ließ sich nicht nach Updates suchen.", "Could not look for updates right now.") : Updater.Found is null ? L("Du hast die neueste Version.", "You have the latest version.") : "";
                 if (Topic == "general") Show(false);
                 if (answered && Updater.Found is { } r && Window.Page == this) Window.Show(new UpdateOffer(r));
-            }, 13)));
+            }, 13), name => BlankDisc.Small(name, () => Window.Show(new BlankDisc()))));
         Add(Kit.Line(L("Neuigkeiten", "What’s New"), L("Was mit jeder Version dazugekommen ist.", "What came with each version."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Window.Show(new NewsDialog(L("Neuigkeiten", "What’s New"), Medium.News.All)), 13)));
         if (Updater.Found is { } found) Add(Kit.Line(L($"Medium {found.Version} ist da", $"Medium {found.Version} is here"), Size(found.Size), Kit.Button(L("Aktualisieren", "Update"), "arrow.down.circle", Look.Soft, () => Updater.Install(found), 13)));
     }
