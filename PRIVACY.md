@@ -34,7 +34,7 @@ The app talks to four places: your own Medium in the local network, Steam, Cheap
   phone asks Steam for the prices of your wishes about twice a day.
 - **GitHub** gets one request a day at most by itself (and when you press "Look now") for `medium-update.json`, while the app is in front, and the new app only when you press "Update". The app calls
   itself "Medium"; no version and no id go along. Android itself asks you to confirm the installation. Switch it off in Settings. From 0.5.0 on.
-- **Steam on the phone** (only if you sign in there). The yes is given in Steam's own app, so Medium never sees your password. Medium then talks to Steam's
+- **Steam on the phone** (only if you sign in there). You type your account name and password in Medium; the password is encrypted with Steam's key, goes to Steam only and is not kept. You then confirm in Steam's app or with a code. Medium then talks to Steam's
   servers directly, names itself with the phone's model ("Medium (A024)"), and gets your library, wish list, friends, achievements and the games you download.
   The key Steam hands out lies encrypted by Android's Keystore; the list of games lies in the app's folder. "Sign out" deletes both from the phone; in Steam's app, under
   authorised devices, you can take the permission back as well. News of a game come from Steam, its lowest price ever from CheapShark (only the game's number is sent).

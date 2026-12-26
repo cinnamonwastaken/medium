@@ -1,6 +1,5 @@
 package app.medium.companion
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -12,6 +11,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.input.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,28 +93,44 @@ import org.json.JSONObject
     Column(Modifier.weight(1f)) { Words(name, 15.sp, 600, lines = 1); Words(below, 13.sp, color = Quiet, lines = 1) }
 }
 
-/** The yes is given in Steam's own app: no password passes through Medium. */
+/** Name and password, then the yes in Steam's app or a code. Nothing of it is kept. */
 @Composable fun SignSheet() {
-    LaunchedEffect(Unit) { Me.begin() }
     LaunchedEffect(Me.step) { if (Me.step == Me.Step.None && Me.signedIn && !Me.ended) Nav.signing = false }
+    DisposableEffect(Unit) { onDispose { Me.cancel() } }
     fun close() { Me.cancel(); Nav.signing = false }
-    var missing by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf("") }; var pass by remember { mutableStateOf("") }; var code by remember { mutableStateOf("") }
+    fun go() { if (name.isNotBlank() && pass.isNotEmpty()) { Me.begin(name.trim(), pass); pass = ""; code = "" } }
+    fun send() { if (code.isNotBlank()) { Me.send(code.trim().uppercase()); code = "" } }
+    val open = Me.step == Me.Step.Open; val asking = Me.step == Me.Step.Asking
     Sheet(::close) {
         Words(t("Sign in with Steam", "Mit Steam anmelden"), 23.sp, 700)
-        Words(when {
-            missing -> t("The Steam app is not on this phone. Install it from the Play Store and sign in there, then come back.", "Die Steam-App ist nicht auf diesem Handy. Installiere sie aus dem Play Store und melde dich dort an, dann komm zurück.")
-            Me.step == Me.Step.Asking -> t("Connecting to Steam …", "Verbinde mit Steam …")
-            Me.step == Me.Step.Seen -> t("Steam has seen it. Confirm there, then come back here.", "Steam hat es gesehen. Bestätige dort und komm dann hierher zurück.")
-            Me.step == Me.Step.Failed -> t("That did not work. Try it again.", "Das hat nicht geklappt. Versuch es noch einmal.")
-            else -> t("The Steam app asks whether this is you. Approve it there and come back. Medium never sees your password.", "Die Steam-App fragt, ob du das bist. Bestätige es dort und komm zurück. Medium sieht dein Passwort nie.")
+        Words(Me.why ?: when {
+            asking -> t("Asking Steam …", "Frage Steam …")
+            open && Me.app -> t("Open the Steam app and confirm that this is you, then come back." + if (Me.code == 3) " Or type the code it shows." else "", "Öffne die Steam-App und bestätige, dass du das bist, dann komm zurück." + if (Me.code == 3) " Oder tipp den Code ein, den sie zeigt." else "")
+            open && Me.code == 3 -> t("Type the code from the Steam app.", "Tipp den Code aus der Steam-App ein.")
+            open && Me.code == 2 -> t("Steam has sent you a mail. Type the code from it.", "Steam hat dir eine Mail geschickt. Tipp den Code daraus ein.")
+            open -> t("Steam has sent you a mail. Confirm there, then come back.", "Steam hat dir eine Mail geschickt. Bestätige dort und komm dann zurück.")
+            else -> t("Your name and password go to Steam only. Medium does not keep them.", "Name und Passwort gehen nur an Steam. Medium behält sie nicht.")
         }, 15.sp, color = Quiet)
+        if (open) { if (Me.code != 0) Entry(code, "Code", KeyboardType.Ascii, ImeAction.Done, ::send) { code = it.take(10) } }
+        else if (!asking) {
+            Entry(name, t("Steam account name", "Steam-Accountname"), KeyboardType.Ascii, ImeAction.Next) { name = it.take(100) }
+            Entry(pass, t("Password", "Passwort"), KeyboardType.Password, ImeAction.Go, ::go) { pass = it.take(200) }
+        }
         Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Second(t("Cancel", "Abbrechen"), act = ::close)
-            if (Me.step == Me.Step.Failed) Main(t("Try again", "Nochmal"), null) { missing = false; Me.begin() }
-            else Me.link?.let { l -> Main(t("Open the Steam app", "Steam-App öffnen"), null) { try { App.now.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(l)).setPackage("com.valvesoftware.android.steam.community").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); missing = false } catch (_: ActivityNotFoundException) { missing = true } } }
+            if (open) {
+                if (Me.code != 0 && (code.isNotEmpty() || !Me.app)) Main(t("Send code", "Code senden"), null, act = ::send)
+                else if (Me.app) Main(t("Open the Steam app", "Steam-App öffnen"), null) { App.now.packageManager.getLaunchIntentForPackage("com.valvesoftware.android.steam.community")?.let { runCatching { App.now.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } } ?: run { Shelf.note = t("The Steam app is not on this phone. Confirm it where you have it.", "Die Steam-App ist nicht auf diesem Handy. Bestätige es dort, wo du sie hast.") } }
+            } else if (!asking) Main(t("Sign in", "Anmelden"), null, act = ::go)
         }
     }
 }
+@Composable private fun Entry(value: String, hint: String, kind: KeyboardType, key: ImeAction, done: () -> Unit = {}, change: (String) -> Unit) =
+    BasicTextField(value, change, Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(25.dp)).background(Soft).padding(horizontal = 20.dp), textStyle = type(16.sp), singleLine = true, cursorBrush = SolidColor(Color.White),
+        visualTransformation = if (kind == KeyboardType.Password) PasswordVisualTransformation() else VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, autoCorrectEnabled = false, keyboardType = kind, imeAction = key), keyboardActions = KeyboardActions(onDone = { done() }, onGo = { done() }),
+        decorationBox = { f -> Box(contentAlignment = Alignment.CenterStart) { if (value.isEmpty()) Words(hint, 16.sp, color = Quiet, lines = 1); f() } })
 
 /** A computer with Medium: scan its code. */
 @Composable fun ConnectSheet() = Sheet({ Nav.connecting = false }) {

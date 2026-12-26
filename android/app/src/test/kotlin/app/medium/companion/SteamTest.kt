@@ -20,6 +20,16 @@ class SteamTest {
         assertEquals("Big \"Game\"", p.name); assertEquals(listOf(10, 13, 14, 16), p.parts.map { it.depot }); assertEquals(-1L, p.parts[0].manifest); assertEquals("bin/Game.exe", p.exe); assertEquals("-x 1", p.args); assertTrue(p.parts.last().dlc)
         assertEquals(listOf(10, 13, 16), Depot.plan(7, Vdf.read(sample), "english")!!.parts.map { it.depot })
     }
+    @Test fun passwordIsLockedWithSteamsKey() {
+        val k = java.security.KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.genKeyPair(); val p = k.public as java.security.interfaces.RSAPublicKey
+        val b = java.util.Base64.getDecoder().decode(Login.lock("pä ss", p.modulus.toString(16), p.publicExponent.toString(16)))
+        assertEquals("pä ss", String(javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding").run { init(javax.crypto.Cipher.DECRYPT_MODE, k.private); doFinal(b) }))
+    }
+    /** The real Steam says no to a name nobody has: then our question was understood. Only when wanted: MEDIUM_STEAM_LOGIN=1. */
+    @Test fun realNo() {
+        assumeTrue(System.getenv("MEDIUM_STEAM_LOGIN") != null)
+        try { Cm().connect().use { Login.begin(it, "medium_test_nobody_4711", "not a password", "Medium (test)") }; fail("signed in?") } catch (e: SteamNo) { println("steam says ${e.code}"); assertEquals(5, e.code) }
+    }
     /** Asks the real Steam, without an account. Only when wanted: MEDIUM_STEAM_TEST=<folder>. */
     @Test fun realDownload() {
         val to = System.getenv("MEDIUM_STEAM_TEST"); assumeTrue(to != null); val root = File(to!!, "game")

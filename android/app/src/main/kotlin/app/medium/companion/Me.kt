@@ -9,12 +9,16 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 
-/** The user's own Steam account on this phone. The yes comes from the Steam app; Medium never sees a password. */
+/** The user's own Steam account on this phone. Name and password go to Steam alone and are not kept. */
 object Me {
-    enum class Step { None, Asking, Open, Seen, Failed }
+    enum class Step { None, Asking, Open, Failed }
     var step by mutableStateOf(Step.None); private set
-    /** Steam's address for this one sign-in; its app opens it. */
-    var link by mutableStateOf<String?>(null); private set
+    /** What went wrong, in a sentence. */
+    var why by mutableStateOf<String?>(null); private set
+    /** What Steam wants to see: a code from its app (3) or from a mail (2), none (0); and whether its app can be asked. */
+    @Volatile var code = 0; private set
+    @Volatile var app = false; private set
+    @Volatile private var attempt: Pair<Long, Long>? = null
     var name by mutableStateOf<String?>(null); private set
     var games by mutableStateOf<List<Game>>(emptyList()); private set
     /** Whether this account owns it: then it can come from Steam onto this phone. */
@@ -39,38 +43,53 @@ object Me {
     private fun game(o: JSONObject) = Game("steam:${o.getInt("app")}", o.getInt("app"), o.getString("name"), o.optInt("min"), false, false, false, o.optLong("last"))
     private fun keep() = Keep.secret("steam", token?.let { JSONObject().put("token", it).put("name", name).put("ended", ended).toString() })
 
-    /** Stays with one attempt until Steam's answer, also while the Steam app is in front and this one sleeps. */
-    fun begin() {
-        val mine = ++turn; step = Step.Asking; link = null
+    /** Name and password go to Steam once, the password locked with Steam's own key, and are kept nowhere. Then it stays with this
+     *  attempt until Steam's answer, also while the Steam app is in front and this one sleeps. */
+    fun begin(account: String, password: String) {
+        val mine = ++turn; step = Step.Asking; why = null
         fun here(f: () -> Unit) = ui { if (turn == mine) f() }
         Thread({
             var cm: Cm? = null
             try {
                 cm = Cm().connect(); asking = cm
-                // Shown in Steam's own list of devices. The phone's model, not the name its owner gave it.
-                val device = "Medium (${android.os.Build.MODEL})"
-                val b = cm.call("Authentication.BeginAuthSessionViaQR#1", Put().put(1, device).num(2, 1).put(3, Put().put(1, device).num(2, 1).num(3, 16)))
-                var client = b.num(1); val request = b.bytes(3); val every = Float.fromBits(b.int(4)).coerceIn(2f, 10f); val end = System.currentTimeMillis() + 10 * 60_000
-                here { link = b.text(2); step = Step.Open }
+                val b = Login.begin(cm, account, password, "Medium (${android.os.Build.MODEL})")   // the phone's model, not the name its owner gave it
+                var client = b.num(1); val request = b.bytes(2); val every = Float.fromBits(b.int(3)).coerceIn(2f, 10f); val end = System.currentTimeMillis() + 10 * 60_000
+                val ways = b.all(4).map { it.int(1) }
+                if (ways.isNotEmpty() && ways.none { it in 1..5 }) throw SteamNo(0, "no way")
+                code = if (3 in ways) 3 else if (2 in ways) 2 else 0; app = 4 in ways; attempt = client to b.num(5)
+                here { step = if (1 in ways || ways.isEmpty()) Step.Asking else Step.Open }
                 var missed = 0
                 while (turn == mine) {
                     Thread.sleep((every * 1000).toLong())
                     if (System.currentTimeMillis() > end) throw SteamNo(27, "late")
                     val r = try { val c = cm?.takeIf { it.alive } ?: Cm().connect().also { cm = it; asking = it }; c.call("Authentication.PollAuthSessionStatus#1", Put().num(1, client).put(2, request)).also { missed = 0 } }
                         catch (e: SteamNo) { throw e } catch (e: IOException) { cm?.close(); cm = null; if (++missed > 8) throw e; continue }
-                    if (r.num(1) != 0L) client = r.num(1)
-                    if (r.has(2)) { val l = r.text(2); here { link = l } }
-                    if (r.yes(5)) here { if (step == Step.Open) step = Step.Seen }
+                    if (r.num(1) != 0L) { client = r.num(1); attempt = client to b.num(5) }
                     if (r.has(3)) {
-                        val t = r.text(3); val who = r.text(6)
-                        here { token = t; name = who; ended = false; games = emptyList(); keep(); step = Step.None; link = null; asked = 0; Thread { drop(); ui { refresh() } }.start(); Shelf.note = t("Signed in as $who.", "Angemeldet als $who.") }
+                        val t = r.text(3); val who = r.text(6).ifEmpty { account }
+                        here { token = t; name = who; ended = false; games = emptyList(); keep(); step = Step.None; asked = 0; Thread { drop(); ui { refresh() } }.start(); Shelf.note = t("Signed in as $who.", "Angemeldet als $who.") }
                         return@Thread
                     }
                 }
-            } catch (e: Exception) { android.util.Log.i("Medium", "sign-in: $e"); here { step = Step.Failed; link = null } } finally { cm?.close() }
+            } catch (e: Exception) { android.util.Log.i("Medium", "sign-in: $e"); here { step = Step.Failed; why = reason(e) } } finally { cm?.close() }
         }, "steam-signin").start()
     }
-    fun cancel() { turn++; step = Step.None; link = null }
+    private fun reason(e: Exception) = when ((e as? SteamNo)?.code) {
+        5 -> t("Steam does not know this name with this password. The name is the one you sign in with, not your profile name.", "Steam kennt diesen Namen mit diesem Passwort nicht. Gemeint ist der Name, mit dem du dich anmeldest, nicht dein Profilname.")
+        84, 87 -> t("Too many attempts. Steam wants you to wait a while.", "Zu viele Versuche. Steam möchte, dass du eine Weile wartest.")
+        9, 27 -> t("It took too long, or it was declined. Try it again.", "Es hat zu lange gedauert oder wurde abgelehnt. Versuch es noch einmal.")
+        null -> t("Steam is not reachable right now.", "Steam ist gerade nicht erreichbar.")
+        else -> t("Steam did not accept it (${e.code}). Try it again later.", "Steam hat es nicht angenommen (${e.code}). Versuch es später noch einmal.")
+    }
+    /** The code from the Steam app or the mail. */
+    fun send(text: String) {
+        val mine = turn; val (client, id) = attempt ?: return; val kind = code; why = null
+        Thread {
+            try { Cm().connect().use { Login.code(it, client, id, text, kind) } }
+            catch (e: Exception) { android.util.Log.i("Medium", "code: $e"); if ((e as? SteamNo)?.code != 29) ui { if (turn == mine) why = if (e is SteamNo) t("That code is not right, or it is too old.", "Dieser Code stimmt nicht oder ist zu alt.") else reason(e) } }
+        }.start()
+    }
+    fun cancel() { turn++; step = Step.None; why = null; attempt = null }
     fun signOut() { turn++; token = null; name = null; ended = false; games = emptyList(); keep(); file.delete(); if (Link.home == null) Shelf.clear(); Thread { drop() }.start() }
 
     // MARK: The line to Steam
@@ -92,7 +111,7 @@ object Me {
     }
     private val rest = Runnable { if (!Here.busy) Thread { drop() }.start() }
     private val hand = android.os.Handler(android.os.Looper.getMainLooper())
-    fun front(yes: Boolean) { hand.removeCallbacks(rest); if (yes) { asking?.takeIf { step == Step.Open || step == Step.Seen }?.let { a -> Thread { a.close() }.start() }; refresh() } else hand.postDelayed(rest, 30_000) }
+    fun front(yes: Boolean) { hand.removeCallbacks(rest); if (yes) { asking?.takeIf { step == Step.Open }?.let { a -> Thread { a.close() }.start() }; refresh() } else hand.postDelayed(rest, 30_000) }
 
     private fun <T> ask(what: (Cm) -> T): T? { if (token == null || ended) return null; val t = token; return try { what(line()).takeIf { token == t } } catch (e: Exception) { android.util.Log.i("Medium", "steam: $e"); null } }
 
@@ -134,6 +153,21 @@ object Me {
             Trophy(a.text(2).ifEmpty { a.text(1) }, a.text(3), a.text(if (got) 4 else 5).ifEmpty { null }?.let { "https://shared.fastly.steamstatic.com/community_assets/images/apps/$app/$it" }, a.text(7).toDoubleOrNull() ?: 0.0, got, m?.num(3) ?: 0) }
             .sortedWith(compareByDescending<Trophy> { it.done }.thenByDescending { it.at }.thenByDescending { it.share })
     }
+}
+
+/** Steam's sign-in with name and password. */
+object Login {
+    /** The password as Steam wants it: locked with the key it hands out for this one time. */
+    fun lock(password: String, mod: String, exp: String): String {
+        val key = java.security.KeyFactory.getInstance("RSA").generatePublic(java.security.spec.RSAPublicKeySpec(java.math.BigInteger(mod, 16), java.math.BigInteger(exp, 16)))
+        return java.util.Base64.getEncoder().encodeToString(javax.crypto.Cipher.getInstance("RSA/ECB/PKCS1Padding").run { init(javax.crypto.Cipher.ENCRYPT_MODE, key); doFinal(password.toByteArray()) })
+    }
+    fun begin(c: Cm, account: String, password: String, device: String): Got {
+        val k = c.call("Authentication.GetPasswordRSAPublicKey#1", Put().put(1, account))
+        return c.call("Authentication.BeginAuthSessionViaCredentials#1", Put().put(1, device).put(2, account).put(3, lock(password, k.text(1), k.text(2))).num(4, k.num(3)).yes(5).num(6, 1).num(7, 1).put(8, "Client")
+            .put(9, Put().put(1, device).num(2, 1).num(3, 16)))
+    }
+    fun code(c: Cm, client: Long, id: Long, text: String, kind: Int) { c.call("Authentication.UpdateAuthSessionWithSteamGuardCode#1", Put().num(1, client).fix64(2, id).put(3, text).num(4, kind)) }
 }
 
 /** A game's own news from Steam: patch notes and announcements. */

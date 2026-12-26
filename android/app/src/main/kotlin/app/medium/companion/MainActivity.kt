@@ -305,7 +305,7 @@ fun loading(d: Loading?) = if (d == null) "" else d.title + (if (d.part >= 0) " 
     Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f * up.value.coerceIn(0f, 1f))).pointerInput(Unit) { detectTap(close) }) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = (1 - up.value) * size.height }.clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xFF191B21)).pointerInput(Unit) { detectTap {} }) {
             Box(Modifier.matchParentSize().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).graphicsLayer { alpha = 0.55f }) { Backdrop() }
-            Column(Modifier.navigationBarsPadding().padding(26.dp), Arrangement.spacedBy(12.dp), content = content)
+            Column(Modifier.imePadding().navigationBarsPadding().padding(26.dp), Arrangement.spacedBy(12.dp), content = content)
         }
     }
 }

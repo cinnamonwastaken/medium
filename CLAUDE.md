@@ -609,3 +609,5 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
 - 2026-12-26: Openings (owner's wish): the word alone, in three ways that take turns; still no disc and only one sound. The introduction cannot be passed over by accident any more: each page takes "next" only after 0.6 s, leaving it asks first. Small animations end by
   themselves and are off with less motion. `Motion` rules: transforms and opacity only.
 - 2026-12-26: An update of a game on the phone leaves files alone that the game itself changed; "Check the files" still looks at everything. An update that broke off has to be finished before the game starts.
+- 2026-12-26: Android 0.5.1: Steam's app refuses the sign-in link when it is opened on the same phone (it wants the code scanned by a camera; seen by the owner). The phone now signs in with account name and password (`BeginAuthSessionViaCredentials`, RSA with Steam's key,
+  password not kept), then a yes in Steam's app or a code. The real Steam answered a made-up name with "wrong password"; a real account is not tried yet.
