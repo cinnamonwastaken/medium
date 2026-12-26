@@ -102,8 +102,8 @@ burst library 9 60
 
 Medium reads `medium-update.json` from the newest release (`releases/latest/download/`). The same file serves all three apps.
 `ci/release-info.sh "notes in English" "notes in German"` writes it to `build/dist/`, and it is uploaded with every release. Versions come from the
-sources, sizes and checksums from the packages in `build/dist/`. The Mac's version and minimum system come from `build/Medium.app`, which
-`ci/build-dmg.sh` does not touch: run `ci/build-app.sh` first, or the file can name an old version.
+sources, sizes and checksums from the packages in `build/dist/`. The Mac's version and minimum system come
+from `ci/build-app.sh`: build the packages again after raising a version.
 
 ```json
 {
