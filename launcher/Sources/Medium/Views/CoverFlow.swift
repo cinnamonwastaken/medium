@@ -56,7 +56,11 @@ struct CoverFlow: View {
     var hasKeys = true
     var open: (CatalogEntry) -> Void
 
-    @State private var hovering = false
+    /// The side the mouse is on: -1, 1, or 0 for neither.
+    @State private var side = 0
+    /// Where the mouse is right now; `side` follows a moment later.
+    @State private var aim = 0
+    @State private var width: CGFloat = 0
     @FocusState private var focused: Bool
     @MotionAllowed private var motion: Bool
     @Environment(\.lessMotion) private var reduceMotion
@@ -69,17 +73,27 @@ struct CoverFlow: View {
                    spinning: motion && active, active: active, reduceMotion: reduceMotion, open: open)
             .frame(height: height * 1.24)
             .overlay {
-                if hovering, entries.count > 1 {
+                if side != 0, entries.count > 1 {
                     HStack {
-                        arrow("chevron.left", L("Vorheriges Spiel"), -1).disabled(center == 0)
+                        if side < 0 { arrow("chevron.left", L("Vorheriges Spiel"), -1).disabled(center == 0) }
                         Spacer()
-                        arrow("chevron.right", L("Nächstes Spiel"), 1).disabled(center >= entries.count - 1)
+                        if side > 0 { arrow("chevron.right", L("Nächstes Spiel"), 1).disabled(center >= entries.count - 1) }
                     }
                     .padding(.horizontal, 18)
                     .transition(.opacity)
                 }
             }
-            .onPointer { h in withAnimation(.smooth(duration: 0.2)) { hovering = h } }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onContinuousHover { phase in
+                var now = 0
+                if case .active(let p) = phase { now = Self.arrow(at: p, width: width, height: height) }
+                if now != aim { aim = now }
+            }
+            // A mouse that only passes by, or touches the edge of the screen, makes nothing blink.
+            .task(id: aim) {
+                guard aim != side, (try? await Task.sleep(for: .milliseconds(aim == 0 ? 600 : 120))) != nil else { return }
+                withAnimation(.smooth(duration: 0.26)) { side = aim }
+            }
             .keyRow($focused)
             .focusable()
             .focusEffectDisabled()
@@ -96,6 +110,13 @@ struct CoverFlow: View {
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { openSelected() }
             .accessibilityAdjustableAction { select(index + ($0 == .increment ? 1 : -1)) }
+    }
+
+    /// The outer fifth of the page, as high as the covers: on the way to the button below, arrows would come and go.
+    /// The same rule stands in windows/Medium/Pages/Home.cs.
+    nonisolated static func arrow(at p: CGPoint, width: CGFloat, height: CGFloat) -> Int {
+        guard p.y >= 0, p.y <= height, p.x >= 0, p.x <= width else { return 0 }
+        return p.x < width * 0.2 ? -1 : p.x > width * 0.8 ? 1 : 0
     }
 
     private func arrow(_ symbol: String, _ title: String, _ step: Int) -> some View {

@@ -14,10 +14,15 @@ SETUP = ROOT / "vm/guest/setup.sh"      # its step texts are looked up at run ti
 files = sorted(SRC.rglob("*.swift"))
 # Sentry's kit is not at hand here: this holds the few parts that Reports.swift calls.
 KIT = """
-public enum SentryLevel { case info, warning, error }
+import Foundation
+public enum SentryLevel: Sendable { case info, warning, error, fatal }
 public class Breadcrumb { public var message: String?; public init(level: SentryLevel, category: String) {} }
 public class SentryMessage { public init(formatted: String) {} }
-public class Event { public var message: SentryMessage?; public var tags: [String: String]?; public var context: [String: [String: Any]]?; public var fingerprint: [String]?; public init(level: SentryLevel) {} }
+public class Event { public var message: SentryMessage?; public var tags: [String: String]?; public var context: [String: [String: Any]]?; public var fingerprint: [String]?; public var exceptions: [Exception]?; public var debugMeta: [DebugMeta]?; public var releaseName: String?; public init(level: SentryLevel) {} }
+public class Frame { public var package, function, imageAddress, instructionAddress: String?; public var inApp: NSNumber?; public init() {} }
+public class SentryStacktrace { public init(frames: [Frame], registers: [String: String]) {} }
+public class Exception { public var stacktrace: SentryStacktrace?; public init(value: String?, type: String?) {} }
+public class DebugMeta { public var type, debugID, codeFile, imageAddress: String?; public init() {} }
 public struct Log { public func info(_ s: String, attributes: [String: Any]) {} }
 public enum SentrySDK { public static var isEnabled: Bool { false }; public static var logger: Log { Log() }; public static func addBreadcrumb(_ b: Breadcrumb) {}; public static func capture(event: Event) {} }
 """
@@ -25,8 +30,8 @@ def without_kit():
     """CrashReports.swift up to the part that talks to Sentry, and the few names others use of the rest."""
     head = next(f for f in files if f.name == "CrashReports.swift").read_text().split("/// Sends them.")[0]
     head = head[:head.index("#if canImport")] + head[head.index("#endif") + 6:]
-    return head + """enum CrashReports { static var wasAsked: Bool { false }; static var mayAsk: Bool { false }
-        @MainActor static func choose(_ kinds: Set<ReportKind>) {}; @MainActor static func follow() {}; @MainActor static func byHand(_ send: () -> Void) {}
+    return head + """enum CrashReports { static var wasAsked: Bool { false }; static var mayAsk: Bool { false }; static var version: String { "" }
+        @MainActor static func choose(_ kinds: Set<ReportKind>, answered: Bool = true) {}; @MainActor static func follow() {}; @MainActor static func byHand(_ send: () -> Void) {}
         static func clean(_ text: String?, names: [String] = [], most: Int = 300) -> String? { text } }"""
 
 def extract():

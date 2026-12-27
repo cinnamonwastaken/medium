@@ -207,7 +207,7 @@ public sealed class MainWindow : Window
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
         await opening.Play(ready);
-        InstallOffer.Come(); ReportQuestion.Come(); global::Medium.Launcher.Now.Follow();
+        InstallOffer.Come(); ReportQuestion.Come(); TroubleOffer.Come(); global::Medium.Launcher.Now.Follow();
         if (!s.Introduced) await opening.Stand();
         if (!over.Children.Contains(opening)) return;
         Open(opening);

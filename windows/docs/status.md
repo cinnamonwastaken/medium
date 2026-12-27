@@ -120,6 +120,8 @@ twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at
 | `Medium-Setup.exe` installs Medium, with an icon on the desktop ([build.md](build.md#the-installer)) | in Wine: installing, a newer version over a running one, an old copy handing over; **not on real Windows, removing not at all** |
 | Minecraft and HoYoPlay's games ([stores-and-launching.md](stores-and-launching.md)) | tests with a made-up registry; **not with the real launchers** |
 | Games of the Steam family in the library | tests with made-up answers |
+| Settings → Privacy: what Medium stands for, and all choices about reports (1.7.0) | pictures on a Mac |
+| After a crash of Medium or a start that failed: asks whether one report may go and shows everything in it; random number; graphics chip, driver, memory and last steps in reports (1.7.0) | tests, pictures on a Mac; the registry's answers about the graphics chip and a real crash not on a real PC |
 | One question about reports to Sentry, each kind with a yes of its own ([privacy.md](privacy.md)); reporting a problem yourself | pictures on a Mac, tests of what is taken out |
 | Long names glide, controller commands work with the mouse | built; gliding seen in the Mac edition only |
 | Pop-ups never get wider than the window | pictures on a Mac |
@@ -135,7 +137,7 @@ twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at
 
 ## New in 1.4.0
 
-- Crash reports through Sentry, only after a yes: asked once, switch under Settings → General. What is in them: [privacy](privacy.md). A crash made on purpose arrived from this edition running on a Mac; not tried on a real PC.
+- Crash reports through Sentry, only after a yes: asked again when they change, choices under Settings → Privacy. What is in them: [privacy](privacy.md). A crash made on purpose arrived from this edition running on a Mac; not tried on a real PC.
 
 ## New in 1.3.0
 

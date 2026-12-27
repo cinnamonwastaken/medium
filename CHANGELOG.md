@@ -2,6 +2,14 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.7.0 (2026-12-27)
+
+- **A page about your privacy**: What Medium stands for, in plain words, and every choice about reports in one place: Settings, Privacy.
+- **Asked when it happens**: When a game won’t start or Medium has crashed, Medium can ask whether to send one report. You see everything in it first, and can switch the question off.
+- **Reports that explain more**: With your yes they also hold last steps, settings, free storage and versions, on Windows the graphics chip and its driver too. Medium asks everybody again.
+- **A random number, if you like**: It shows which reports come from the same Medium, not who you are. You can renew it at any time in Settings.
+- **Calmer arrows on Home**: The arrows beside the covers only show when the mouse is on their side, and no longer flash up on the way to Play.
+
 ## 1.6.0 (2026-12-27)
 
 - **Games in step with your display**: On the Mac, games now show their frames evenly and no longer draw ones nobody sees. You can switch it off for each game.

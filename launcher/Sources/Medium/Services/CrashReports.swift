@@ -17,11 +17,18 @@ enum ReportKind: String, CaseIterable, Identifiable {
     case games = "reportGames"
     /// Which game it was, for the two above.
     case names = "reportNames"
+    /// A random number, so that fifty reports of one Mac can be told from one report of fifty.
+    case number = "reportNumbered"
 
     var id: Self { self }
     var isOn: Bool { UserDefaults.standard.bool(forKey: rawValue) }
-    /// Asked about these kinds before (since 1.6.0 there is more than one).
-    static let asked = "reportKindsAsked"
+    /// Asked with the words of 1.7.0 (before them: "reportKindsAsked").
+    static let asked = "reportKindsAsked2"
+    /// Said yes to what reports hold since 1.7.0. A yes from before does not cover it.
+    static let more = "reportMore"
+    static var saysMore: Bool { UserDefaults.standard.bool(forKey: more) }
+    /// Whether something is sent for it by itself; the others only add to those.
+    var sends: Bool { self != .names && self != .number }
 
     var title: String {
         switch self {
@@ -29,14 +36,16 @@ enum ReportKind: String, CaseIterable, Identifiable {
         case .problems: L("Wenn etwas nicht klappt")
         case .games: L("Wie flüssig Spiele laufen")
         case .names: L("Um welches Spiel es geht")
+        case .number: L("Zufällige Nummer")
         }
     }
     var text: String {
         switch self {
-        case .crashes: L("Welcher Fehler es war und wo im Programm, die Version von Medium und macOS und dein Mac-Modell.")
-        case .problems: L("Ein Spiel startet nicht, eine Installation scheitert oder Medium hängt: was es war, Fehlercode und Fehlerzeilen, Mediums letzte Schritte, Chip, Speicher, Bildschirm, Strom und Wärme.")
+        case .crashes: L("Welcher Fehler es war und wo im Programm, Mediums letzte Schritte und Einstellungen, die Versionen von Medium, macOS, Wine und DXMT, Mac-Modell und freier Speicherplatz.")
+        case .problems: L("Ein Spiel startet nicht, eine Installation scheitert oder Medium hängt: dasselbe wie oben, dazu Fehlercode, Fehlerzeilen, Chip, Arbeitsspeicher, Bildschirm, Strom und Wärme.")
         case .games: L("Nach jeder Runde: Bildrate, Ruckler, Spieldauer, Einstellungen des Spiels, Chip, Speicher und Wärme.")
         case .names: L("Sein Name und seine Steam-Nummer, zusätzlich zu den beiden darüber. Nur bei Spielen von Steam.")
+        case .number: L("Zeigt, welche Berichte vom selben Medium stammen. Sie wird gewürfelt, sagt nichts über dich und lässt sich jederzeit neu erzeugen.")
         }
     }
 }
@@ -47,11 +56,16 @@ enum CrashReports {
     // Not a secret: it only lets somebody send reports, not read them.
     private static let address = "https://0bcc26726d2d375ce0aaea05ada66e9b@o4512669631578112.ingest.de.sentry.io/4512669642391632"
 
-    /// Everybody is asked once from 1.6.0 on, also who answered the shorter question before: there is more to choose now, and it says more.
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0" }
+    /// Everybody is asked once from 1.7.0 on, also who answered before: reports hold more now.
     static var wasAsked: Bool { UserDefaults.standard.bool(forKey: ReportKind.asked) }
-    @MainActor static func choose(_ kinds: Set<ReportKind>) {
+    /// `answered`: false when the question was left without an answer. Then what was on before goes on as before, without the new parts.
+    @MainActor static func choose(_ kinds: Set<ReportKind>, answered: Bool = true) {
         for k in ReportKind.allCases { UserDefaults.standard.set(kinds.contains(k), forKey: k.rawValue) }
         UserDefaults.standard.set(true, forKey: ReportKind.asked)
+        if answered { UserDefaults.standard.set(kinds.contains(where: \.sends), forKey: ReportKind.more) }
+        ReportNumber.follow()
+        running = nil   // the scope is to be made anew
         follow()
     }
 
@@ -63,17 +77,25 @@ enum CrashReports {
     /// At the start, and whenever the switch turns.
     @MainActor static func follow() {
         guard mayAsk else { return }
-        let now = Set(ReportKind.allCases.filter { $0 != .names && $0.isOn })
-        guard now != running || now.isEmpty && SentrySDK.isEnabled else { return }
+        let now = Set(ReportKind.allCases.filter { $0.sends && $0.isOn })
+        guard now != running else { return }
         if SentrySDK.isEnabled { SentrySDK.close() }
         running = now
         if !now.isEmpty { start(now) }
     }
-    @MainActor private static var running: Set<ReportKind> = []
+    @MainActor private static var running: Set<ReportKind>? = []
 
     @MainActor private static func start(_ kinds: Set<ReportKind>) {
         SentrySDK.start { set($0, trial: trial, kinds: kinds) }
         keepToOurselves()
+        if let n = ReportNumber.now { SentrySDK.setUser(User(userId: n)) }
+        guard ReportKind.saysMore, !kinds.isEmpty else { return }
+        // A crash cannot ask any more: what goes along with it is laid down now.
+        let still = Reports.about(nil).filter { !["power", "heat", "hz"].contains($0.key) }
+        SentrySDK.configureScope { s in
+            for (k, v) in still { s.setTag(value: v, key: k) }
+            s.setContext(value: ["settings": Reports.settings], key: "medium")
+        }
     }
 
     /// One report the user sends by hand: it goes out also when everything else is off.
@@ -83,16 +105,16 @@ enum CrashReports {
         if off { start([]) }
         send()
         guard off else { return }
-        Task.detached { SentrySDK.flush(timeout: 8); await MainActor.run { if running.isEmpty { SentrySDK.close() } } }
+        Task.detached { SentrySDK.flush(timeout: 8); await MainActor.run { if running?.isEmpty != false { SentrySDK.close() } } }
     }
 
     static func set(_ o: Options, trial: Bool, kinds: Set<ReportKind> = [.crashes]) {
         o.dsn = address
         o.environment = trial ? "development" : "production"
-        o.releaseName = "medium-mac@" + (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0")
+        o.releaseName = "medium-mac@" + version
         o.sendDefaultPii = false
         o.enableCrashHandler = kinds.contains(.crashes)
-        o.maxBreadcrumbs = kinds.contains(.problems) ? 40 : 0
+        o.maxBreadcrumbs = kinds.contains(.problems) || kinds.contains(.crashes) && ReportKind.saysMore ? 40 : 0
         o.enableAutoBreadcrumbTracking = false
         o.enableAutoSessionTracking = false
         o.enableAutoPerformanceTracing = false
@@ -118,8 +140,9 @@ enum CrashReports {
     }
 
     /// Only what names the place in the code, the version and the system stays.
-    static func strip(_ e: Event) -> Event {
-        e.user = nil; e.serverName = nil; e.request = nil; e.extra = nil; e.transaction = nil; e.modules = nil
+    static func strip(_ e: Event, number: String? = ReportNumber.now) -> Event {
+        // Sentry puts in a number of its own where there is none: only Medium's may leave, and only with a yes.
+        e.user = number.map { User(userId: $0) }; e.serverName = nil; e.request = nil; e.extra = nil; e.transaction = nil; e.modules = nil
         // Medium's own reports say what they are; every other text goes.
         let own = e.tags?["kind"] != nil
         if !own { e.message = nil }
@@ -131,7 +154,7 @@ enum CrashReports {
         var kept: [String: [String: Any]] = [:]
         if let os = e.context?["os"] { kept["os"] = os }
         if let device = e.context?["device"] { kept["device"] = device.filter { ["model", "family", "arch"].contains($0.key) } }
-        if own, let more = e.context?["medium"] { kept["medium"] = more }
+        if let more = e.context?["medium"] { kept["medium"] = more }
         e.context = kept
         for x in e.exceptions ?? [] { x.value = clean(x.value); x.mechanism?.data = nil; x.mechanism?.desc = nil; strip(x.stacktrace) }
         for t in e.threads ?? [] { strip(t.stacktrace) }
@@ -141,11 +164,12 @@ enum CrashReports {
     }
 
     /// Everything a report of Medium's own may carry.
-    static let tags: Set<String> = ["kind", "chip", "ram", "hz", "power", "heat", "way", "app", "steam", "graphics", "limit", "metalfx", "retina", "instep", "code", "cause", "about"]
+    static let tags: Set<String> = ["kind", "chip", "ram", "hz", "power", "heat", "way", "app", "steam", "graphics", "limit", "metalfx", "retina", "instep", "code", "cause", "about", "free", "wine"]
     static let numbers: Set<String> = ["fps", "low", "stutters", "early", "longest", "seconds"]
     static func strip(_ l: SentryLog) -> SentryLog? {
         guard l.body == Reports.round else { return nil }
         l.attributes = l.attributes.filter { tags.contains($0.key) || numbers.contains($0.key) || ["sentry.release", "sentry.environment", "sentry.sdk.name", "sentry.sdk.version", "os.name", "os.version", "device.model"].contains($0.key) }
+        if let n = ReportNumber.now { l.attributes["user.id"] = .init(string: n) }
         return l
     }
 

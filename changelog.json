@@ -1,6 +1,67 @@
 {
  "versions": [
   {
+   "version": "1.7.0",
+   "date": "2026-12-27",
+   "items": [
+    {
+     "icon": "lock.fill",
+     "en": [
+      "A page about your privacy",
+      "What Medium stands for, in plain words, and every choice about reports in one place: Settings, Privacy."
+     ],
+     "de": [
+      "Eine Seite über deine Privatsphäre",
+      "Wofür Medium steht, in klaren Worten, und alles rund um Berichte an einem Ort: Einstellungen, Datenschutz."
+     ]
+    },
+    {
+     "icon": "questionmark.circle",
+     "en": [
+      "Asked when it happens",
+      "When a game won’t start or Medium has crashed, Medium can ask whether to send one report. You see everything in it first, and can switch the question off."
+     ],
+     "de": [
+      "Gefragt, wenn es passiert",
+      "Startet ein Spiel nicht oder ist Medium abgestürzt, fragt Medium, ob ein Bericht darüber rausgehen darf. Du siehst vorher alles, was drinsteht, und kannst die Frage abschalten."
+     ]
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "Reports that explain more",
+      "With your yes they also hold last steps, settings, free storage and versions, on Windows the graphics chip and its driver too. Medium asks everybody again."
+     ],
+     "de": [
+      "Berichte, die mehr erklären",
+      "Mit deinem Ja enthalten sie auch letzte Schritte, Einstellungen, freien Speicherplatz und Versionen, unter Windows auch Grafikchip und Treiber. Medium fragt alle noch einmal."
+     ]
+    },
+    {
+     "icon": "shuffle",
+     "en": [
+      "A random number, if you like",
+      "It shows which reports come from the same Medium, not who you are. You can renew it at any time in Settings."
+     ],
+     "de": [
+      "Eine zufällige Nummer, wenn du magst",
+      "Sie zeigt, welche Berichte vom selben Medium kommen, nicht wer du bist. In den Einstellungen lässt sie sich jederzeit neu erzeugen."
+     ]
+    },
+    {
+     "icon": "chevron.right",
+     "en": [
+      "Calmer arrows on Home",
+      "The arrows beside the covers only show when the mouse is on their side, and no longer flash up on the way to Play."
+     ],
+     "de": [
+      "Ruhigere Pfeile auf der Übersicht",
+      "Die Pfeile neben den Hüllen erscheinen nur, wenn die Maus auf ihrer Seite ist, und blitzen nicht mehr auf dem Weg zu Spielen auf."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.6.0",
    "date": "2026-12-27",
    "items": [

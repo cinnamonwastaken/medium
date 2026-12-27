@@ -790,6 +790,43 @@ public class ReportTests
         Assert.True(e.Contexts.ContainsKey("medium")); Assert.False(e.Contexts.ContainsKey("place")); Assert.NotNull(e.Message);
         var foreign = new Sentry.SentryEvent { Message = "Ann" }; Reports.Strip(foreign); Assert.Null(foreign.Message);
     }
+    [Fact] public void The_new_parts_need_a_yes_of_their_own()
+    {
+        var e = new Sentry.SentryEvent(); e.User = new() { Id = "sentrys-own" }; Reports.Strip(e); Reports.Add(e, null, false);
+        Assert.Null(e.User.Id); Assert.Empty(e.Tags); Assert.False(e.Contexts.ContainsKey("medium"));
+        Reports.Add(e, "n-1", true);
+        Assert.Equal("n-1", e.User.Id); Assert.Null(e.User.IpAddress); Assert.Contains("free", e.Tags.Keys); Assert.Contains("ram", e.Tags.Keys); Assert.True(e.Contexts.ContainsKey("medium"));
+    }
+    private sealed class Cards : IRegistry
+    {
+        public string? Text(string root, string key, string name) => (key[^4..], name) switch
+        {
+            ("0000", "DriverDesc") => "NVIDIA GeForce RTX 3060 Ti", ("0000", "DriverVersion") => "32.0.15.7283", ("0000", "MatchingDeviceId") => @"PCI\VEN_10DE",
+            ("0001", "DriverDesc") => "Some Virtual Display", ("0001", "MatchingDeviceId") => @"root\virtual", _ => null,
+        };
+        public IReadOnlyList<string> Keys(string root, string key) => ["0000", "0001", "Properties"];
+    }
+    [Fact] public void The_graphics_chip_is_named_without_virtual_ones()
+    {
+        var t = Pc.Read(new Cards());
+        Assert.Equal("NVIDIA GeForce RTX 3060 Ti", t["gpu"]); Assert.Equal("32.0.15.7283", t["driver"]);
+        Assert.Equal(["under 5 GB", "5 to 20 GB", "over 100 GB"], new[] { 4_900_000_000, 5_000_000_000, 900_000_000_000 }.Select(Pc.Free));
+    }
+    [Fact] public void The_question_shows_everything_that_leaves()
+    {
+        var game = new Game { Id = "steam:1", Name = "Portal 2", Store = Store.Steam, SteamId = 620 };
+        var d = new Draft("A game ended right away", game, Reports.About(game, true, -1073741819), new() { ["error"] = "Broken" }, []).Full();
+        var shown = string.Join("\n", d.Lines().Select(l => l.Text));
+        foreach (var (k, v) in d.Tags) if (k != "kind") Assert.Contains(v, shown);
+        foreach (var v in d.More.Values) Assert.Contains(v is string[] all ? string.Join("\n", all) : (string)v, shown);
+    }
+    [Fact] public void A_crash_keeps_places_without_folders()
+    {
+        Exception e; try { Broken(); return; } catch (InvalidOperationException x) { e = x; }
+        var at = Reports.Places(e).ToList();
+        Assert.Contains("Broken", at[0]); Assert.All(at, l => Assert.DoesNotContain("/", l));
+    }
+    private static void Broken() => throw new InvalidOperationException("x");
 }
 
 public class SetupTests : InFolder
@@ -1074,5 +1111,14 @@ public class NewTogetherTests
         for (var i = 0; i < 200; i++) d.Push(0.1, 0.016); Assert.True(d.TooFast);
         Assert.Equal(0.1, DiscSpin.Way(Math.PI * 0.9, -Math.PI * 0.9), 6);
         var taps = new QuickTaps(); Assert.Equal([false, false, true, false], new[] { 0, 0.9, 1.8, 2.0 }.Select(taps.Tap)); var slow = new QuickTaps(); Assert.DoesNotContain(true, Enumerable.Range(0, 9).Select(n => slow.Tap(n * 1.4)));
+    }
+
+    /// <summary>The arrows beside the covers came and went on the way to the button (seen on a real PC).</summary>
+    [Fact] public void Arrows_show_only_on_the_side_the_mouse_is_on()
+    {
+        static int At(double x, double y) => HomePage.ArrowAt(x, y, 1000, 80, 400);
+        Assert.Equal((-1, 1, 0), (At(100, 200), At(900, 200), At(500, 200)));
+        foreach (var x in new[] { 10.0, 500, 990 }) foreach (var y in new[] { 20.0, 500, 700 }) Assert.Equal(0, At(x, y));
+        Assert.Equal((0, 0), (At(-5, 200), At(1005, 200)));
     }
 }

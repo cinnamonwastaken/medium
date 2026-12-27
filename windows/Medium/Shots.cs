@@ -141,12 +141,19 @@ public static class Shots
                 case "arrive": w.Arrive(rest); break;
                 case "install": w.Show(new InstallOffer()); break;
                 case "problem": w.Show(new ProblemDialog(w.Page?.Subject)); break;
+                case "trouble": w.Show(new TroubleOffer(new Draft("A game ended right away", w.Page?.Subject, new() { ["kind"] = "problem", ["app"] = w.Page?.Subject?.Name ?? "", ["store"] = "Steam", ["code"] = "0xC0000005", ["gpu"] = "NVIDIA GeForce RTX 3060 Ti", ["driver"] = "32.0.15.7283", ["cpu"] = "AMD Ryzen 5 5600X" }, [], []).Full())); break;
                 case "reports": w.Show(new ReportQuestion()); break;
                 case "gift": w.Show(new Designer(Library.Now[rest]!, true)); break;
                 case "launch": w.ShowLaunch(w.Page!.Subject!); break;
                 case "big": w.KeepWindow = true; w.SetBigPicture(true); w.WindowState = WindowState.Normal; break;
                 case "scroll": w.Page!.GetVisualDescendants().OfType<Scroller>().First(s => !s.Sideways).Jump(double.Parse(rest)); break;
                 // drag x y x y: with a mouse made here, on whatever lies there.
+                case "hover":   // the mouse goes there, as a real one: x y, and how long to wait
+                {
+                    var n = rest.Split(' ').Select(double.Parse).ToArray(); Point a = new(n[0], n[1]); if (w.InputHitTest(a) is not InputElement t) { Console.WriteLine($"hover {rest}: nothing there"); break; }
+                    KeyCursor.Mouse(); t.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, t, new Pointer(79, PointerType.Mouse, true), w, a, 9000, new(RawInputModifiers.None, PointerUpdateKind.Other), KeyModifiers.None));
+                    await Task.Delay(n.Length > 2 ? (int)n[2] : 1000); Console.WriteLine($"hover {rest}: arrows {w.Home.ArrowsShown}"); break;
+                }
                 case "drag":
                 {
                     var n = rest.Split(' ').Select(double.Parse).ToArray(); var mouse = new Pointer(79, PointerType.Mouse, true); Point a = new(n[0], n[1]), b = new(n[2], n[3]); ulong at = 9000;

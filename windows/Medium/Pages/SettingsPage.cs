@@ -43,7 +43,7 @@ public sealed class SettingsPage : Page
     private void Fill()
     {
         topics.Children.Clear();
-        foreach (var (id, name) in new[] { ("look", L("Aussehen", "Look")), ("speed", L("Leistung", "Performance")), ("play", L("Spielen", "Playing")), ("taste", L("Dein Geschmack", "Your Taste")), ("stats", L("Statistik", "Statistics")), ("storage", L("Speicher", "Storage")), ("stores", L("Shops", "Stores")), ("general", L("Allgemein", "General")), ("about", L("Über Medium", "About Medium")) })
+        foreach (var (id, name) in new[] { ("look", L("Aussehen", "Look")), ("speed", L("Leistung", "Performance")), ("play", L("Spielen", "Playing")), ("taste", L("Dein Geschmack", "Your Taste")), ("stats", L("Statistik", "Statistics")), ("storage", L("Speicher", "Storage")), ("stores", L("Shops", "Stores")), ("privacy", L("Datenschutz", "Privacy")), ("general", L("Allgemein", "General")), ("about", L("Über Medium", "About Medium")) })
         {
             var t = new Tap(Kit.T(name, 14.5, FontWeight.SemiBold), Look.Bare, null) { Height = 36, Corner = 10, Inset = new(13, 0), On = id == Topic };
             t.Press = () => { Topic = id; foreach (var o in topics.Children.OfType<Tap>()) o.On = o == t; list.Jump(0); Show(); body.Appear(0.3, 14); };
@@ -68,6 +68,7 @@ public sealed class SettingsPage : Page
             case "taste": Likes(); break;
             case "stats": Stats(); break;
             case "storage": Storage(); break;
+            case "privacy": Privacy(); break;
             case "general": General(); break;
             default: About(); break;
         }
@@ -258,8 +259,6 @@ public sealed class SettingsPage : Page
                 if (answered && Updater.Found is { } r && Window.Page == this) Window.Show(new UpdateOffer(r));
             }, 13), name => BlankDisc.Small(name, () => Window.Show(new BlankDisc()))));
         if (InstallOffer.Fits) Add(Kit.Line(L("Medium installieren", "Install Medium"), L("Mit Symbol auf dem Desktop und im Startmenü.", "With an icon on the desktop and in the Start menu."), Kit.Button(L("Installieren", "Install"), null, Look.Soft, InstallOffer.Now, 13)));
-        Add(Kit.Line(L("Berichte an den Entwickler", "Reports to the developer"), ReportChoice.Summary, Kit.Button(L("Auswählen", "Choose"), null, Look.Soft, () => Window.Show(new ReportSettings(new(), () => { if (Topic == "general") Show(false); })), 13)));
-        Add(Kit.Line(L("Problem melden", "Report a problem"), L("Sag, was nicht klappt. Geht auch, wenn Berichte aus sind.", "Say what doesn’t work. Also possible while reports are off."), Kit.Button(L("Melden", "Report"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
         Add(Kit.Line(L("Neuigkeiten", "What’s New"), L("Was mit jeder Version dazugekommen ist.", "What came with each version."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Window.Show(new NewsDialog(L("Neuigkeiten", "What’s New"), Medium.News.All)), 13)));
         if (Updater.Found is { } found) Add(Kit.Line(L($"Medium {found.Version} ist da", $"Medium {found.Version} is here"), Size(found.Size), Kit.Button(L("Aktualisieren", "Update"), "arrow.down.circle", Look.Soft, () => Updater.Install(found), 13)));
     }
@@ -271,6 +270,22 @@ public sealed class SettingsPage : Page
     }
 
     private const string Project = "https://github.com/cinnamonwastaken/medium";
+    /// <summary>What Medium stands for, in its developer's own words, and what may be sent. The same words stand in CrashReportViews.swift.</summary>
+    private void Privacy()
+    {
+        Control Words(string s) { var w = Kit.T(s, 15.5, FontWeight.Normal, 0.92, true); w.LineHeight = 23; return w; }
+        var by = Kit.T(L("Vom Entwickler von Medium", "From the developer of Medium"), 13.5, FontWeight.SemiBold, 0.62);
+        Add(Kit.Col(14, Kit.Title(L("Deine Daten gehören dir.", "Your data is yours."), 32), Words(L("Ich halte nichts davon, Daten über Menschen zu sammeln. Daten sind wichtig, und sie gehören dem, um den es geht. Deshalb hat Medium keine Werbung, kein Tracking, kein eigenes Konto und keinen Server, der etwas über dich erfahren könnte.", "I don’t believe in collecting data about people. Data matters, and it belongs to the person it is about. That’s why Medium has no ads, no tracking, no account of its own and no server that could learn anything about you.")),
+            Words(L("Ich will dir nichts verkaufen, und ich verkaufe nichts über dich. Ich möchte Produkte machen, die wirklich helfen und die Menschen gern benutzen.", "I don’t want to sell you anything, and I don’t sell anything about you. I want to make products that actually help and that people enjoy using.")),
+            Words(L("Wenn etwas kaputtgeht, hilft mir ein Bericht, es zu reparieren. Er geht nur mit deinem Ja raus, und du entscheidest hier, was drinstehen darf.", "When something breaks, a report helps me fix it. It only goes out with your yes, and you decide here what may be in it.")), by).With(c => { c.MaxWidth = 600; c.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; c.Margin = new(0, 0, 0, 16); }));
+        Add(Kit.Line(L("Berichte an den Entwickler", "Reports to the developer"), ReportChoice.Summary, Kit.Button(L("Auswählen", "Choose"), null, Look.Soft, () => Window.Show(new ReportSettings(new(), () => { if (Topic == "privacy") Show(false); })), 13)));
+        if (Settings.Now is { ReportNumbered: true, ReportNumber: { Length: > 0 } number })
+            Add(Kit.Line(L("Zufällige Nummer", "Random number"), number, Kit.Button(L("Neu erzeugen", "Renew"), null, Look.Soft, () => { Settings.Now.ReportNumber = Reports.Roll(); Settings.Save(false); if (Topic == "privacy") Show(false); }, 13)));
+        Add(Kit.Line(L("Fragen, wenn etwas schiefgeht", "Ask when something goes wrong"), L("Nach einem Absturz oder gescheiterten Start, wenn solche Berichte aus sind. Du siehst den Bericht vorher.", "After a crash or failed start, while such reports are off. You see the report first."), Kit.Switch(Settings.Now.AskAfterTrouble, on => { Settings.Now.AskAfterTrouble = on; Settings.Save(false); })));
+        Add(Kit.Line(L("Problem melden", "Report a problem"), L("Sag, was nicht klappt. Geht auch, wenn Berichte aus sind.", "Say what doesn’t work. Also possible while reports are off."), Kit.Button(L("Melden", "Report"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
+        Add(Kit.Line(L("Alles im Einzelnen", "Everything in detail"), L("Was Medium speichert und womit es sich verbindet.", "What Medium stores and what it connects to."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Opener.Open(Project + "/blob/main/windows/docs/privacy.md"), 13)));
+    }
+
     private void About()
     {
         body.Spacing = 20;

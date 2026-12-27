@@ -75,9 +75,9 @@ public sealed class HomePage : Page
         hero.Children.Add(covers);
         hero.Children.Add(Kit.Col(5, name, line, buttons.Margin(0, 14, 0, 0)).With(c => { c.VerticalAlignment = VerticalAlignment.Bottom; c.Margin = new(40, 0, 40, 46); words = c; }));
         foreach (var (icon, side, by) in new[] { ("chevron.left", HorizontalAlignment.Left, -1), ("chevron.right", HorizontalAlignment.Right, 1) })
-            hero.Children.Add(Kit.IconButton(icon, by < 0 ? L("Vorheriges", "Previous") : L("Nächstes", "Next"), () => Flow.Step(by), Look.Soft, 40).With(t => { t.HorizontalAlignment = side; t.Margin = new(16, 0, 16, 60); t.KeyStop = false; t.ZIndex = 3; t.Opacity = 0; arrows.Add(t); }));
+            hero.Children.Add(Kit.IconButton(icon, by < 0 ? L("Vorheriges", "Previous") : L("Nächstes", "Next"), () => Flow.Step(by), Look.Soft, 40).With(t => { t.HorizontalAlignment = side; t.Margin = new(16, 0, 16, 60); t.KeyStop = false; t.ZIndex = 3; t.Opacity = 0; t.IsHitTestVisible = false; t.Transitions = [new Avalonia.Animation.DoubleTransition { Property = OpacityProperty, Duration = TimeSpan.FromMilliseconds(260) }]; arrows.Add(t); }));
         hero.Background = Brushes.Transparent;
-        hero.PointerEntered += (_, _) => Arrows(true); hero.PointerExited += (_, _) => Arrows(false);
+        hero.PointerMoved += (_, e) => { var p = e.GetPosition(Flow); Arrows(ArrowAt(p.X, p.Y, Flow.Bounds.Width, Flow.Top, Flow.CoverHeight)); }; hero.PointerExited += (_, _) => Arrows(0);
         hero.PointerWheelChanged += (_, e) => Flow.Wheel(e);
         Children.Add(hero);
         Library.Now.Changed += Fill;
@@ -189,8 +189,23 @@ public sealed class HomePage : Page
         foreach (var (title, text) in why.Take(6)) col.Children.Add(Kit.Col(1, Kit.T(title, 14.5, FontWeight.SemiBold), Kit.T(text, 13, FontWeight.Normal, 0.7, true)));
         return new Dialog(r.Title, col, 500, (L("Verstanden", "Got It"), null));
     }
-    /// <summary>Only somebody with a mouse needs them.</summary>
-    private void Arrows(bool show) { foreach (var a in arrows) a.Opacity = show ? 1 : 0; }
+    /// <summary>Only somebody with a mouse needs them, and only the one on the side the mouse goes to: on the way to the button they would come and go.
+    /// They wait a moment before they come and stay a moment before they fade: a mouse that only passes by, or touches the edge of the screen, makes nothing blink.</summary>
+    private void Arrows(int side)
+    {
+        if (side == aim) return;
+        var mine = ++aims; aim = side;
+        Avalonia.Threading.DispatcherTimer.RunOnce(() =>
+        {
+            if (mine != aims) return;
+            for (var i = 0; i < arrows.Count; i++) { var on = side == (i == 0 ? -1 : 1); arrows[i].Opacity = on ? 1 : 0; arrows[i].IsHitTestVisible = on; }
+        }, TimeSpan.FromMilliseconds(side == 0 ? 600 : 120));
+    }
+    private int aim, aims;
+    /// <summary>For the test tool: "left right" as 0 or 1.</summary>
+    public string ArrowsShown => string.Join(" ", arrows.Select(a => a.Opacity > 0.5 ? 1 : 0));
+    /// <summary>-1 left, 1 right, 0 none: the outer fifth of the page, as high as the covers. The same rule stands in the Mac's CoverFlow.swift.</summary>
+    public static int ArrowAt(double x, double y, double width, double top, double height) => y < top || y > top + height || x < 0 || x > width ? 0 : x < width * 0.2 ? -1 : x > width * 0.8 ? 1 : 0;
 
     public static string Subline(Game g)
     {

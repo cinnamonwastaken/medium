@@ -69,10 +69,19 @@ public sealed class Settings
     /// <summary>Starts that fail, updates that break off; with ReportNames also which game of Steam it was.</summary>
     public bool ReportProblems { get; set; }
     public bool ReportNames { get; set; }
-    /// <summary>Asked about all kinds; before 1.6.0 there were only crashes.</summary>
-    public bool ReportKindsAsked { get; set; }
+    /// <summary>A random number along with reports, only with a yes; "" while there is none.</summary>
+    public bool ReportNumbered { get; set; }
+    public string ReportNumber { get; set; } = "";
+    /// <summary>Which words the question had when it was last asked: 2 since 1.7.0, when reports began to hold more.</summary>
+    public int ReportWords { get; set; }
+    /// <summary>Said yes to what reports hold since 1.7.0. A yes from before does not cover it.</summary>
+    public bool ReportMore { get; set; }
     /// <summary>Whoever once said no is not asked again.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool ReportsAnswered => ReportKindsAsked;
+    [System.Text.Json.Serialization.JsonIgnore] public bool ReportsAnswered => ReportWords >= 2;
+    /// <summary>After a crash or a start that failed, ask whether this one report may go.</summary>
+    public bool AskAfterTrouble { get; set; } = true;
+    /// <summary>What was asked about, and when: the same thing not twice a day.</summary>
+    public Dictionary<string, DateTime> TroubleAsked { get; set; } = [];
     public double Width { get; set; } = 1240;
     public double Height { get; set; } = 800;
     public bool Maximized { get; set; }
@@ -82,7 +91,7 @@ public sealed class Settings
     private static Settings Load()
     {
         var s = Paths.Load<Settings>(Paths.File("settings.json")) ?? new Settings();
-        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3); s.Designs ??= []; s.Stickers ??= []; s.LookStickers ??= []; s.Themes ??= []; s.Design ??= ""; s.OwnBackdrop ??= ""; s.SeenNews ??= "";
+        s.TextSize = Math.Clamp(s.TextSize, 1, 1.3); s.Designs ??= []; s.Stickers ??= []; s.LookStickers ??= []; s.Themes ??= []; s.Design ??= ""; s.OwnBackdrop ??= ""; s.SeenNews ??= ""; s.ReportNumber ??= ""; s.TroubleAsked ??= [];
         Text.Use(s.Language);
         return s;
     }

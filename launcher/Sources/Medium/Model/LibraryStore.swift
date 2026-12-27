@@ -602,10 +602,14 @@ final class LibraryStore {
         if failed == nil, ran > 60 { mended.remove(id) }
         if let failed, let g = games.first(where: { $0.id == id }) {
             await diagnose(id, exitCode: exitCode)
-            if exitCode != nil && exitCode != 0 || diagnoses[id] != nil || g.steamAppID == nil {
-                Reports.problem(.ended, game: g, code: exitCode, cause: diagnoses[id]?.fix, log: await recentLog(id))
+            // An own program that simply closes again is no reason to ask.
+            let wrong = exitCode != nil && exitCode != 0 || diagnoses[id] != nil
+            var draft: ReportDraft?
+            if wrong || g.steamAppID == nil {
+                draft = Reports.problem(.ended, game: g, code: exitCode, cause: diagnoses[id]?.fix, log: await recentLog(id), asks: false)
             }
             if await repair(id) { return }
+            if wrong, let draft { ReportOffer.shared.offer(draft) }
             // A quick look and quit is not a failure; only call it one when a log agrees.
             if g.steamAppID == nil || diagnoses[id] != nil || exitCode.map({ $0 != 0 }) == true { modify(id) { $0.lastResult = .failed(failed) } }
         }

@@ -271,7 +271,7 @@ public sealed partial class Launcher
     /// <summary>null = on its way; else what went wrong.</summary>
     public async Task<string?> Play(Game g)
     {
-        coming = g.Id;
+        coming = g.Id; Trail.Add(Trail.Step.Play);
         try
         {
             var wrong = await Begin(g);
@@ -345,7 +345,7 @@ public sealed partial class Launcher
                 var alive = await Task.Run(() => Alive(g), stop);
                 stop.ThrowIfCancellationRequested();   // another game was started meanwhile
                 var now = Environment.TickCount64;
-                if (Starting && alive) { Starting = false; looked = saved = now; Boost.Begin(); Changed?.Invoke(); }
+                if (Starting && alive) { Trail.Add(Trail.Step.GameRuns); Starting = false; looked = saved = now; Boost.Begin(); Changed?.Invoke(); }
                 else if (Starting && now - began > 180_000) break;
                 // A PC that slept did not play: one look never counts for more than ten seconds.
                 else if (alive) { var more = Math.Min(now - looked, 10_000); played += TimeSpan.FromMilliseconds(more); ran += more; looked = now; }
@@ -365,6 +365,7 @@ public sealed partial class Launcher
         Settle();
         int? code = null;
         try { if (process is { HasExited: true } p) code = p.ExitCode; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        Trail.Add(Starting ? Trail.Step.DidNotStart : Trail.Step.GameEnds);
         if (Starting) Reports.Problem(g.Store == Store.Own ? "A game did not start" : "The store did not start the game", g, null, code);
         else if (ran < 20_000 && code is { } c && c != 0) Reports.Problem("A game ended right away", g, null, c);
         process?.Dispose(); process = null;

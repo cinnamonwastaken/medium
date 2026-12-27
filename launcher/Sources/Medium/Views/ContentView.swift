@@ -8,6 +8,7 @@ struct ContentView: View {
     @AppStorage("didOnboard") private var didOnboard = false
     /// The game that is starting, and where its case stood.
     @State private var asksForReports = false
+    @State private var offered: ReportDraft?
     @State private var starting: Game?
     @State private var startedFrom: DiscHandover.Disc?
     @State private var backdrop = WindowBackdrop()
@@ -156,6 +157,9 @@ struct ContentView: View {
         .sheet(isPresented: $updater.offering) { UpdateSheet() }
         .sheet(isPresented: $asksForReports) { CrashReportSheet() }
         .task { await askForReports() }
+        .sheet(item: $offered) { ReportOfferSheet(draft: $0) }
+        .task { await Reports.lookForCrash(sample: store.games.first { $0.steamAppID != nil }) }
+        .task(id: ReportOffer.shared.pending?.id) { await offerReport() }
         .sheet(item: $nav.sending) { SendSheet($0) }
         .sheet(item: $nav.gifting) { DesignSheet(gift: $0) }
         .sheet(isPresented: $nav.receiving, onDismiss: { nav.arrived = nil }) { ReceiveSheet(text: nav.arrived) }
@@ -184,6 +188,16 @@ struct ContentView: View {
             quiet = isFree && NSApp.isActive && !store.family.isOn && !store.anyGameRunning && store.launching.isEmpty ? quiet + 1 : 0
         }
         asksForReports = true
+    }
+
+    /// Something went wrong just now: asked once the view is free again.
+    private func offerReport() async {
+        while ReportOffer.shared.pending != nil {
+            guard (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            if ReportOffer.shared.isStale || store.family.isOn { ReportOffer.shared.drop(); return }
+            guard CrashReports.wasAsked || ProcessInfo.processInfo.environment["MEDIUM_REPORTS"] == "offer", isFree, NSApp.isActive, !store.anyGameRunning, store.launching.isEmpty, let d = ReportOffer.shared.pending else { continue }
+            offered = d; ReportOffer.shared.drop()
+        }
     }
 
     /// The introduction shows, or after an update its short form.

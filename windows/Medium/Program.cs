@@ -47,8 +47,8 @@ public static partial class Program
             return 0;
         }
         First = arrived;
-        Reports.Follow();
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("crash", e.ExceptionObject.ToString() ?? "");
+        Reports.Follow(); Trail.Add(Trail.Step.Opens);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) => { Log.Write("crash", e.ExceptionObject.ToString() ?? ""); if (e.ExceptionObject is Exception x) Reports.Keep(x); };
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("task", e.Exception.ToString()); e.SetObserved(); };
         try { return Build().StartWithClassicDesktopLifetime(args); }
         catch (Exception e) { Log.Write("crash", e.ToString()); throw; }

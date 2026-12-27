@@ -109,6 +109,7 @@ final class RosettaRuntime {
             if !hasRosetta2 { try await installRosetta2() }
             try Task.checkCancellation()
             if isInstalled && !needsUpdate { phase = .idle; return }
+            Trail.step(.installs)
             let fm = FileManager.default
             // Downloads that passed their check stay until the install is done: another try goes on from there.
             let downloads = Self.root.appending(path: ".download", directoryHint: .isDirectory)

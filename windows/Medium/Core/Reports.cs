@@ -27,6 +27,17 @@ public static partial class Reports
             if (wanted.Crashes || wanted.Problems) running = Begin();
         }
     }
+    /// <summary>After a choice. `answered`: false when the question was left without an answer: then the new parts stay out.</summary>
+    public static void Chosen(bool answered)
+    {
+        var s = Settings.Now; s.ReportWords = 2;
+        if (answered) s.ReportMore = s.CrashReports == true || s.ReportProblems;
+        // Rolled only after a yes, made of nothing, gone with a no.
+        if (!s.ReportNumbered) s.ReportNumber = ""; else if (s.ReportNumber == "") s.ReportNumber = Roll();
+        Settings.Save(false); Follow();
+    }
+    public static string Roll() => Guid.NewGuid().ToString();
+    private static string? Number => Settings.Now is { ReportNumbered: true, ReportNumber: { Length: > 0 } n } ? n : null;
 
     private static IDisposable? Begin()
     {
@@ -51,7 +62,7 @@ public static partial class Reports
         // Tasks nobody waited for: nearly always a lost connection.
         o.DisableUnobservedTaskExceptionCapture();
         o.AddExceptionFilterForType<OperationCanceledException>(); o.AddExceptionFilterForType<HttpRequestException>(); o.AddExceptionFilterForType<TimeoutException>();
-        o.SetBeforeSend((e, _) => Strip(e));
+        o.SetBeforeSend((e, _) => Strip(e) is { } clean ? Add(clean, Number, Settings.Now.ReportMore) : null);
     }
 
     /// <summary>An error that Medium lived through.</summary>
@@ -60,8 +71,45 @@ public static partial class Reports
     /// <summary>Something did not work. Words from here only: what a program is called goes along with a yes of its own.</summary>
     public static void Problem(string what, Game? game = null, string? error = null, int? code = null)
     {
-        lock (gate) if (running is null || !kinds.Problems) return;
-        Send(what, SentryLevel.Error, About(game, Settings.Now.ReportNames, code), error is null ? null : new() { ["error"] = Clean(error) ?? "" }, [what, code?.ToString() ?? "", error is null ? "" : Pattern(Clean(error)!)]);
+        bool sends; lock (gate) sends = running is not null && kinds.Problems;
+        string[] group = [what, code?.ToString() ?? "", error is null ? "" : Pattern(Clean(error)!)];
+        var more = new Dictionary<string, object>(); if (error is not null) more["error"] = Clean(error) ?? "";
+        if (sends) Send(what, SentryLevel.Error, About(game, Settings.Now.ReportNames, code), more, group);
+        else Trouble.Offer(new(what, game, About(game, true, code), more, group));
+    }
+
+    /// <summary>The user has read it and pressed Send: it goes out also when everything else is off.</summary>
+    internal static void Offered(Draft d) => Once(() => Send(d.What, d.What == Draft.Crash ? SentryLevel.Fatal : SentryLevel.Error, d.Tags, d.More, d.Group));
+    private static void Once(Action send) => Task.Run(() =>
+    {
+        lock (gate)
+        {
+            var only = running is null ? Begin() : null;
+            if (running is null && only is null) return;
+            send();
+            if (only is not null) { SentrySdk.Flush(TimeSpan.FromSeconds(8)); only.Dispose(); }
+        }
+    });
+
+    /// <summary>Medium is about to end by an error, and no yes covers it: the kind of error and the places in the code are kept on this PC for a question at the next start.</summary>
+    public static void Keep(Exception e)
+    {
+        try
+        {
+            if (kinds.Crashes && running is not null) return;
+            Paths.Save(CrashFile, new CrashNote(e.GetType().FullName ?? "", Clean(e.Message) ?? "", [.. Places(e).Take(25)], Updates.Current, DateTime.Now));
+        }
+        catch (Exception) { }   // it ends anyway
+    }
+    internal static IEnumerable<string> Places(Exception e) => (e.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.StartsWith("at ")).Select(l => Regex.Replace(l[3..], @" in .*$", ""));
+    private static string CrashFile => Paths.File("crash.json");
+    internal static Draft? LastCrash()
+    {
+        if (!File.Exists(CrashFile)) return null;
+        var c = Paths.Load<CrashNote>(CrashFile);
+        try { File.Delete(CrashFile); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+        if (c is null || DateTime.Now - c.At > TimeSpan.FromDays(7)) return null;
+        return new(Draft.Crash, null, new() { ["kind"] = "crash" }, new() { ["error"] = $"{c.Kind}: {c.Text}", ["places"] = c.Places, ["version"] = c.Version }, ["crash", c.Kind, c.Places.FirstOrDefault() ?? ""]);
     }
 
     /// <summary>What the user sends by hand goes out also when everything else is off. The pop-up says that the game's name is in it.</summary>
@@ -70,16 +118,9 @@ public static partial class Reports
         var tags = About(game, true, null); tags["kind"] = "byhand"; tags["about"] = topic;
         var more = new Dictionary<string, object>();
         if (Clean(words.Trim(), 1000, Environment.UserName, Environment.MachineName) is { Length: > 0 } said) more["words"] = said;
-        Task.Run(() =>
-        {
-            lock (gate)
-            {
-                var only = running is null ? Begin() : null;
-                if (running is null && only is null) return;
-                Send("Somebody reports a problem", SentryLevel.Warning, tags, more, ["byhand", topic, tags.GetValueOrDefault("app", "")]);
-                if (only is not null) { SentrySdk.Flush(TimeSpan.FromSeconds(8)); only.Dispose(); }
-            }
-        });
+        foreach (var (k, v) in Pc.Tags) tags[k] = v;
+        more["settings"] = Pc.Settings; more["steps"] = Trail.Steps;
+        Once(() => Send("Somebody reports a problem", SentryLevel.Warning, tags, more, ["byhand", topic, tags.GetValueOrDefault("app", "")]));
     }
 
     private static void Send(string what, SentryLevel level, Dictionary<string, string> tags, Dictionary<string, object>? more, string[] group)
@@ -101,7 +142,7 @@ public static partial class Reports
     }
     /// <summary>The same trouble with other numbers is the same trouble.</summary>
     private static string Pattern(string s) => Regex.Replace(s, @"(0x)?[0-9A-Fa-f]*\d[0-9A-Fa-f]*", "#");
-    private static readonly string[] Tags = ["kind", "store", "code", "app", "steam", "about"];
+    private static readonly string[] Tags = ["kind", "store", "code", "app", "steam", "about", "gpu", "driver", "cpu", "ram", "free"];
 
     /// <summary>Only what names the place in the code, the version and the system stays. Whatever cannot be cleaned is not sent.</summary>
     internal static SentryEvent? Strip(SentryEvent e)
@@ -125,6 +166,17 @@ public static partial class Reports
             return e;
         }
         catch (Exception) { return null; }
+    }
+    /// <summary>What goes along since 1.7.0, only with a yes to it.</summary>
+    internal static SentryEvent Add(SentryEvent e, string? number, bool more)
+    {
+        if (number is not null) e.User = new SentryUser { Id = number };
+        if (!more) return e;
+        foreach (var (k, v) in Pc.Tags) if (!e.Tags.ContainsKey(k)) e.SetTag(k, v);
+        var m = e.Contexts.TryGetValue("medium", out var old) && old is Dictionary<string, object> d ? d : [];
+        m.TryAdd("settings", Pc.Settings); m.TryAdd("steps", Trail.Steps);
+        e.Contexts["medium"] = m;
+        return e;
     }
     private static void Strip(SentryStackFrame f) { f.AbsolutePath = null; f.FileName = Last(f.FileName); f.Vars.Clear(); }
     private static string? Last(string? path) => path?.Split('/', '\\')[^1];

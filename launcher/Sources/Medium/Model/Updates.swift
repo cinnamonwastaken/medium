@@ -438,6 +438,7 @@ final class Updater {
     func update(_ store: LibraryStore) {
         guard let release = found, !phase.isBusy, phase != .installed else { return }
         phase = .downloading(0)
+        Trail.step(.updates)
         work = Task {
             do {
                 try await install(release, store)

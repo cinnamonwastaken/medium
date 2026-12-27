@@ -42,10 +42,13 @@ import Sentry
     let b = Breadcrumb(level: .info, category: "medium"); b.message = "play"
     let c = Breadcrumb(level: .info, category: "medium"); c.message = "Portal 2 was opened"
     e.breadcrumbs = [b, c]
-    let s = CrashReports.strip(e)
+    let s = CrashReports.strip(e, number: nil)
     #expect(s.user == nil && s.tags == ["kind": "rough", "app": "Portal 2", "steam": "1229490", "code": "0xC0000005"])
     #expect(s.breadcrumbs?.map(\.message) == ["play"])
     #expect(Set((s.context ?? [:]).keys) == ["medium", "device"] && s.context?["device"]?["name"] == nil && s.message != nil)
+    // Only Medium's own random number may stand there, never the one Sentry makes up.
+    let numbered = CrashReports.strip(e, number: "n-1")
+    #expect(numbered.user?.userId == "n-1" && numbered.user?.ipAddress == nil && numbered.user?.name == nil)
     // An error of anybody else keeps no text.
     let other = Event(level: .error); other.message = SentryMessage(formatted: "Ann"); other.tags = ["app": "x"]
     #expect(CrashReports.strip(other).message == nil)
@@ -64,4 +67,30 @@ import Sentry
     p.outOfStep = true
     #expect(ProfileEnvironment.profile(fromTOML: ProfileEnvironment.toml(p, exeName: "a.exe")).outOfStep == true && SessionSettings.step(p) == nil)
     #expect((try? JSONDecoder().decode(GameProfile.self, from: JSONEncoder().encode(GameProfile())))?.outOfStep == nil)
+}
+
+@Test @MainActor func theQuestionShowsEverythingThatLeaves() throws {
+    var tags = Reports.about(nil, full: true); tags["code"] = "0xC0000005"; tags["cause"] = "missing parts"
+    let more: [String: any Sendable] = ["error": "Broken", "log": ["err:one", "err:two"], "settings": Reports.settings, "steps": ["play, 3 s before"]]
+    let d = ReportDraft(title: "", message: "A game ended right away", tags: tags, more: more, group: [], key: "")
+    let shown = d.lines.map(\.text).joined(separator: "\n")
+    for v in tags.values { #expect(shown.contains(v)) }
+    for v in more.values { #expect(shown.contains((v as? [String])?.joined(separator: "\n") ?? v as? String ?? "?")) }
+    #expect(Set(tags.keys).isSubset(of: CrashReports.tags))   // and nothing of it is thrown away on the way
+    #expect(Reports.free(4_900_000_000) == "under 5 GB" && Reports.free(5_000_000_000) == "5 to 20 GB")
+}
+
+@Test func aCrashOfMediumIsReadFromTheSystemsFile() throws {
+    let text = """
+    {"app_name":"Medium","app_version":"1.7.0","bundleID":"app.medium.launcher"}
+    {"exception":{"type":"EXC_BREAKPOINT","signal":"SIGTRAP"},"faultingThread":1,"procPath":"/Users/ann/Medium.app","asi":{"x":["Ann"]},
+     "threads":[{"frames":[]},{"frames":[{"imageOffset":16,"imageIndex":0,"symbol":"inner"},{"imageOffset":32,"imageIndex":1}]}],
+     "usedImages":[{"uuid":"aa","base":4096,"name":"libswiftCore.dylib","path":"/usr/lib/x"},{"uuid":"bb","base":8192,"name":"Medium","path":"/Users/ann/Medium"}]}
+    """
+    let c = try #require(CrashNote(text, bundle: "app.medium.launcher"))
+    #expect(c.kind == "EXC_BREAKPOINT SIGTRAP" && c.version == "1.7.0" && c.frames.map(\.image) == ["libswiftCore.dylib", "Medium"])
+    #expect(CrashNote(text, bundle: "other") == nil && CrashNote("", bundle: "x") == nil)
+    let e = Event(level: .fatal); e.tags = ["kind": "crash"]; c.fill(e)
+    let s = CrashReports.strip(e, number: nil)
+    #expect(s.exceptions?.first?.stacktrace?.frames.last?.instructionAddress == "0x1010" && s.debugMeta?.count == 2 && s.releaseName == "medium-mac@1.7.0")
 }
