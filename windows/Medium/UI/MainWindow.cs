@@ -104,8 +104,8 @@ public sealed class MainWindow : Window
         Clock.Window = this;
 
         bar.VerticalAlignment = VerticalAlignment.Top; bar.Height = 60;
-        hints.VerticalAlignment = VerticalAlignment.Bottom; hints.IsHitTestVisible = false;
-        stage.Children.Add(pages); stage.Children.Add(bar); stage.Children.Add(hints); stage.Children.Add(ghosts); stage.Children.Add(over); stage.Children.Add(caption);
+        hints.VerticalAlignment = VerticalAlignment.Bottom;
+        stage.Children.Add(pages); stage.Children.Add(bar); stage.Children.Add(ghosts); stage.Children.Add(over); stage.Children.Add(hints); stage.Children.Add(caption);
         zoom.Child = stage;
         whole.Children.Add(backdrop); whole.Children.Add(zoom); whole.Children.Add(shield);
         Content = whole;
@@ -207,7 +207,7 @@ public sealed class MainWindow : Window
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
         await opening.Play(ready);
-        ReportQuestion.Come(); global::Medium.Launcher.Now.Follow();
+        InstallOffer.Come(); ReportQuestion.Come(); global::Medium.Launcher.Now.Follow();
         if (!s.Introduced) await opening.Stand();
         if (!over.Children.Contains(opening)) return;
         Open(opening);
@@ -641,21 +641,35 @@ public sealed class MainWindow : Window
         if (!hints.IsVisible) return;
         var pad = padUsed || Pad.Connected;
         var row = Kit.Row(22); row.HorizontalAlignment = HorizontalAlignment.Center; row.VerticalAlignment = VerticalAlignment.Center;
-        void Add(string button, string key, string says)
+        void Add(string button, string key, string says, Action act, Action? before = null)
         {
-            var sign = new Border { Background = Kit.White(0.92), CornerRadius = new(12), MinWidth = 24, Height = 24, Padding = new(8, 0), Child = Kit.T(pad ? button : key, 11.5, FontWeight.Bold).With(t => { t.Foreground = Brushes.Black; t.HorizontalAlignment = HorizontalAlignment.Center; }) };
-            row.Children.Add(Kit.Row(8, sign, Kit.T(says, 13.5, FontWeight.SemiBold, 0.9)));
+            Border Sign(string name) => new() { Background = Kit.White(0.92), CornerRadius = new(12), MinWidth = 24, Height = 24, Padding = new(8, 0), Child = Kit.T(name, 11.5, FontWeight.Bold).With(t => { t.Foreground = Brushes.Black; t.HorizontalAlignment = HorizontalAlignment.Center; }) };
+            // The mouse presses them too. They are no stops for the keys, which have the buttons themselves.
+            Tap Press(Control what, string name, Action a)
+            {
+                var t = new Tap(what, Look.Bare, () => { Again(); a(); }) { KeyStop = false, Corner = 18, Inset = new(8, 6) };
+                Avalonia.Automation.AutomationProperties.SetName(t, name); return t;
+            }
+            var words = Kit.T(says, 13.5, FontWeight.SemiBold, 0.9);
+            if (before is not null && pad && button.Split(' ') is [var left, var right]) row.Children.Add(Kit.Row(0, Press(Sign(left), L("Vorige Seite", "Previous page"), before), Press(Kit.Row(8, Sign(right), words), says, act)));
+            else row.Children.Add(Press(Kit.Row(8, Sign(pad ? button : key), words), says, act));
         }
         var covers = page is HomePage && KeyCursor.Current is null or { Steers: not null };
         var dialog = over.Children.OfType<Dialog>().Any();
-        Add("A", L("Eingabe", "Enter"), covers && !dialog ? home.Verb : L("Auswählen", "Select"));
-        if (!dialog && page?.Pointed is not null && page is not GamePage) Add("Y", "Y", L("Zur Spielseite", "Go to Game Page"));
-        if (!dialog && page?.Pointed is { Owned: true } g) Add("X", "X", Library.Now.IsFavorite(g) ? L("Kein Favorit mehr", "Remove from Favorites") : L("Zu Favoriten", "Add to Favorites"));
-        if (dialog || way.Count > 0) Add("B", "Esc", L("Zurück", "Back"));
-        if (!dialog && page?.Tab is not null) Add("LB RB", "Tab", L("Seite wechseln", "Switch page"));
-        Add("☰", "F11", L("Big Picture schließen", "Close Big Picture"));
+        var pointed = page?.Pointed ?? Left?.Game;
+        Add("A", L("Eingabe", "Enter"), covers && !dialog ? home.Verb : L("Auswählen", "Select"), Enter);
+        if (!dialog && pointed is not null && page is not GamePage) Add("Y", "Y", L("Zur Spielseite", "Go to Game Page"), () => { if (page?.Pointed is { } g) Open(g); });
+        if (!dialog && pointed is { Owned: true } g) Add("X", "X", Library.Now.IsFavorite(g) ? L("Kein Favorit mehr", "Remove from Favorites") : L("Zu Favoriten", "Add to Favorites"), Heart);
+        if (dialog || way.Count > 0) Add("B", "Esc", L("Zurück", "Back"), () => GoBack());
+        if (!dialog && page?.Tab is not null) Add("LB RB", "Tab", L("Seite wechseln", "Switch page"), () => NextTab(1), () => NextTab(-1));
+        Add("☰", "F11", L("Big Picture schließen", "Close Big Picture"), () => SetBigPicture(false));
         hints.Height = Foot; hints.Child = row;
     }
+
+    /// <summary>What the keys were on before the mouse moved, as long as it can still be pressed. Home has its covers for that.</summary>
+    private Tap? Left => KeyCursor.Current is null && KeyCursor.Was is { IsEffectivelyVisible: true, IsEffectivelyEnabled: true } was && (page is not HomePage || over.Children.Count > 0) && KeyCursor.Areas().Any(a => a.IsVisualAncestorOf(was)) ? was : null;
+    /// <summary>A click on a command below means what was chosen; on its way there the mouse has let go of it.</summary>
+    private void Again() { if (Left is { } was) KeyCursor.Choose(was, false); }
 
     // MARK: Keys and controller
 

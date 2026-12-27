@@ -187,7 +187,7 @@ extension LibraryStore {
 
     /// Freezes the game's programs where they are: no work, no sound, no heat.
     func pause(_ id: Game.ID) {
-        guard usesRosetta, isRunning(id), !paused.contains(id) else { return }
+        guard usesRosetta, isRunning(id), !paused.contains(id), games.first(where: { $0.id == id })?.isMacProgram != true else { return }
         withAnimation(.smooth(duration: 0.2)) { _ = paused.insert(id) }
         playLog.update(self)   // from here on it does not count as played
         Task {
@@ -207,6 +207,7 @@ extension LibraryStore {
     }
 
     func bringForward(_ id: Game.ID) {
+        if let g = games.first(where: { $0.id == id }), g.isMacProgram { MacPrograms.running(g).last?.activate(); return }
         Task {
             let pids = Set(await programs(of: id).map(\.pid))
             NSWorkspace.shared.runningApplications.first { pids.contains($0.processIdentifier) && $0.activationPolicy == .regular }?.activate()

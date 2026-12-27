@@ -4,13 +4,13 @@ using Microsoft.Win32;
 
 namespace Medium;
 
-public enum Store { Steam, Epic, Gog, Itch, Own }
+public enum Store { Steam, Epic, Gog, Itch, Own, Minecraft, Hoyo }   // new ones at the end: the numbers stand in saved files
 
 public static class StoreNames
 {
     public static string Title(this Store s) => s switch
     {
-        Store.Steam => "Steam", Store.Epic => "Epic Games", Store.Gog => "GOG", Store.Itch => "itch.io", _ => Text.L("Eigene", "Your own")
+        Store.Steam => "Steam", Store.Epic => "Epic Games", Store.Gog => "GOG", Store.Itch => "itch.io", Store.Minecraft => "Minecraft Launcher", Store.Hoyo => "HoYoPlay", _ => Text.L("Eigene", "Your own")
     };
 }
 
@@ -38,6 +38,8 @@ public sealed record Game
     public string? Poster { get; init; }
     public string? Wide { get; init; }
     public bool Owned { get; init; } = true;
+    /// <summary>Somebody of the Steam family owns it and lends it.</summary>
+    public bool Shared { get; init; }
 }
 
 /// <summary>Reads one text from the Windows registry; tests bring their own.</summary>
@@ -90,7 +92,7 @@ public sealed class StoreScan(IRegistry registry, string? steam = null, string? 
     public List<Game> All()
     {
         var all = new List<Game>();
-        foreach (var part in new Func<List<Game>>[] { Steam, Epic, Gog, Itch })
+        foreach (var part in new Func<List<Game>>[] { Steam, Epic, Gog, Itch, Minecraft, Hoyo })
         {
             // One damaged store must not take the others along.
             try { all.AddRange(part()); }
@@ -229,6 +231,64 @@ public sealed class StoreScan(IRegistry registry, string? steam = null, string? 
         }
         return games;
     }
+
+    // MARK: Minecraft
+
+    /// <summary>Where Windows notes the Store programs of this user.</summary>
+    private const string Packages = @"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
+    /// <summary>The start of the Store packages' names. From memory of how Microsoft ships them, not from an official list.</summary>
+    private static readonly (string Package, string Id, string Name)[] mine = [("Microsoft.4297127D64EC6_", "java", "Minecraft Launcher"), ("Microsoft.MinecraftUWP_", "bedrock", "Minecraft for Windows")];
+
+    /// <summary>The launcher and the Bedrock edition from the Microsoft Store, or the older launcher that is an ordinary program.</summary>
+    public List<Game> Minecraft()
+    {
+        var games = new List<Game>();
+        var all = registry.Keys("HKCU", Packages);
+        foreach (var (package, id, name) in mine)
+        {
+            if (all.Where(k => k.StartsWith(package, StringComparison.OrdinalIgnoreCase) && !k.Contains("_split", StringComparison.OrdinalIgnoreCase)).OrderDescending().FirstOrDefault() is not { } full
+                || registry.Text("HKCU", $@"{Packages}\{full}", "PackageRootFolder") is not { Length: > 3 } folder) continue;
+            // Name_version_processor__publisher: Windows starts it by name, publisher and the program's own word in its manifest.
+            var parts = full.Split('_');
+            if (parts.Length < 5 || AppOf(Read(Path.Combine(folder, "AppxManifest.xml"))) is not { } app) continue;
+            games.Add(new Game { Id = "minecraft:" + id, Name = name, Store = Store.Minecraft, Installed = true, Folder = folder, Link = $@"shell:AppsFolder\{parts[0]}_{parts[^1]}!{app}" });
+        }
+        if (games.All(g => g.Id != "minecraft:java"))
+            foreach (var root in new[] { Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.ProgramFiles })
+                if (Path.Combine(Environment.GetFolderPath(root), "Minecraft Launcher") is var folder && Path.Combine(folder, "MinecraftLauncher.exe") is var exe && Path.IsPathRooted(exe) && File.Exists(exe))
+                { games.Add(new Game { Id = "minecraft:java", Name = "Minecraft Launcher", Store = Store.Minecraft, Installed = true, Folder = folder, Exe = exe }); break; }
+        return games;
+    }
+    /// <summary>The first program a Store package names.</summary>
+    internal static string? AppOf(string? manifest)
+    {
+        if (manifest is null) return null;
+        try { return System.Xml.Linq.XDocument.Parse(manifest).Descendants().FirstOrDefault(e => e.Name.LocalName == "Application")?.Attribute("Id")?.Value is { Length: > 0 } id && id.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-') ? id : null; }
+        catch (System.Xml.XmlException) { return null; }
+    }
+
+    // MARK: HoYoPlay
+
+    private static readonly (string Kind, string Name, string[] Exes)[] hoyo =
+        [("hk4e", "Genshin Impact", ["GenshinImpact.exe", "YuanShen.exe"]), ("hkrpg", "Honkai: Star Rail", ["StarRail.exe"]), ("nap", "Zenless Zone Zero", ["ZenlessZoneZero.exe"]), ("bh3", "Honkai Impact 3rd", ["BH3.exe"])];
+
+    /// <summary>The number below HYP is the launcher's own and changes with it, so every one is looked at.</summary>
+    public List<Game> Hoyo()
+    {
+        var games = new Dictionary<string, Game>();
+        foreach (var maker in new[] { @"Software\Cognosphere\HYP", @"Software\miHoYo\HYP" })
+            foreach (var number in registry.Keys("HKCU", maker))
+                foreach (var key in registry.Keys("HKCU", $@"{maker}\{number}"))
+                {
+                    if (hoyo.FirstOrDefault(h => key.StartsWith(h.Kind + "_", StringComparison.OrdinalIgnoreCase)) is not { Name: { } name, Exes: var exes }) continue;
+                    if (registry.Text("HKCU", $@"{maker}\{number}\{key}", "GameInstallPath") is not { Length: > 3 } folder) continue;
+                    if (exes.Select(e => Inside(folder, e)).OfType<string>().FirstOrDefault(File.Exists) is not { } exe) continue;   // removed, or not loaded yet
+                    games.TryAdd(key.ToLowerInvariant(), new Game { Id = "hoyo:" + key.ToLowerInvariant(), Name = name, Store = Store.Hoyo, Installed = true, Folder = folder, Exe = exe });
+                }
+        return [.. games.Values];
+    }
+    /// <summary>HoYoPlay itself, open at this game: updates and repairs are its business.</summary>
+    public static string? HoyoPlay => OperatingSystem.IsWindows() && Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "HoYoPlay", "launcher.exe") is var exe && File.Exists(exe) ? exe : null;
 
     /// <summary>The program that most likely is the game, out of everything that was unpacked.</summary>
     public static string? Program(string folder, IEnumerable<string> files, string name)

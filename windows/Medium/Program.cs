@@ -31,6 +31,8 @@ public static partial class Program
             try { using var old = System.Diagnostics.Process.GetProcessById(id); old.WaitForExit(60_000); }
             catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         }
+        // One installed Medium for all: an old exe opened again hands over to it.
+        if (Setup.Begin(args)) return 0;
         var arrived = Arrivals.TextOf(args);
         // One Medium at a time: a second start brings the first one to the front.
         Mutex? one = null; bool first;
@@ -45,7 +47,7 @@ public static partial class Program
             return 0;
         }
         First = arrived;
-        Reports.Follow(Settings.Now.CrashReports);
+        Reports.Follow();
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("crash", e.ExceptionObject.ToString() ?? "");
         TaskScheduler.UnobservedTaskException += (_, e) => { Log.Write("task", e.Exception.ToString()); e.SetObserved(); };
         try { return Build().StartWithClassicDesktopLifetime(args); }
@@ -102,7 +104,7 @@ public sealed class App : Application
             d.MainWindow = w;
             // Windows shuts down or signs off: the power plan goes back before Medium is ended.
             d.ShutdownRequested += (_, _) => Boost.End();
-            if (OperatingSystem.IsWindows()) { Program.Listen(text => { w.ComeForward(); if (text is not null) w.Arrive(text); }); _ = Task.Run(Arrivals.Register); }
+            if (OperatingSystem.IsWindows()) { Program.Listen(text => { w.ComeForward(); if (text is not null) w.Arrive(text); }); _ = Task.Run(() => { Arrivals.Register(Environment.ProcessPath); if (Setup.Here) Setup.Register(); }); }
             if (Program.First is { } first) w.Arrive(first);
         }
         base.OnFrameworkInitializationCompleted();

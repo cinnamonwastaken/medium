@@ -131,8 +131,10 @@ public sealed class GamePage : Page
     {
         var all = new List<(string, string, Action)>();
         if (Directory.Exists(game.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(game.Folder!)));
+        if (game.Store == Store.Hoyo && StoreScan.HoyoPlay is { } hoyo) all.Add(("arrow.clockwise", L("In HoYoPlay öffnen", "Open in HoYoPlay"), () => { try { using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(hoyo, "--game=" + game.Id["hoyo:".Length..]) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception e) { Log.Write("open", e.Message); } }));
         all.Add(("square.stack.3d.up", L("Sammlungen …", "Collections…"), () => Window.Show(new Shelving(game))));
         if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Verify Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));
+        all.Add(("flag", L("Problem melden …", "Report a Problem…"), () => Window.Show(new ProblemDialog(game))));
         if (game.Store == Store.Own) all.Add(("trash", L("Aus Medium entfernen", "Remove from Medium"), () => { if (!Busy()) Window.Show(new Dialog(L("Aus Medium entfernen?", "Remove from Medium?"), Kit.T(L("Das Programm selbst bleibt auf deinem PC.", "The program itself stays on your PC."), 14, FontWeight.Normal, 0.85, true), (L("Entfernen", "Remove"), () => { if (Busy()) return; Library.Now.Remove(game); Window.GoBack(); }), (L("Abbrechen", "Cancel"), null))); }));
         else
         {

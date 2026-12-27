@@ -58,6 +58,29 @@ extension SteamWebAPI {
         return URLSession(configuration: c)
     }()
 
+    // MARK: Family
+
+    /// What others of the user's Steam family own and lend them; empty without a family.
+    static func familyGames(_ cred: Credential, steamID: String) async throws -> [SteamApp] {
+        guard let group = parseFamily(try await call("IFamilyGroupsService/GetFamilyGroupForUser/v1", cred, ["steamid": steamID])) else { return [] }
+        return parseFamilyGames(try await call("IFamilyGroupsService/GetSharedLibraryApps/v1", cred,
+                                               ["family_groupid": group, "steamid": steamID, "include_own": "false", "include_excluded": "false", "include_non_games": "false",
+                                                "language": Preferences.steamLanguage]), me: steamID)
+    }
+    static func parseFamily(_ root: [String: Any]) -> String? {
+        ((root["response"] as? [String: Any])?["family_groupid"] as? String).flatMap(UInt64.init).flatMap { $0 > 0 ? String($0) : nil }
+    }
+    /// No times: Steam does not say whose they are.
+    static func parseFamilyGames(_ root: [String: Any], me: String) -> [SteamApp] {
+        ((root["response"] as? [String: Any])?["apps"] as? [[String: Any]] ?? []).compactMap { a in
+            guard let id = a["appid"] as? Int, id > 0, let name = a["name"] as? String, !name.isEmpty, (a["exclude_reason"] as? Int ?? 0) == 0,
+                  (a["app_type"] as? Int ?? 1) == 1, (a["owner_steamids"] as? [String])?.contains(me) != true else { return nil }
+            var app = SteamApp(appID: id, name: name)
+            app.isShared = true
+            return app
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     // MARK: Friends
 
     static func friends(_ cred: Credential, steamID: String) async throws -> [SteamFriend] {

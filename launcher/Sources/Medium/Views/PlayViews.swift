@@ -13,6 +13,7 @@ struct SmoothnessCard: View {
     @State private var shown: PlaySession.ID?
     /// The chart is built after the page has slid in.
     @State private var settled = false
+    @State private var telling = false
 
     private var session: PlaySession? { sessions.first { $0.id == shown } ?? sessions.last }
 
@@ -37,6 +38,13 @@ struct SmoothnessCard: View {
                     if settled { SessionChart(session: s).transition(.opacity) } else { Color.clear.frame(height: SessionChart.height) }
                 }
                 if let set = s.settings { Text("Gespielt mit: \(set.title)").font(.ui(14)).foregroundStyle(QuietStyle()) }
+                if s.rating == .rough, CrashReports.mayAsk {
+                    SheetLine()
+                    SettingsRow(title: L("Das lief nicht rund"), text: L("Mit einem Bericht lässt sich die Ursache finden.")) {
+                        Button("Melden …") { telling = true }.buttonStyle(SoftButtonStyle())
+                    }
+                    .sheet(isPresented: $telling) { ProblemSheet(game: game, topic: .stutter) }
+                }
                 if let c = SettingsComparison.from(sessions) {
                     SheetLine()
                     comparison(c)
@@ -65,7 +73,7 @@ struct SmoothnessCard: View {
     }
 
     private func comparison(_ c: SettingsComparison) -> some View {
-        let current = SessionSettings(fpsLimit: game.profile.fpsLimit, metalFX: game.profile.metalFXUpscaling, retina: game.profile.retina)
+        let current = SessionSettings(game.profile)
         return SettingsRow(title: L("Am flüssigsten mit: \(c.best.title)"),
                            text: L("\(rate(c.bestStutters)) Ruckler pro Minute, mit „\(c.other.title)“ waren es \(rate(c.otherStutters)).")) {
             if current != c.best {

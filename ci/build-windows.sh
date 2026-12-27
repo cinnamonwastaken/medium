@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Medium for Windows: tests, one exe, a read-me and the licences, packed for sharing.
-#   ci/build-windows.sh          → build/dist/Medium-Windows.zip and build/dist/Medium for Windows/
+#   ci/build-windows.sh          → build/dist/Medium-Setup.exe (installs itself), Medium-Windows.zip (older versions update from it) and Medium for Windows/
 # Runs on a Mac, on Linux and in Git Bash on Windows; needs the .NET SDK 10 or later and Python 3.
 # MEDIUM_OFFLINE=1 takes every package from the local NuGet cache and never asks the network.
 # MEDIUM_DOTNET=10.0.15 builds with that .NET runtime instead of the one in Medium.csproj (for test builds; it says so at the end).
@@ -83,6 +83,7 @@ python3 "$ROOT/ci/credits-page.py" "$STAGE/Credits.html"
 rm -f "$OUT/Medium-Windows.zip"
 if command -v zip >/dev/null; then (cd "$WORK" && zip -qrX "$OUT/Medium-Windows.zip" "Medium for Windows")
 else python3 -c 'import shutil,sys; shutil.make_archive(sys.argv[1][:-4], "zip", sys.argv[2], "Medium for Windows")' "$OUT/Medium-Windows.zip" "$WORK"; fi
+cp "$EXE" "$OUT/Medium-Setup.exe"   # the same program: under this name it installs itself, see Core/Setup.cs
 mkdir -p "$OUT/Medium for Windows"
 cp "$STAGE"/* "$OUT/Medium for Windows/"
 echo "built $OUT/Medium-Windows.zip ($(du -h "$OUT/Medium-Windows.zip" | cut -f1))"

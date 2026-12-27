@@ -107,7 +107,7 @@ struct WelcomeView: View {
     @State private var signedIn = false
     @State private var searching = false
     @State private var settingUpJunior = false
-    @State private var reports = CrashReports.wanted
+    @State private var reports = Set(ReportKind.allCases.filter(\.isOn))
     /// The answer the trackpad preset was last matched to.
     @State private var input: Taste.Input?
     @FocusState private var typing: Bool
@@ -260,7 +260,7 @@ struct WelcomeView: View {
         case .tags: store.taste.tags.isEmpty
         case .input: store.taste.input == nil
         case .steam: !signedIn
-        case .reports: reports == nil
+        case .reports: reports.isEmpty
         default: false
         }
         return step == .picks ? L("Los geht’s") : open ? L("Überspringen") : L("Weiter")
@@ -270,7 +270,7 @@ struct WelcomeView: View {
         // One page leaves at a time.
         guard let next = Step(rawValue: step.rawValue + by), ready.shownAt != nil else { return }
         if step == .input { matchTrackpad() }
-        if step == .reports, by > 0, reports == nil { answer(false) }   // passed over is a no
+        if step == .reports, by > 0 { CrashReports.choose(reports) }   // passed over is a no
         if step == .steam { Task { await store.refreshPicks() } }   // ready when the last page shows
         Haptics.snap()
         ready.shows(at: nil); settled = false; typing = false
@@ -302,16 +302,6 @@ struct WelcomeView: View {
         Changelog.read()
         didOnboard = true
         close()
-    }
-
-    private func answer(_ yes: Bool) {
-        reports = yes
-        UserDefaults.standard.set(yes, forKey: Preferences.Key.crashReports); CrashReports.follow()
-    }
-    private enum ReportAnswer: Identifiable, CaseIterable {
-        case yes, no
-        var id: Self { self }
-        var title: String { self == .yes ? L("Berichte senden") : L("Nein, danke") }
     }
 
     private func matchTrackpad() {
@@ -387,17 +377,21 @@ struct WelcomeView: View {
         case .steam: steam
         case .runtime: runtime
         case .reports:
-            Question(title: L("Hilfst du mit, Abstürze zu beheben?"), text: L("Wenn Medium abstürzt, kann es einen Bericht schicken: wo im Programm es passiert ist, welche Version von Medium und welches System läuft.")) {
-                VStack(alignment: .leading, spacing: 24) {
-                    Choices(options: ReportAnswer.allCases, arrangement: .list, single: true, takesFocus: true, title: \.title, detail: { _ in "" }) { reports == ($0 == .yes) } pick: { v, chosen in
-                        answer(v == .yes)
-                        if chosen { goOn(from: .reports) }
+            ScrollView {
+                Question(title: ReportFact.title, text: ReportFact.sentry, linked: true) {
+                    VStack(alignment: .leading, spacing: 22) {
+                        ReportPage(chosen: $reports)
+                        HStack(spacing: 10) {
+                            Button(reports.count == ReportKind.allCases.count ? "Nichts" : "Alles") { reports = reports.count == ReportKind.allCases.count ? [] : Set(ReportKind.allCases) }
+                            Button("Datenschutz bei Sentry") { NSWorkspace.shared.open(URL(string: "https://sentry.io/privacy/")!) }
+                        }
+                        .buttonStyle(SoftButtonStyle())
                     }
-                    .padding(.leading, -18)
-                    Text("Nicht dabei sind dein Name, deine Spiele, dein Steam-Konto oder Bilder. Die Berichte liegen bei Sentry in der EU. Ändern kannst du das jederzeit in den Einstellungen.")
-                        .font(.ui(14)).foregroundStyle(QuietStyle()).frame(maxWidth: 520, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 900)
                 }
+                .padding(.horizontal, 14).padding(.bottom, 24)
             }
+            .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).fadesOutBelow().padding(.horizontal, -14)
         case .picks: picks
         }
     }
@@ -581,12 +575,18 @@ private extension View {
 private struct Question<Answers: View>: View {
     var title: String
     var text = ""
+    /// Sentry and Medium above the title.
+    var linked = false
     @ViewBuilder var answers: Answers
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(title).font(.ui(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader).modifier(PagePart(0))
-            if !text.isEmpty { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).padding(.top, 6).modifier(PagePart(1)) }
+            VStack(alignment: .leading, spacing: 18) {
+                if linked { LinkPicture(size: 60) }
+                Text(title).font(.ui(38, .bold)).lineLimit(1).minimumScaleFactor(0.6).accessibilityAddTraits(.isHeader)
+            }
+            .modifier(PagePart(0))
+            if !text.isEmpty { Text(text).font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true).padding(.top, 6).modifier(PagePart(1)) }
             answers.padding(.top, 24).modifier(PagePart(2))
         }
     }

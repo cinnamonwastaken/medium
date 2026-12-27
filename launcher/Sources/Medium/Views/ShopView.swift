@@ -409,7 +409,7 @@ struct SteamShopSheet: View {
             if let page { ShopWeb(web: page.web) { dismiss() }.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
             if byPad {
                 HStack(spacing: 30) {
-                    PadHint(key: .stick, text: L("Zeiger bewegen")); PadHint(key: .confirm, text: L("Klicken")); PadHint(key: .back, text: L("Zurück")); PadHint(key: .menu, text: L("Schließen"))
+                    PadHint(key: .stick, text: L("Zeiger bewegen")); PadHint(key: .confirm, text: L("Klicken")); PadHint(key: .back, text: L("Zurück")) { PadInput.shared.click($0) }; PadHint(key: .menu, text: L("Schließen")) { _ in dismiss() }
                     PadHint(key: .rightStick, text: L("Blättern"))
                 }
             }

@@ -1,0 +1,111 @@
+From: Medium
+Subject: [PATCH] winemac.drv: Keep frames in step with the display.
+
+DXMT switches CAMetalLayer's display sync off. A game without a limit then draws frames nobody sees (own
+D3D11 program, 60 Hz display: 120 drawn a second, 60 shown), and in full screen frames can appear torn.
+Display sync stays on now, unless C:\medium\sync\<exe> holds a 0. Looked at once a second.
+
+--- a/dlls/winemac.drv/frames.m
++++ b/dlls/winemac.drv/frames.m
+@@ -8,6 +8,11 @@
+  *
+  * It also holds the frame rate Medium asks for while the game runs: C:\\medium\\limit\\<exe> contains the
+  * number of frames per second, 0 or no file means no limit. Looked at once a second.
++ *
++ * And it keeps frames in step with the display. DXMT switches CAMetalLayer's display sync off for every
++ * game; in full screen each frame then appears whenever it is ready, torn and at uneven times, and a
++ * game without a limit draws far more frames than the display can show. Here it stays on, unless the file
++ * C:\\medium\\sync\\<exe> holds a 0.
+  */
+ 
+ #if 0
+@@ -41,7 +46,26 @@
+ static int limit;
+ static const void *paced_layer;
+ static id (*original_next_drawable)(CAMetalLayer *, SEL);
++static char sync_path[PATH_MAX];
++static BOOL in_step = YES;
++static void (*original_set_sync)(CAMetalLayer *, SEL, BOOL);
+ 
++static BOOL wants_step(void)
++{
++    char c = '1';
++    int file = open(sync_path, O_RDONLY | O_CLOEXEC);
++
++    if (file < 0) return YES;
++    if (read(file, &c, 1) != 1) c = '1';
++    close(file);
++    return c != '0';
++}
++
++static void set_sync(CAMetalLayer *self, SEL sel, BOOL on)
++{
++    original_set_sync(self, sel, on || in_step);
++}
++
+ static void flush(void)
+ {
+     if (!used) return;
+@@ -97,12 +121,22 @@
+ }
+ 
+ /* Waits until this frame's turn. Frames that are late do not make the next ones hurry. */
+-static void pace(const void *layer)
++static void pace(CAMetalLayer *drawn)
+ {
+     double now = CACurrentMediaTime(), until = 0;
++    BOOL turned = NO;
++    const void *layer = (__bridge const void *)drawn;
+ 
+     os_unfair_lock_lock(&lock);
+-    if (now - limit_checked > 1.0) { limit_checked = now; read_limit(); }
++    if (now - limit_checked > 1.0)
++    {
++        BOOL step = wants_step();
++
++        limit_checked = now;
++        read_limit();
++        turned = step != in_step;
++        in_step = step;
++    }
+     /* One swap chain at a time, as above: a second one would halve the rate of both. */
+     if (layer != paced_layer && now - paced_time > 1.0) paced_layer = layer;
+     if (layer == paced_layer)
+@@ -116,6 +150,11 @@
+         }
+     }
+     os_unfair_lock_unlock(&lock);
++    if (turned)
++    {
++        BOOL step = in_step;
++        if (original_set_sync) dispatch_async(dispatch_get_main_queue(), ^{ original_set_sync(drawn, @selector(setDisplaySyncEnabled:), step); });
++    }
+     if (until > now) usleep((useconds_t)((until - now) * 1e6));
+ }
+ 
+@@ -128,7 +167,7 @@
+ 
+ static id next_drawable(CAMetalLayer *self, SEL sel)
+ {
+-    pace((__bridge const void *)self);
++    pace(self);
+     if (!recording) return original_next_drawable(self, sel);
+     return record(self, original_next_drawable(self, sel));
+ }
+@@ -144,9 +183,16 @@
+     snprintf(dir, sizeof(dir), "%s/.medium-frames", prefix);
+     recording = !access(dir, W_OK);
+     if (snprintf(limit_path, sizeof(limit_path), "%s/drive_c/medium/limit/%s", prefix, exe) >= (int)sizeof(limit_path)) return;
++    if (snprintf(sync_path, sizeof(sync_path), "%s/drive_c/medium/sync/%s", prefix, exe) >= (int)sizeof(sync_path)) return;
++    in_step = wants_step();
+     if (snprintf(path, sizeof(path), "%s/%s-%ld-%d.frames", dir, exe, (long)time(NULL), getpid()) >= (int)sizeof(path)) return;
+     if (!(m = class_getInstanceMethod([CAMetalLayer class], @selector(nextDrawable)))) return;
+     original_next_drawable = (void *)method_getImplementation(m);
+     method_setImplementation(m, (IMP)next_drawable);
++    if ((m = class_getInstanceMethod([CAMetalLayer class], @selector(setDisplaySyncEnabled:))))
++    {
++        original_set_sync = (void *)method_getImplementation(m);
++        method_setImplementation(m, (IMP)set_sync);
++    }
+     if (recording) atexit(at_exit);
+ }

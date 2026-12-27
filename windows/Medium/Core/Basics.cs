@@ -156,6 +156,14 @@ public static class Opener
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("open", e.Message); return false; }
     }
 
+    /// <summary>A program from the Microsoft Store by its own address, nothing else.</summary>
+    public static bool App(string address)
+    {
+        if (!OperatingSystem.IsWindows() || !System.Text.RegularExpressions.Regex.IsMatch(address, @"^shell:AppsFolder\\[A-Za-z0-9.\-]+_[a-z0-9]+![A-Za-z0-9._\-]+$")) return false;
+        try { Boost.Plainly(() => Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false, ArgumentList = { address } }))?.Dispose(); return true; }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("open", e.Message); return false; }
+    }
+
     public static void Folder(string path)
     {
         if (!Directory.Exists(path)) return;

@@ -62,7 +62,7 @@ public static class SteamAccount
         Settings.Save();
     }
 
-    private static void DropOwned() { try { File.Delete(Paths.File("steam-owned.json")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("steam", e.Message); } }
+    private static void DropOwned() { try { File.Delete(Paths.File("steam-owned.json")); File.Delete(Paths.File("steam-family.json")); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("steam", e.Message); } }
 
     private static readonly SemaphoreSlim one = new(1);
     /// <summary>A valid access token, renewed when it is about to end; null without a sign-in or a connection.</summary>
@@ -132,6 +132,25 @@ public static class SteamAccount
             LastPlayed = g.At("rtime_last_played").Int() is > 86400 and < 253402300799 and var s ? DateTimeOffset.FromUnixTimeSeconds(s).LocalDateTime : null
         })];
 
+    /// <summary>What others of the user's Steam family own and lend them; empty without a family, null = no answer.</summary>
+    public static async Task<List<Game>?> Family()
+    {
+        if (await Token().ConfigureAwait(false) is not { } t || User is not { } id) return null;
+        var home = await Web.Json(Web.Query("https://api.steampowered.com/IFamilyGroupsService/GetFamilyGroupForUser/v1/", ("access_token", t), ("steamid", id))).ConfigureAwait(false);
+        if (home.At("response") is null) return null;
+        if (ParseFamily(home) is not { } group) return [];
+        return ParseFamilyGames(await Web.Json(Web.Query("https://api.steampowered.com/IFamilyGroupsService/GetSharedLibraryApps/v1/", ("access_token", t), ("family_groupid", group), ("steamid", id),
+            ("include_own", "false"), ("include_excluded", "false"), ("include_non_games", "false"), ("language", Text.L("german", "english")))).ConfigureAwait(false), id);
+    }
+    public static string? ParseFamily(JsonNode? root) => ulong.TryParse(root.At("response", "family_groupid").Str(), out var g) && g > 0 ? $"{g}" : null;
+    /// <summary>No times: Steam does not say whose they are.</summary>
+    public static List<Game>? ParseFamilyGames(JsonNode? root, string me) => root.At("response") is null ? null
+        : [.. root.At("response", "apps").List().Where(a => a.At("appid").Int() > 0 && a.At("name").Str() is { Length: > 0 } && (a.At("exclude_reason").Int() ?? 0) == 0 && (a.At("app_type").Int() ?? 1) == 1
+            && a.At("owner_steamids").List().All(o => o.Str() != me)).Select(a => new Game
+        {
+            Id = $"steam:{a.At("appid").Int()}", SteamId = (int)a.At("appid").Int()!, Name = a.At("name").Str()!, Store = Store.Steam, Shared = true, Link = $"steam://rungameid/{a.At("appid").Int()}"
+        })];
+
     /// <summary>State: 0 playing, 1 online, 2 away, 3 offline.</summary>
     public sealed record Friend(string Id, string Name, int State, string? Avatar, string? Game, long? App, long Seen)
     {
@@ -187,7 +206,7 @@ public static class SteamAccount
     /// <summary>Games both have, the ones both spent time on first.</summary>
     public static List<SharedGame> Shared(IEnumerable<Game> mine, IEnumerable<Played> theirs)
     {
-        var own = mine.Where(g => g is { Store: Store.Steam, Owned: true, SteamId: not null }).GroupBy(g => g.SteamId!.Value).ToDictionary(g => g.Key, g => g.First());
+        var own = mine.Where(g => g is { Store: Store.Steam, Owned: true, Shared: false, SteamId: not null }).GroupBy(g => g.SteamId!.Value).ToDictionary(g => g.Key, g => g.First());
         return [.. theirs.Where(t => own.ContainsKey(t.Id)).Select(t => new SharedGame(own[t.Id], own[t.Id].Minutes, t.Minutes)).OrderByDescending(g => Math.Min(g.Mine, g.Theirs)).ThenByDescending(g => (long)g.Mine + g.Theirs).ThenBy(g => g.Game.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 

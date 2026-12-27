@@ -62,6 +62,8 @@ struct HeatGuard: Equatable {
         var started: Int
         var heat = HeatGuard()
         var written = 0
+        /// What stands in the file: see `ProfileEnvironment.loose`.
+        var file = 0
         var programs: Set<String> = []
     }
     private var rounds: [Game.ID: Round] = [:]
@@ -82,12 +84,22 @@ struct HeatGuard: Equatable {
         }
     }
 
+    /// Frames in step with the display, or not: read by the driver at the start and once a second (patch 0007).
+    nonisolated static func writeStep(_ p: GameProfile, for exes: Set<String>, in bottle: Bottle) {
+        for exe in exes {
+            let url = bottle.prefixURL.appending(path: "drive_c/medium/sync/\(exe)")
+            guard p.outOfStep == true else { try? FileManager.default.removeItem(at: url); continue }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data("0\n".utf8).write(to: url, options: .atomic)
+        }
+    }
+
     /// Before a launch: energy saving is a live limit, so it can go again when the Mac is plugged in.
     func begin(_ game: Game, bottle: Bottle, power: PowerState) async {
         var r = Round(bottle: bottle, started: game.profile.fpsLimit)
         r.programs = [game.exeName]
         r.written = Self.target(base: r.started, heat: nil, power: power, screen: nil)
-        let (n, p) = (r.written, r.programs)
+        let (n, p) = (ProfileEnvironment.loose(r.written, step: SessionSettings.step(game.profile) == true, hz: power.displayMaxFPS), r.programs)
         // What an earlier run left there, should Medium have ended before the game: its programs may have other names than the one started.
         let others = Set(rounds.filter { $0.key != game.id && $0.value.bottle.id == bottle.id }.flatMap { $0.value.programs })
         await Task.detached {
@@ -95,7 +107,9 @@ struct HeatGuard: Equatable {
             let old = (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
             Self.write(0, for: Set(old).subtracting(others), in: bottle)
             Self.write(n, for: p, in: bottle)
+            Self.writeStep(game.profile, for: p, in: bottle)
         }.value
+        r.file = n
         rounds[game.id] = r
     }
 
@@ -142,7 +156,7 @@ struct HeatGuard: Equatable {
         guard let store, store.usesRosetta, RosettaRuntime.hasLiveLimit else { return }
         let power = PowerState.current, heat = ProcessInfo.processInfo.thermalState, limits = Preferences.fpsChoices(on: .main)
         for (id, var r) in rounds where store.isRunning(id) {
-            guard let g = store.games.first(where: { $0.id == id }) else { continue }
+            guard let g = store.games.first(where: { $0.id == id }), !g.isMacProgram else { continue }
             let screen = Preferences.Care.screens.isOn && g.screen != nil && g.screen != Self.screen ? g.screens[Self.screen]?.fpsLimit : nil
             if Preferences.Care.heat.isOn {
                 if r.heat.step(heat, base: r.started, limits: limits), let n = r.heat.limit { store.cooled[id] = min(store.cooled[id] ?? n, n) }
@@ -150,15 +164,17 @@ struct HeatGuard: Equatable {
             let folder = g.steamAppID.flatMap { store.steamInstalled[$0]?.installDir } ?? URL(filePath: g.exePath).deletingLastPathComponent()
             var n = Self.target(base: r.started, heat: r.heat.limit, power: power, screen: screen)
             if let mine = chosen[id] { n = [n, mine].filter { $0 > 0 }.min() ?? 0; if r.started > 0, n >= r.started { n = 0 } }
-            let (b, known, before, now, others) = (r.bottle, r.programs, r.written, n, store.otherPrograms(than: g))
+            let loose = ProfileEnvironment.loose(n, step: SessionSettings.step(g.profile) == true, hz: power.displayMaxFPS)
+            let (b, known, before, now, others) = (r.bottle, r.programs, r.file, loose, store.otherPrograms(than: g))
             // The program that draws is not always the one that was started (launchers).
             let programs = await Task.detached(priority: .utility) { () -> Set<String> in
                 let all = known.union(WindowsProcess.belonging(to: folder, exe: g.exeName, others: others, in: WindowsProcess.all(in: b)).map(\.exeName))
                 if now != before || all != known { Self.write(now, for: all, in: b) }
+                Self.writeStep(g.profile, for: all, in: b)
                 return all
             }.value
-            if n != before { SessionStore.forget(g, bottle: b) }   // a round with two limits says nothing about either
-            r.programs = programs; r.written = n
+            if n != r.written { SessionStore.forget(g, bottle: b) }   // a round with two limits says nothing about either
+            r.programs = programs; r.written = n; r.file = loose
             if rounds[id]?.id == r.id { rounds[id] = r }
         }
     }
@@ -319,6 +335,7 @@ extension LibraryStore {
         guard Preferences.Care.repair.isOn, usesRosetta, let g = games.first(where: { $0.id == id }), let fix = diagnoses[id]?.fix, fix.isSafe,
               !mended.contains(id), games.allSatisfy({ $0.id == id || !isRunning($0.id) }) else { return false }
         mended.insert(id)
+        Trail.step(.repairs)
         diagnoses[id] = nil
         repairs[id] = Repair(text: fix.done, before: fix == .useDirect3D11 || fix == .resetSettings ? g : nil)
         lastError = nil

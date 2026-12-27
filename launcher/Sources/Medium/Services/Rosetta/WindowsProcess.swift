@@ -38,7 +38,37 @@ struct WindowsProcess: Hashable, Sendable {
     }
 
     /// Wine's own services. They stay while a bottle is kept awake (`RosettaRuntime.wake`), and nobody is using them.
-    var isService: Bool { ["services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "explorer.exe", "conhost.exe"].contains(exeName) }
+    var isService: Bool { ["services.exe", "winedevice.exe", "plugplay.exe", "svchost.exe", "rpcss.exe", "lsass.exe", "explorer.exe", "conhost.exe"].contains(exeName) }
+
+    /// Wine's services whose server has ended (a crash, a hard stop): nobody can reach them any more, yet they go on using the
+    /// processor (measured: 1.8 % of a core for hours). Only what began before the bottle's server of today, and only Wine's own services.
+    static func orphans(_ list: [WindowsProcess], servers: [Date]) -> [WindowsProcess] {
+        let first = servers.min()
+        return list.filter { p in p.isService && first.map { p.started < $0.addingTimeInterval(-5) } ?? (p.started.timeIntervalSinceNow < -60) }
+    }
+
+    /// Ends them. Without a server nothing of Wine's can work, so there is nothing to lose.
+    static func endOrphans(in bottle: Bottle) {
+        let prefix = bottle.prefixURL.standardizedFileURL.path
+        guard let servers = servers(of: prefix) else { return }
+        for p in orphans(all(in: bottle), servers: servers) { kill(p.pid, SIGKILL) }
+    }
+
+    /// When the bottle's servers began; nil = one of them cannot be told apart, then nothing gets ended.
+    private static func servers(of prefix: String) -> [Date]? {
+        var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
+        let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        var out: [Date] = []
+        for pid in pids.prefix(max(0, Int(n))) where pid > 0 {
+            var buf = [CChar](repeating: 0, count: 4096)
+            guard proc_pidpath(pid, &buf, UInt32(buf.count)) > 0, String(cString: buf).hasSuffix("/wineserver") else { continue }
+            var info = proc_bsdinfo()
+            let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+            guard let its = arguments(pid)?.prefix, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+            if URL(filePath: its).standardizedFileURL.path == prefix { out.append(Date(timeIntervalSince1970: Double(info.pbi_start_tvsec))) }
+        }
+        return out
+    }
 
     private static func arguments(_ pid: pid_t) -> (program: String, prefix: String)? {
         var mib: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid], size = 0

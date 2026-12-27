@@ -1,13 +1,15 @@
 MEDIUM FOR WINDOWS
 All your games in one place: Steam, Epic Games, GOG, itch.io and your own programs.
-Needs Windows 10 or 11 (64-bit). Nothing to install, one file.
+Needs Windows 10 or 11 (64-bit).
 
 START
-1. Extract the ZIP and put Medium.exe wherever you like.
+1. Extract the ZIP. Do not start Medium from inside it: Windows then forgets every update.
 2. Open Medium.exe. Windows says "Windows protected your PC", because this test version has no
    paid certificate. That is not a virus alert. Click "More info", then "Run anyway". You do this once.
    Only do it if you got Medium from github.com/cinnamonwastaken/medium. All its code is there too.
-3. Medium shows the games it found on this PC. That's it.
+3. Press "Install" when Medium asks. It gets an icon on the desktop and in the Start menu and needs no administrator.
+   Then delete this folder and any older Medium.exe, and open Medium by its icon.
+   (Medium-Setup.exe from the same page does all this without a ZIP.)
 
 UPDATES (from 1.0.4 on)
    At most once a day Medium asks GitHub for a new version. Nothing about you or this PC goes along.
@@ -39,7 +41,8 @@ IF SOMETHING IS WRONG
    Anything else    Settings > General > Open shows Medium's folder; medium.log says what went wrong.
 
 REMOVING IT
-   Delete Medium.exe and the folder %LOCALAPPDATA%\Medium. Your games stay where they are.
+   Windows Settings > Apps > Medium > Uninstall. Not installed: delete Medium.exe.
+   Settings and play times stay in the folder %LOCALAPPDATA%\Medium until you delete it. Your games stay where they are.
 
 This edition does not make games run that Windows can't run. Making Windows games run on a Mac is
 what Medium for the Mac does.
@@ -52,15 +55,17 @@ Medium is not affiliated with Valve, Epic Games, GOG or itch.io.
 
 MEDIUM FÜR WINDOWS
 Alle deine Spiele an einem Ort: Steam, Epic Games, GOG, itch.io und eigene Programme.
-Braucht Windows 10 oder 11 (64 Bit). Nichts zu installieren, eine Datei.
+Braucht Windows 10 oder 11 (64 Bit).
 
 START
-1. ZIP entpacken und Medium.exe hinlegen, wo du magst.
+1. ZIP entpacken. Starte Medium nicht im ZIP selbst: Dann vergisst Windows jedes Update.
 2. Medium.exe öffnen. Windows meldet "Der Computer wurde durch Windows geschützt", weil diese
    Testversion kein bezahltes Zertifikat hat. Das ist kein Virenfund. "Weitere Informationen" und dann "Trotzdem ausführen"
    klicken. Das ist einmal nötig. Mach das nur, wenn du Medium von
    github.com/cinnamonwastaken/medium hast. Dort steht auch der ganze Code.
-3. Medium zeigt die Spiele, die es auf diesem PC gefunden hat. Das war's.
+3. Auf "Installieren" drücken, wenn Medium fragt. Es bekommt ein Symbol auf dem Desktop und im Startmenü und braucht
+   keine Administratorrechte. Danach diesen Ordner und jede ältere Medium.exe löschen und Medium über sein Symbol öffnen.
+   (Medium-Setup.exe von derselben Seite erledigt das alles ohne ZIP.)
 
 UPDATES (ab 1.0.4)
    Höchstens einmal am Tag fragt Medium bei GitHub nach einer neuen Version. Über dich oder diesen PC
@@ -90,7 +95,8 @@ WENN ETWAS NICHT STIMMT
                       steht, was schiefging.
 
 ENTFERNEN
-   Medium.exe und den Ordner %LOCALAPPDATA%\Medium löschen. Deine Spiele bleiben, wo sie sind.
+   Windows-Einstellungen > Apps > Medium > Deinstallieren. Nicht installiert: Medium.exe löschen.
+   Einstellungen und Spielzeiten bleiben im Ordner %LOCALAPPDATA%\Medium, bis du ihn löschst. Deine Spiele bleiben, wo sie sind.
 
 Diese Ausgabe macht keine Spiele lauffähig, die Windows nicht kann. Windows-Spiele auf dem Mac laufen
 zu lassen ist die Aufgabe von Medium für den Mac.

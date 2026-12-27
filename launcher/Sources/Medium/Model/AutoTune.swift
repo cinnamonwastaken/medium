@@ -77,8 +77,8 @@ struct AutoTune: Codable, Hashable {
             let better = before.retina ? t.stutters <= b.stutters - 0.5 || t.low > b.low * 1.05 : smooth
             return better ? .done : .back(before)
         }
-        if now.retina, !now.metalFX, !smooth { return .tryNext(SessionSettings(fpsLimit: now.fpsLimit, metalFX: true, retina: false)) }
-        if !now.retina, !now.metalFX, smooth, wants == .sharp { return .tryNext(SessionSettings(fpsLimit: now.fpsLimit, metalFX: true, retina: false)) }
+        if now.retina, !now.metalFX, !smooth { return .tryNext(SessionSettings(fpsLimit: now.fpsLimit, metalFX: true, retina: false, inStep: now.inStep)) }
+        if !now.retina, !now.metalFX, smooth, wants == .sharp { return .tryNext(SessionSettings(fpsLimit: now.fpsLimit, metalFX: true, retina: false, inStep: now.inStep)) }
         return .done
     }
 }
@@ -98,8 +98,8 @@ extension LibraryStore {
         // Games that were already set up by hand before this existed stay as they are.
         if g.tuning == nil, g.profile.fpsLimit != UserDefaults.standard.integer(forKey: Preferences.Key.fpsLimit) || g.profile.metalFXUpscaling || g.profile.retina { return }
         var t = g.tuning ?? AutoTune()
-        let rounds = (sessions[id] ?? []).filter { $0.saving != true && (t.build == nil || $0.build == t.build) && (g.screen == nil || $0.screen == nil || $0.screen == g.screen) }
-        let now = SessionSettings(fpsLimit: g.profile.fpsLimit, metalFX: g.profile.metalFXUpscaling, retina: g.profile.retina)
+        let rounds = (sessions[id] ?? []).filter { $0.saving != true && $0.settings?.inStep == SessionSettings.step(g.profile) && (t.build == nil || $0.build == t.build) && (g.screen == nil || $0.screen == nil || $0.screen == g.screen) }
+        let now = SessionSettings(g.profile)
         if t.state == .searching {
             // Of the game's own screen: a limit that is even at 120 Hz need not be at 60.
             let hz = AutoTune.rate(of: g.screen, among: NSScreen.screens.map { ($0.localizedName, $0.maximumFramesPerSecond) },

@@ -81,7 +81,7 @@ public static class Shots
                 case "settings": w.Go(new SettingsPage(rest)); break;
                 case "search": w.Go(new SearchPage()); w.UpdateLayout(); w.Page!.GetVisualDescendants().OfType<TextBox>().First().Text = rest; break;
                 case "back": w.GoBack(); break;
-                case "welcome": w.Introduce(); break;
+                case "welcome": w.Introduce(); if (rest != "") w.GetVisualDescendants().OfType<Introduction>().First().At(rest); break;
                 case "tonight": w.Show(new Tonight()); break;
                 // The word's ways in and what follows it: hold, opening Turn, burst turn 9 90, endopening, burst leave 6 60.
                 case "opening": w.ShowOpening(Enum.Parse<OpeningStyle>(rest)).Word.Come(); break;
@@ -139,6 +139,8 @@ public static class Shots
                 }
                 case "friend": w.Show(new FriendDialog(new(rest, "Mia", 0, null, "Hades", 1145360, 0))); break;
                 case "arrive": w.Arrive(rest); break;
+                case "install": w.Show(new InstallOffer()); break;
+                case "problem": w.Show(new ProblemDialog(w.Page?.Subject)); break;
                 case "reports": w.Show(new ReportQuestion()); break;
                 case "gift": w.Show(new Designer(Library.Now[rest]!, true)); break;
                 case "launch": w.ShowLaunch(w.Page!.Subject!); break;

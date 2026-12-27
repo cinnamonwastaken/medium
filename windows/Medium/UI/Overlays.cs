@@ -276,6 +276,8 @@ public class Dialog : Panel
             Background = new LinearGradientBrush { StartPoint = new(0, 0, RelativeUnit.Relative), EndPoint = new(1, 1, RelativeUnit.Relative), GradientStops = { new(Mix(0.62), 0), new(Mix(0.3), 1) } },
             BoxShadow = new BoxShadows(new BoxShadow { Blur = 60, OffsetY = 20, Color = Color.FromArgb(140, 0, 0, 0) })
         };
+        // Never wider than the window, also when that gets smaller while it is open.
+        SizeChanged += (_, e) => box.MaxWidth = Math.Max(280, e.NewSize.Width - 32);
         box.PointerPressed += (_, e) => e.Handled = true;
         PointerPressed += (_, e) =>
         {

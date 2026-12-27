@@ -5,6 +5,8 @@ struct SessionSettings: Codable, Hashable {
     var fpsLimit = 0
     var metalFX = false
     var retina = false
+    /// Measured with frames in step with the display (since 1.6.0). Rounds without it say nothing about those with it.
+    var inStep: Bool?
 
     /// "60 FPS · MetalFX".
     var title: String {
@@ -13,6 +15,11 @@ struct SessionSettings: Codable, Hashable {
         if retina { parts.append("Retina") }
         return parts.joined(separator: " · ")
     }
+}
+
+extension SessionSettings {
+    init(_ p: GameProfile) { self.init(fpsLimit: p.fpsLimit, metalFX: p.metalFXUpscaling, retina: p.retina, inStep: Self.step(p)) }
+    static func step(_ p: GameProfile) -> Bool? { RosettaRuntime.hasStep && p.outOfStep != true ? true : nil }
 }
 
 /// One stretch of play, measured from the times its frames reached the screen.
@@ -33,6 +40,10 @@ struct PlaySession: Codable, Hashable, Identifiable {
     var screen: String?
     /// Played while saving energy: the battery's limit, not one the search tried.
     var saving: Bool?
+    /// Stutters in the first minute: many there and few later points at pictures being prepared for the first time.
+    var early: Int?
+    /// The longest frame, in milliseconds.
+    var longest: Double?
 
     var id: Date { date }
     var stuttersPerMinute: Double { seconds > 0 ? Double(stutters) / (seconds / 60) : 0 }
@@ -78,9 +89,13 @@ enum FrameLog {
             let part = perSecond[i..<min(i + step, perSecond.count)]
             return (part.reduce(0, +) / Double(part.count)).rounded()
         }
-        return PlaySession(date: date, seconds: seconds, averageFPS: Double(gaps.count) / seconds,
+        var early = 0, at = 0.0
+        for g in gaps { at += g; if at > 60 { break }; if g > limit { early += 1 } }
+        var s = PlaySession(date: date, seconds: seconds, averageFPS: Double(gaps.count) / seconds,
                            onePercentLow: Double(slowest.count) / slowest.reduce(0, +),
                            stutters: gaps.count { $0 > limit }, curve: curve, settings: settings)
+        s.early = early; s.longest = sorted.last.map { ($0 * 1000).rounded() }
+        return s
     }
 
     /// `<exe>-<unix time>-<pid>.frames`
@@ -107,8 +122,9 @@ struct SettingsComparison: Equatable {
     static func from(_ sessions: [PlaySession]) -> SettingsComparison? {
         struct Total { var seconds = 0.0, stutters = 0.0, low = 0.0 }
         var totals: [SessionSettings: Total] = [:]
+        let way = sessions.last { $0.settings != nil }?.settings?.inStep
         for s in sessions {
-            guard let k = s.settings else { continue }
+            guard let k = s.settings, k.inStep == way else { continue }
             totals[k, default: Total()].seconds += s.seconds
             totals[k]!.stutters += Double(s.stutters)
             totals[k]!.low += s.onePercentLow * s.seconds
@@ -154,7 +170,7 @@ enum SessionStore {
         try? fm.removeItem(at: mine)
         if steamRunning {
             if var s = (try? Data(contentsOf: steam)).flatMap({ try? JSONDecoder().decode(SessionSettings.self, from: $0) }) {
-                s.retina = settings.retina; s.fpsLimit = settings.fpsLimit   // read from files by every new program
+                s.retina = settings.retina; s.fpsLimit = settings.fpsLimit; s.inStep = settings.inStep   // read from files by every new program
                 try? JSONEncoder().encode(s).write(to: mine)
             }
             return

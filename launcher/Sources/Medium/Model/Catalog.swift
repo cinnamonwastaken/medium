@@ -11,7 +11,7 @@ extension LibraryStore {
     func entry(_ a: SteamApp) -> CatalogEntry { entry(a, mine: games.first { $0.steamAppID == a.appID }) }
 
     private func entry(_ a: SteamApp, mine: Game?) -> CatalogEntry {
-        var e = CatalogEntry(a, detail: a.playtimeMinutes > 0 ? L("\(playtimeText(a.playtimeMinutes)) gespielt") : L("Noch nicht gespielt"),
+        var e = CatalogEntry(a, detail: a.playtimeMinutes > 0 ? L("\(playtimeText(a.playtimeMinutes)) gespielt") : a.isShared == true ? L("Aus deiner Steam-Familie") : L("Noch nicht gespielt"),
                              installed: steamInstalled[a.appID] != nil)
         // A game of the library keeps its own page and cover.
         if let g = mine { e.gameID = g.id; e.cover = g.coverURL }
@@ -65,11 +65,12 @@ extension LibraryStore {
     /// pages ask for it often. What the account has, plus what is installed or loading but missing
     /// from Steam's list (free games never played, shared ones, an old list).
     func updateCatalog() {
-        let known = Set(steamOwned.map(\.appID))
+        let own = Set(steamOwned.map(\.appID)), shared = steamFamily.filter { !own.contains($0.appID) }
+        let known = own.union(shared.map(\.appID))
         var extra: [Int: String] = [:]
         for a in steamInstalled.values where !known.contains(a.appID) { extra[a.appID] = a.name }
         for d in steamDownloads where !known.contains(d.appID) { extra[d.appID] = d.name }
-        let all = extra.map { SteamApp(appID: $0.key, name: $0.value) }.sorted { $0.name < $1.name } + steamOwned
+        let all = extra.map { SteamApp(appID: $0.key, name: $0.value) }.sorted { $0.name < $1.name } + steamOwned + shared
         // Only what is really new: while Steam updates a game, its record changes every two seconds, and all pages would be built again.
         if steamCatalog != all { steamCatalog = all }
         let mine = Dictionary(games.compactMap { g in g.steamAppID.map { ($0, g) } }) { a, _ in a }

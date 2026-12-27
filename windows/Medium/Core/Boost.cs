@@ -76,7 +76,7 @@ public static partial class Boost
         if (!on || !Settings.Now.Favor || !OperatingSystem.IsWindows()) return;
         // Protection against cheating does not like other programs touching the game.
         // Looked up once for a start, also when the game is lost from sight for a moment.
-        if (!ReferenceEquals(guarded.Game, g)) guarded = (g, Guarded(g.Folder));
+        if (!ReferenceEquals(guarded.Game, g)) guarded = (g, g.Store == Store.Hoyo || Guarded(g.Folder))   /* its guard has no telling name */;
         if (guarded.Is) return;
         foreach (var id in programs)
         {

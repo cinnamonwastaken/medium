@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Medium</AssemblyName>
     <RootNamespace>Medium</RootNamespace>
-    <Version>1.5.0</Version>
+    <Version>1.6.0</Version>
     <Product>Medium</Product>
     <Company>Medium</Company>
     <Description>Medium</Description>

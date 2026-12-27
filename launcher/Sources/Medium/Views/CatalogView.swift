@@ -570,7 +570,7 @@ private struct PosterCell: View {
                     .modifier(ChosenGrows(id: entry.id, selection: selection))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(entry.name).font(.ui(note == nil ? 13 : 15, .semibold)).lineLimit(1)
+                        ChosenName(name: entry.name, id: entry.id, selection: selection, hovering: hovering).font(.ui(note == nil ? 13 : 15, .semibold))
                         Spacer(minLength: 0)
                         EntryMark(entry: entry)
                     }
@@ -585,6 +585,15 @@ private struct PosterCell: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(entry.name)
     }
+}
+
+/// Alone in reading the choice, like `ChosenGrows`.
+private struct ChosenName: View {
+    var name: String
+    var id: String
+    var selection: FlowSelection
+    var hovering: Bool
+    var body: some View { GlidingName(name, on: hovering || selection.id == id) }
 }
 
 /// The game the arrow keys are on stands out by its size. Alone in reading the choice, so a step redraws no posters.
@@ -652,7 +661,7 @@ private struct TableRow: View {
                         .overlay { if e.art.isEmpty { Icon("gamecontroller").foregroundStyle(.white) } }
                         .frame(width: 92, height: 43)
                         .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
-                    Text(e.name).font(.ui(15, .semibold)).lineLimit(1)
+                    ChosenName(name: e.name, id: e.id, selection: selection, hovering: hovering).font(.ui(15, .semibold))
                     EntryMark(entry: e)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

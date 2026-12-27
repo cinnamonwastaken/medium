@@ -88,7 +88,7 @@ final class KeyInput {
         if leads { leads = false }
         KeyAim.x = nil
         guard let w = e.window, let k = PageKeys.existing(w), k.cursor.isOn else { return }
-        k.cursor.clear()
+        k.cursor.letGo()
     }
 
     private func arrow(for e: NSEvent) -> UInt16? {

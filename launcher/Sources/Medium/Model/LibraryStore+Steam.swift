@@ -20,9 +20,10 @@ extension LibraryStore {
 
     private func forgetSteamData() {
         shop.forgetAccount()
-        steamOwned = []; steamAchievements = [:]; achievementLists = [:]; steamIsFresh = false; steamError = nil
+        steamOwned = []; steamFamily = []; steamAchievements = [:]; achievementLists = [:]; steamIsFresh = false; steamError = nil
         steamSignInExpired = false
         try? FileManager.default.removeItem(at: Paths.support.appending(path: "steam-owned.json"))
+        try? FileManager.default.removeItem(at: Self.familyFile)
         Task { await ShopPage.forget() }   // the store window's own sign-in goes too
     }
 
@@ -52,12 +53,22 @@ extension LibraryStore {
             steamError = nil
             steamIsFresh = true
             steamSignInExpired = false
+            Task { await refreshFamily(cred, began) }
             try? JSONEncoder().encode(steamOwned).write(to: Paths.support.appending(path: "steam-owned.json"), options: .atomic)
         } catch where began != steamStamp {
         } catch {
             steamError = error.localizedDescription
             loadSteamCache()
         }
+    }
+
+    private static var familyFile: URL { Paths.support.appending(path: "steam-family.json") }
+
+    /// Without an answer the last list stays. Steam tells about a family only with the sign-in, not with a developer key.
+    private func refreshFamily(_ cred: SteamWebAPI.Credential, _ began: String) async {
+        guard case .accessToken = cred, let found = try? await SteamWebAPI.familyGames(cred, steamID: steamID), began == steamStamp else { return }
+        steamFamily = found
+        try? JSONEncoder().encode(found).write(to: Self.familyFile, options: .atomic)
     }
 
     /// Fetches the list once per launch, and only for someone who signed in.
@@ -100,6 +111,7 @@ extension LibraryStore {
     func steamPlaytime(_ appID: Int) -> Int? { steamByID[appID]?.playtimeMinutes }
 
     func loadSteamCache() {
+        if steamFamily.isEmpty, let d = try? Data(contentsOf: Self.familyFile), let list = try? JSONDecoder().decode([SteamApp].self, from: d) { steamFamily = list }
         guard steamOwned.isEmpty, let d = try? Data(contentsOf: Paths.support.appending(path: "steam-owned.json")),
               let list = try? JSONDecoder().decode([SteamApp].self, from: d) else { return }
         steamOwned = list
@@ -208,6 +220,7 @@ extension LibraryStore {
                 lastError = L("Der Steam-Installer ist durchgelaufen, aber Steam fehlt danach in der Flasche „\(b.name)“.")
             }   // its files come before the first start (`fetchSteamClient`)
         } catch {
+            Reports.problem(.steamInstall, error)
             lastError = L("Steam konnte nicht installiert werden: \(error.localizedDescription)")
         }
     }

@@ -14,8 +14,8 @@ extension EnvironmentValues {
     static func run(_ store: LibraryStore, _ nav: Navigation) async {
         guard !done, let game = store.games.first(where: { store.lock(store.entry($0)) == nil }) else { return }
         do {
-            try await Task.sleep(for: .seconds(2))
-            while NSEvent.pressedMouseButtons != 0 || idle < 1.2 { try await Task.sleep(for: .milliseconds(400)) }
+            guard await Calm.after(3) else { return }
+            while NSEvent.pressedMouseButtons != 0 || Calm.untouched < 1.2 { try await Task.sleep(for: .milliseconds(400)) }
         } catch { return }
         guard !done, !nav.showsPage, !store.anyGameRunning else { return }
         done = true
@@ -25,10 +25,5 @@ extension EnvironmentValues {
         host.sizingOptions = []
         host.frame = NSRect(x: 0, y: 0, width: PageSize.width, height: PageSize.height)
         host.layoutSubtreeIfNeeded()
-    }
-
-    /// Seconds since the last key, click, movement or scroll.
-    private static var idle: Double {
-        [CGEventType.keyDown, .leftMouseDown, .mouseMoved, .scrollWheel].map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) }.min() ?? 0
     }
 }

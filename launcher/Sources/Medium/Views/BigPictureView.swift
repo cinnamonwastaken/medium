@@ -49,7 +49,7 @@ struct BigPictureView: View {
                     .transition(.page)
             }
             Spacer(minLength: 24)
-            BigHints(entries: entries, selection: selection, ending: ending != nil)
+            BigHints(entries: entries, selection: selection, ending: ending != nil) { leaveBar(); press($0) }
         }
         .padding(.horizontal, HomeLayout.margin).padding(.top, 14 + FullScreen.shared.strip).padding(.bottom, 30)
         // The room there is, not what the page takes: covers sized for a television kept it as tall as that on the Mac's own screen.
@@ -316,16 +316,32 @@ struct PadHint: View {
     /// Else those of the connected controller.
     var swapped: Bool?
     var style: PadButton.Style?
+    /// With it the mouse can press the command too.
+    var act: ((PadInput.Press) -> Void)?
 
     var body: some View {
         let pad = ControllerMonitor.shared.pads.first
-        HStack(spacing: 10) {
-            Text(Self.word(key, style: style ?? pad?.style ?? (ControllerMonitor.hasPad ? .xbox : nil), swapped: swapped ?? pad.map { PadInput.shared.swapped.contains($0.name) } ?? false)).font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
-                .padding(.horizontal, 10).frame(minWidth: 30, minHeight: 30)
-                .background(.white.opacity(0.9), in: Capsule())
-            Text(text).font(.ui(17, .medium)).foregroundStyle(.white.opacity(0.85))
-        }
-        .accessibilityElement(children: .combine)
+        let word = Self.word(key, style: style ?? pad?.style ?? (ControllerMonitor.hasPad ? .xbox : nil), swapped: swapped ?? pad.map { PadInput.shared.swapped.contains($0.name) } ?? false)
+        let two = word.split(separator: " ").map(String.init)
+        if let act, key == .shoulders, two.count == 2 {
+            HStack(spacing: 6) {
+                Button { act(.previous) } label: { cap(two[0]) }.accessibilityLabel(L("Vorige Seite"))
+                Button { act(.next) } label: { line(two[1]) }.accessibilityLabel(L("Nächste Seite"))
+            }
+            .buttonStyle(HintButtonStyle()).focusable(false)
+        } else if let act, let press = key.press {
+            Button { act(press) } label: { line(word) }.buttonStyle(HintButtonStyle()).focusable(false)
+        } else { line(word) }
+    }
+
+    private func line(_ word: String) -> some View {
+        HStack(spacing: 10) { cap(word); Text(text).font(.ui(17, .medium)).foregroundStyle(.white.opacity(0.85)) }
+            .accessibilityElement(children: .combine)
+    }
+    private func cap(_ word: String) -> some View {
+        Text(word).font(.system(size: 15, weight: .bold)).foregroundStyle(.black)
+            .padding(.horizontal, 10).frame(minWidth: 30, minHeight: 30)
+            .background(.white.opacity(0.9), in: Capsule())
     }
 
     static func word(_ key: Key, style pad: PadButton.Style?, swapped: Bool = false) -> String {
@@ -344,6 +360,31 @@ struct PadHint: View {
     }
 }
 
+extension PadHint.Key {
+    var press: PadInput.Press? {
+        switch self {
+        case .confirm: .confirm
+        case .back: .back
+        case .extra: .extra
+        case .mark: .mark
+        case .menu: .menu
+        case .shoulders, .stick, .rightStick, .both: nil
+        }
+    }
+}
+
+/// Lights up a little under the mouse.
+private struct HintButtonStyle: ButtonStyle {
+    @State private var hovering = false
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background { Capsule().fill(.white.opacity(configuration.isPressed ? 0.2 : hovering ? 0.12 : 0)).padding(.horizontal, -8).padding(.vertical, -5) }
+            .contentShape(Capsule())
+            .onPointer { hovering = $0 }
+            .animation(.smooth(duration: 0.14), value: hovering)
+    }
+}
+
 /// Watches the chosen cover on its own, so the page around it is not built anew with every cover that passes.
 private struct Chosen: View {
     var selection: FlowSelection
@@ -353,24 +394,24 @@ private struct Chosen: View {
 
 private struct BigHints: View {
     @Environment(LibraryStore.self) private var store
-    @Environment(Navigation.self) private var nav
     var entries: [CatalogEntry]
     var selection: FlowSelection
     var ending = false
+    var act: (PadInput.Press) -> Void
 
     var body: some View {
         let e = entries.first { $0.id == selection.id }, hasPad = ControllerMonitor.hasPad
         let running = e?.gameID.map(store.isRunning) == true
         HStack(spacing: 30) {
             if running {
-                PadHint(key: .extra, text: ending ? L("Zum Beenden noch einmal drücken") : L("Beenden"))
+                PadHint(key: .extra, text: ending ? L("Zum Beenden noch einmal drücken") : L("Beenden"), act: act)
             } else if let e {
-                PadHint(key: .confirm, text: e.gameID != nil || e.installed ? L("Spielen") : L("Zur Spielseite"))
-                if e.gameID != nil || e.installed { PadHint(key: .extra, text: L("Zur Spielseite")) }
+                PadHint(key: .confirm, text: e.gameID != nil || e.installed ? L("Spielen") : L("Zur Spielseite"), act: act)
+                if e.gameID != nil || e.installed { PadHint(key: .extra, text: L("Zur Spielseite"), act: act) }
             }
-            if hasPad, let e, e.owned { PadHint(key: .mark, text: store.isFavorite(e) ? L("Kein Favorit mehr") : L("Als Favorit merken")) }
-            if hasPad { PadHint(key: .shoulders, text: L("Seite wechseln")) }
-            Button { nav.leaveBigPicture() } label: { PadHint(key: .back, text: L("Schließen")) }.buttonStyle(.plain)
+            if hasPad, let e, e.owned { PadHint(key: .mark, text: store.isFavorite(e) ? L("Kein Favorit mehr") : L("Als Favorit merken"), act: act) }
+            if hasPad { PadHint(key: .shoulders, text: L("Seite wechseln"), act: act) }
+            PadHint(key: .back, text: L("Schließen"), act: act)
         }
         .frame(maxWidth: .infinity)
     }
@@ -378,16 +419,15 @@ private struct BigHints: View {
 
 /// The same line under every other page while Big Picture is on.
 struct PageHints: View {
-    @Environment(Navigation.self) private var nav
-
     var body: some View {
+        let act: (PadInput.Press) -> Void = { PadInput.shared.click($0) }
         let hasPad = ControllerMonitor.hasPad
         HStack(spacing: 30) {
-            PadHint(key: .confirm, text: L("Auswählen"))
-            Button { nav.back() } label: { PadHint(key: .back, text: L("Zurück")) }.buttonStyle(.plain)
+            PadHint(key: .confirm, text: L("Auswählen"), act: act)
+            PadHint(key: .back, text: L("Zurück"), act: act)
             if hasPad {
-                PadHint(key: .shoulders, text: L("Seite wechseln"))
-                PadHint(key: .menu, text: L("Big Picture schließen"))
+                PadHint(key: .shoulders, text: L("Seite wechseln"), act: act)
+                PadHint(key: .menu, text: L("Big Picture schließen"), act: act)
             }
         }
         .frame(maxWidth: .infinity).padding(.top, 14).padding(.bottom, 18)

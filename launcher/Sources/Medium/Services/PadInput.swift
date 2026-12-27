@@ -226,6 +226,15 @@ final class PadInput {
         return w
     }
 
+    /// A command in the line below, clicked with the mouse: the same as the button. On its way there the mouse has let go
+    /// of what was chosen, so that comes back first.
+    func click(_ press: Press) {
+        if press == .confirm, handler == nil, overlay == nil, pointer == nil, let w = Self.front { PageKeys.existing(w)?.cursor.again() }
+        KeyInput.shared.used()
+        send(press)
+        if handler == nil, press == .confirm { key(press, .keyUp) }
+    }
+
     private func send(_ press: Press, again: Bool = false) {
         if QuickMenu.shared.isOpen {
             switch press {

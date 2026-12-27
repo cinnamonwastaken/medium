@@ -4,15 +4,18 @@ import Foundation
 extension LibraryStore {
     /// After a restart of Medium: what still runs counts as running again, with its stop button and its play time.
     func adoptRunningGames() async {
-        guard usesRosetta else { return }
-        for (id, since) in await stillRunning(games.filter { $0.steamAppID == nil && !isRunning($0.id) }) { adopt(id, since: since) }
+        for (id, since) in await stillRunning(games.filter { (usesRosetta || $0.isMacProgram) && $0.steamAppID == nil && !isRunning($0.id) }) { adopt(id, since: since) }
     }
 
     /// Whether programs of these games run, and since when. Steam's own games are known from Steam's log.
     func stillRunning(_ list: [Game]) async -> [Game.ID: Date] {
-        let asked = list.compactMap { g in bottle(g.bottleID).map { (g, $0, otherPrograms(than: g)) } }
-        guard !asked.isEmpty else { return [:] }
-        return await Task.detached(priority: .utility) {
+        let mac = Dictionary(list.filter(\.isMacProgram).compactMap { g in
+            let all = MacPrograms.running(g)
+            return all.isEmpty ? nil : (g.id, all.compactMap(\.launchDate).min() ?? .now)
+        }, uniquingKeysWith: { a, _ in a })
+        let asked = list.filter { !$0.isMacProgram }.compactMap { g in bottle(g.bottleID).map { (g, $0, otherPrograms(than: g)) } }
+        guard !asked.isEmpty else { return mac }
+        let windows = await Task.detached(priority: .utility) { () -> [Game.ID: Date] in
             let all = WindowsProcess.all().filter { !$0.isService }
             guard !all.isEmpty else { return [:] }
             var out: [Game.ID: Date] = [:]
@@ -27,11 +30,12 @@ extension LibraryStore {
             }
             return out
         }.value
+        return mac.merging(windows) { a, _ in a }
     }
 
     /// Programs of the other games in the same bottle: a folder can hold more than one game.
     func otherPrograms(than g: Game) -> [URL] {
-        games.filter { $0.id != g.id && $0.bottleID == g.bottleID && !$0.exePath.isEmpty }.map { URL(filePath: $0.exePath) }
+        games.filter { $0.id != g.id && !$0.isMacProgram && $0.bottleID == g.bottleID && !$0.exePath.isEmpty }.map { URL(filePath: $0.exePath) }
     }
 
     func adopt(_ id: Game.ID, since: Date) {

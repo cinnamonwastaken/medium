@@ -297,6 +297,11 @@ final class KeyCursor {
         tellRivals()
     }
 
+    private weak var left: KeyStopView?
+    /// The mouse takes over; what was chosen is remembered for the commands below.
+    func letGo() { left = at; clear() }
+    func again() { if at == nil, let left, left.place != nil { go(to: left) } }
+
     /// Presses the control like a click in its middle.
     func press() {
         guard let at, let w = at.window, at.place != nil else { return }

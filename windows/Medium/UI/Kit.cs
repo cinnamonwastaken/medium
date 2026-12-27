@@ -347,9 +347,13 @@ public class Tap : Panel
         if (new Rect(Bounds.Size).Contains(e.GetPosition(this))) Push();
     }
 
+    /// <summary>Under the mouse or the keys.</summary>
+    public bool Lit { get; private set; }
+    public event Action? LitChanged;
     public void Paint()
     {
         var bright = hover && !KeyCursor.Active;
+        if ((bright || chosen) != Lit) { Lit = !Lit; LitChanged?.Invoke(); }
         var (fill, ink) = Look switch
         {
             Look.White when KeyCursor.Active && !chosen && KeyCursor.Current is { LeavesWhite: false } => (0.16, false),
@@ -390,6 +394,50 @@ public class Tap : Panel
     }
 }
 
+/// <summary>A game's name on one line. One that does not fit ends in "…"; while its button is lit it glides to its end and back.</summary>
+public sealed class GlidingName : Panel
+{
+    private const double Rest = 0.45, Speed = 42, End = 1.3, Back = 0.45, Pause = 1.6;
+    private readonly TextBlock still, whole;
+    private Tap? tap;
+    private double t, over;
+    public GlidingName(string text, double size, FontWeight weight, double opacity, double width)
+    {
+        Width = width; ClipToBounds = true;
+        still = Kit.T(text, size, weight, opacity); still.Width = width;
+        whole = Kit.T(text, size, weight, opacity); whole.TextTrimming = TextTrimming.None; whole.IsVisible = false;
+        var free = new Canvas { Children = { whole } };   // a canvas lets the name be as wide as it is
+        Children.Add(still); Children.Add(free);
+    }
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e) { base.OnAttachedToVisualTree(e); tap = this.FindAncestorOfType<Tap>(); if (tap is not null) tap.LitChanged += Look; }
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) { base.OnDetachedFromVisualTree(e); if (tap is not null) tap.LitChanged -= Look; tap = null; Stop(); }
+    private void Look()
+    {
+        if (tap is not { Lit: true } || !Clock.Moves) { Stop(); return; }
+        whole.IsVisible = true; whole.Measure(Size.Infinity); over = whole.DesiredSize.Width - Width; whole.IsVisible = false;
+        if (over < 1) return;
+        t = 0; Clock.Run(Step);
+    }
+    private void Stop() { t = -1; whole.IsVisible = false; still.Opacity = whole.Opacity; }
+    private bool Step(double dt)
+    {
+        if (t < 0 || tap is not { Lit: true }) { Stop(); return false; }
+        t += dt;
+        whole.IsVisible = t > Rest; still.Opacity = whole.IsVisible ? 0 : whole.Opacity;
+        whole.RenderTransform = new TranslateTransform(-over * At(t, over), 0);
+        return true;
+    }
+    /// <summary>0 = its beginning, 1 = its end.</summary>
+    internal static double At(double t, double over)
+    {
+        double go = Math.Max(0.6, over / Speed), round = go + End + Back + Pause;
+        if (t < Rest) return 0;
+        t = (t - Rest) % round;
+        return t < go ? Soft(t / go) : t < go + End ? 1 : t < go + End + Back ? 1 - Soft((t - go - End) / Back) : 0;
+    }
+    private static double Soft(double x) => x * x * (3 - 2 * x);
+}
+
 public enum Way { Left, Right, Up, Down }
 
 /// <summary>Arrow keys, WASD and controllers choose whatever lies in their direction.</summary>
@@ -405,6 +453,9 @@ public static class KeyCursor
     /// <summary>Nothing lies that way: the page may know a place.</summary>
     public static Action<Way> Nowhere { get; set; } = _ => { };
     private static double? column;
+    /// <summary>What was chosen last.</summary>
+    public static Tap? Was => was.TryGetTarget(out var t) ? t : null;
+    private static readonly WeakReference<Tap> was = new(null!);
 
     public static void Lost(Tap t) { if (Current == t) { t.Chosen = false; Current = null; Changed?.Invoke(); } }
     public static void Mouse() { if (!Active) return; Active = false; Choose(null, false); }
@@ -414,6 +465,7 @@ public static class KeyCursor
         if (t is not null) Active = true;
         if (t == Current) { Changed?.Invoke(); return; }
         var old = Current;
+        if (old is not null) was.SetTarget(old);
         Current = t;
         if (old is not null) old.Chosen = false;
         if (t is not null) { t.Chosen = true; if (old is not null && slide) t.SlideFrom(old); Bring(t); }

@@ -184,3 +184,10 @@ private func dict(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonOb
     #expect(try String(contentsOf: root.appending(path: "ci/build-app.sh"), encoding: .utf8).contains("<string>\(c.versions[0].version)</string>"))
     #expect(c.since(nil)?.count == 1); #expect(c.since(c.versions[0].version) == nil); #expect(c.since("99.0") == nil); #expect(c.since("1.0.3")?.last?.version == "1.0.4")
 }
+
+@Test func familyGamesAreOnlyWhatOthersLend() {
+    #expect(SteamWebAPI.parseFamily(dict(#"{"response":{"family_groupid":"12345"}}"#)) == "12345")
+    #expect(SteamWebAPI.parseFamily(dict(#"{"response":{"family_groupid":"0","is_not_member_of_any_group":true}}"#)) == nil)
+    let g = SteamWebAPI.parseFamilyGames(dict(#"{"response":{"apps":[{"appid":620,"owner_steamids":["2"],"name":"Portal 2","app_type":1,"rt_playtime":99},{"appid":5,"owner_steamids":["2"],"name":"No","exclude_reason":3},{"appid":6,"owner_steamids":["1","2"],"name":"Mine"},{"appid":7,"owner_steamids":["2"],"name":"Tool","app_type":4}],"owner_steamid":"1"}}"#), me: "1")
+    #expect(g.map(\.appID) == [620] && g[0].isShared == true && g[0].playtimeMinutes == 0)
+}

@@ -1,7 +1,7 @@
 # Medium for Windows
 
 One place for the games on a Windows PC: Steam, Epic Games, GOG, itch.io and your own programs, with Medium's covers,
-discs and full-screen mode. One file, nothing to install, German and English.
+discs and full-screen mode. One file that can install itself, German and English.
 
 It is a program of its own beside [Medium for the Mac](../README.md). The Mac edition makes Windows games *run*; this
 one doesn't have to, Windows does that itself.
@@ -16,7 +16,7 @@ one doesn't have to, Windows does that itself.
 
 ## Start
 
-1. Extract `Medium-Windows.zip`, put `Medium.exe` wherever you like, open it.
+1. Open `Medium-Setup.exe`. It installs Medium for you alone, without an administrator, and puts an icon on the desktop. (Or extract `Medium-Windows.zip`, open `Medium.exe` and press "Install".)
 2. A short introduction asks what you like to play. Every page can be skipped, and Settings → Your Taste shows it again.
 3. Medium shows the games it finds. Connecting Steam (in the introduction or Settings → Stores) adds the ones that aren't installed.
 
@@ -108,7 +108,7 @@ mindmap
 ci/build-windows.sh
 ```
 
-Needs only the .NET SDK (10 or later) and Python 3, on a Mac, Linux or Windows. Result: `build/dist/Medium-Windows.zip`.
+Needs only the .NET SDK (10 or later) and Python 3, on a Mac, Linux or Windows. Result: `build/dist/Medium-Setup.exe` and `build/dist/Medium-Windows.zip`.
 
 ## License
 

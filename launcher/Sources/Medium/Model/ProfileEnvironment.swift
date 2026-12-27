@@ -24,6 +24,7 @@ enum ProfileEnvironment {
         msync = \(p.msync)
         retina = \(p.retina)
         fps_limit = \(p.fpsLimit)
+        out_of_step = \(p.outOfStep == true)
 
         """
     }
@@ -51,6 +52,7 @@ enum ProfileEnvironment {
             case "wine.msync": p.msync = bool
             case "wine.retina": p.retina = bool
             case "wine.fps_limit": p.fpsLimit = Int(value) ?? 0
+            case "wine.out_of_step": p.outOfStep = bool ? true : nil
             default: break
             }
         }
@@ -62,6 +64,10 @@ enum ProfileEnvironment {
         guard let power, power.saveEnergy else { return p.fpsLimit }
         return p.fpsLimit == 0 ? power.batteryFPSLimit : min(p.fpsLimit, power.batteryFPSLimit)
     }
+
+    /// The display itself holds a game in step to its rate. A second clock of the same speed drifts against it and drops a frame now and
+    /// then: a little above, it only catches a game whose window is hidden.
+    static func loose(_ cap: Int, step: Bool, hz: Int) -> Int { step && cap > 0 && cap >= hz ? cap + 4 : cap }
 
     /// DXMT's switches. Names read from the DXMT v0.81 binaries (DXMT_CONFIG takes dxmt.conf keys,
     /// separated by ";"); there is no DXMT_FRAME_RATE.
@@ -86,7 +92,7 @@ enum ProfileEnvironment {
     static let steamClient = ["DXMT_CONFIG_FILE": #"C:\medium\dxmt.conf"#]
 
     static func dxmtConfig(_ p: GameProfile, power: PowerState) -> String {
-        let cap = frameCap(p, power: power)
+        let cap = loose(frameCap(p, power: power), step: SessionSettings.step(p) == true, hz: power.displayMaxFPS)
         return cap > 0 ? "d3d11.preferredMaxFrameRate = \(cap)\n" : "\n"
     }
 

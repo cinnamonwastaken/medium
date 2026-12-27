@@ -183,6 +183,7 @@ final class RosettaRuntime {
         } catch is CancellationError {
             phase = .idle
         } catch {
+            Reports.problem(.windows, error)
             phase = .failed(L("Windows-Unterstützung konnte nicht installiert werden: \(error.localizedDescription)"))
         }
         progress = nil
@@ -312,6 +313,7 @@ final class RosettaRuntime {
         installModeSwitch()
         bundleLoader()
         installControllerLayer()
+        WindowsProcess.endOrphans(in: bottle)
         let stamp = bottle.prefixURL.appending(path: ".medium-rosetta")
         let done = try? String(contentsOf: stamp, encoding: .utf8)
         if done == bottleSetupVersion { return }
@@ -398,6 +400,8 @@ final class RosettaRuntime {
 
     /// Whether the driver in use holds a frame limit that can change while a game runs (patch 0005).
     nonisolated static let hasLiveLimit = (patchedDriver.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) })?.range(of: Data("/medium/limit/".utf8)) != nil
+    /// Whether it can keep frames in step with the display (patch 0007).
+    nonisolated static let hasStep = (patchedDriver.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) })?.range(of: Data("/medium/sync/".utf8)) != nil
 
     /// Puts the patched driver into the installed Wine (Gcenx's stays as winemac.so.orig). Returns
     /// false when no patched driver is available (D3D10/11 games then crash, see above).

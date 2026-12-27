@@ -444,6 +444,7 @@ final class Updater {
             } catch is CancellationError {
                 phase = .idle
             } catch {
+                Reports.problem(.update, error)
                 phase = .note((error as? UpdateError ?? .unreachable).localizedDescription)
             }
         }

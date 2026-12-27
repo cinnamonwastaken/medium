@@ -79,6 +79,7 @@ struct ContentView: View {
                     build()
                     if !welcomes, nav.isHome { CoverStageView.comeIn() }
                     opening = false
+                    Calm.isOpen()
                 } gone: { curtain = false }
                 .ignoresSafeArea()
             }
@@ -120,26 +121,29 @@ struct ContentView: View {
             Notices.ready(store, nav) { openWindow(id: "main") }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in nav.leaveBigPicture() }
-        .task { await store.checkForRuntime() }
-        .task { await FriendWatch.shared.run(store) }
+        .task { if !Opening.plays { Calm.isOpen() } }
+        .task { if await Calm.after(4) { await store.checkForRuntime() } }
+        .task { if await Calm.after(4) { await FriendWatch.shared.run(store) } }
         .task(id: store.steamID) { if !store.steamID.isEmpty { try? await Task.sleep(for: .seconds(3)); await store.shop.refreshWishes(store, force: store.shop.fromSteam.isEmpty) } }
-        .task { await store.refreshSteamIfNeeded() }
+        .task { if await Calm.after(1.5) { await store.refreshSteamIfNeeded() } }
         .task { await store.loadSessions() }
         .task { await Rehearsal.run(store, nav) }
-        .task { await store.free.watch(store) }
-        .task { await store.shop.watch(store) }
-        .task { await store.adoptRunningGames() }
+        .task { if await Calm.after(3) { await store.free.watch(store) } }
+        .task { if await Calm.after(3) { await store.shop.watch(store) } }
+        .task { MacPrograms.add(to: store); await store.adoptRunningGames() }
         .task { await store.loadJunior() }
         .task {
+            guard await Calm.after(6) else { return }
             await updater.watch(calm: { !store.anyGameRunning && store.launching.isEmpty }, free: { isFree })
         }
         .onChange(of: store.family.ages) { store.refreshJunior() }
         .sheet(item: Binding { store.family.question } set: { store.family.question = $0 }) { JuniorQuestionSheet(question: $0) }
         .task {
-            // After the window has settled.
-            try? await Task.sleep(for: .seconds(3))
-            await store.prestartSteam()
+            guard await Calm.after(4) else { return }
             await store.refreshPicks()
+            // Its cold start keeps the processor busy for ten seconds and more: not while somebody looks through the covers.
+            guard await Calm.after(8, idle: 3), store.launching.isEmpty, !store.anyGameRunning else { return }
+            await store.prestartSteam()
         }
         .task { await backdrop.follow(store.playedGames.first?.art, fallback: true) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -173,10 +177,10 @@ struct ContentView: View {
 
     /// Once, after a quiet moment; not in the same round as the introduction, and never to a child.
     private func askForReports() async {
-        guard CrashReports.wanted == nil, didOnboard, CrashReports.mayAsk else { return }
+        guard !CrashReports.wasAsked, didOnboard, CrashReports.mayAsk else { return }
         var quiet = 0
-        while quiet < 10 {
-            guard (try? await Task.sleep(for: .seconds(2))) != nil, CrashReports.wanted == nil else { return }
+        while quiet < 1 {   // right after the start, but not in the middle of something
+            guard (try? await Task.sleep(for: .seconds(2))) != nil, !CrashReports.wasAsked else { return }
             quiet = isFree && NSApp.isActive && !store.family.isOn && !store.anyGameRunning && store.launching.isEmpty ? quiet + 1 : 0
         }
         asksForReports = true

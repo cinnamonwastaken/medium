@@ -15,7 +15,7 @@ extension LibraryStore {
         let power = PowerState.current
         let about = SessionStore.About(build: build(of: game), screen: PlayCare.screen, game: game.id, saving: power.saveEnergy)
         let settings = SessionSettings(fpsLimit: ProfileEnvironment.frameCap(game.profile, power: power),
-                                       metalFX: game.profile.metalFXUpscaling, retina: game.profile.retina && !power.saveEnergy)
+                                       metalFX: game.profile.metalFXUpscaling, retina: game.profile.retina && !power.saveEnergy, inStep: SessionSettings.step(game.profile))
         let enabled = Preferences.measuresSmoothness, steam = game.steamAppID != nil, alone = !anyGameRunning
         await Task.detached {
             let running = steam && RosettaRuntime.steamStart(in: bottle) != nil
@@ -28,7 +28,12 @@ extension LibraryStore {
     func collectSessions() async {
         let (g, b) = (games, bottles)
         for id in await Task.detached(priority: .utility, operation: { SessionStore.collect(games: g, bottles: b) }).value {
-            sessions[id] = await Task.detached { SessionStore.load(id) }.value
+            let before = Set((sessions[id] ?? []).map(\.date)), known = sessions[id] != nil
+            let all = await Task.detached { SessionStore.load(id) }.value
+            sessions[id] = all
+            if let g = games.first(where: { $0.id == id }) {
+                for s in known ? all.filter({ !before.contains($0.date) }) : all.suffix(1) { Reports.played(s, game: g, hot: ranHot.contains(id)) }
+            }
             tune(id)
             watchUpdate(id)
         }
@@ -123,6 +128,7 @@ extension LibraryStore {
                     // 3010 (low byte 194): installed, wants a restart. 1638 (102): a newer one is there.
                     guard [0, 194, 102].contains(status) else {
                         lastError = L("Die Installation ist fehlgeschlagen (Status \(status)).")
+                        Reports.problem(.parts, game: game, code: status)
                         return
                     }
                 }
@@ -133,7 +139,7 @@ extension LibraryStore {
                 play(id)
             case .resetSettings:
                 modify(id) {
-                    $0.profile.metalFXUpscaling = false; $0.profile.metalHUD = false; $0.profile.retina = false
+                    $0.profile.metalFXUpscaling = false; $0.profile.metalHUD = false; $0.profile.retina = false; $0.profile.outOfStep = nil
                     $0.arguments = ""
                 }
                 play(id)

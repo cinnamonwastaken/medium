@@ -117,7 +117,7 @@ private struct GameLine: View {
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 16) {
-                        Text(entry.name).font(.ui(15, .semibold)).lineLimit(1)
+                        GlidingName(entry.name, on: hovering).font(.ui(15, .semibold))
                         Spacer(minLength: 0)
                         Text(value).font(.ui(14)).foregroundStyle(hovering ? .primary : .secondary).monospacedDigit().lineLimit(1).fixedSize()
                     }

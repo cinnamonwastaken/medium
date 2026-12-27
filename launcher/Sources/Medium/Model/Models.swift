@@ -119,6 +119,8 @@ struct GameProfile: Codable, Hashable {
     var retina = false
     /// 0 = no limit. Applied on top of the battery limit (the lower one wins).
     var fpsLimit = 0
+    /// Frames come whenever they are ready instead of in step with the display (rosetta/winemac, patch 0007). nil = no.
+    var outOfStep: Bool?
 }
 
 enum Paths {
@@ -186,6 +188,7 @@ extension GameProfile {
         msync = c.value(.msync, or: msync)
         retina = c.value(.retina, or: retina)
         fpsLimit = c.value(.fpsLimit, or: fpsLimit)
+        outOfStep = (try? c.decodeIfPresent(Bool.self, forKey: .outOfStep)) ?? nil
     }
 }
 

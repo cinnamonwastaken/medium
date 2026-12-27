@@ -311,7 +311,7 @@ extension LibraryStore {
         guard !closingSteam, Preferences.steamHead != .never, !PowerState.current.saveEnergy, usesRosetta, rosetta.isReady, !rosetta.needsUpdate,
               !anyGameRunning, launching.isEmpty, warming.insert(id).inserted else { return }
         defer { warming.remove(id) }
-        guard let g = games.first(where: { $0.id == id }), let b = bottle(g.bottleID), lock(entry(g)) == nil else { return }
+        guard let g = games.first(where: { $0.id == id }), !g.isMacProgram, let b = bottle(g.bottleID), lock(entry(g)) == nil else { return }
         if let app = g.steamAppID {
             guard steamInstalled[app] != nil, SteamLocal.isSignedIn(b), await startSteamQuietly(in: b, for: g) else { return }
             // One at a time: the Steam of another bottle that waited goes again.

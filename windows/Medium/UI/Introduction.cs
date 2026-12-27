@@ -90,10 +90,15 @@ public sealed class Introduction : Dialog
     {
         if ((int)step + by >= count) { Finish(); return; }
         if (step + by < 0) return;
-        if (step == Step.Reports && by > 0 && Settings.Now.CrashReports is null) ReportQuestion.Answer(false);   // passed over is a no
+        if (step == Step.Reports && by > 0) reports.Save();   // passed over is a no
         Settings.Save(false);
         step += by; Show(by > 0, true);
     }
+
+#if DEBUG
+    /// <summary>For pictures: straight to a page.</summary>
+    internal void At(string page) { step = Enum.Parse<Step>(page); Show(true, false); }
+#endif
 
     private void Show(bool forward, bool move)
     {
@@ -175,7 +180,7 @@ public sealed class Introduction : Dialog
     }
     private void Foot()
     {
-        var open = step switch { Step.Genres => T.Genres.Count == 0, Step.Tags => T.Tags.Count == 0, Step.Steam => !SteamAccount.SignedIn, Step.Reports => Settings.Now.CrashReports is null, _ => false };
+        var open = step switch { Step.Genres => T.Genres.Count == 0, Step.Tags => T.Tags.Count == 0, Step.Steam => !SteamAccount.SignedIn, Step.Reports => reports.None, _ => false };
         right.Children.Clear();
         var next = Kit.Button(step == Step.Picks ? L("Los geht’s", "Get Started") : open ? L("Jetzt nicht", "Not Now") : L("Weiter", "Continue"), null, Look.White, () => Go(1), 14);
         next.May = n => Guard.Next(Time, n);
@@ -200,7 +205,7 @@ public sealed class Introduction : Dialog
         _ => Fitting()
     };
 
-    private static Control Question(string title, string text, Control answers)
+    private static Control Question(string title, string text, Control answers, bool linked = false)
     {
         var g = new Grid { RowDefinitions = new("Auto,Auto,*"), Margin = new(0, 26, 0, 0) };
         var words = Kit.T(text, 15, FontWeight.Normal, 0.72, true).Margin(0, 8, 0, 0); words.IsVisible = text != "";
@@ -208,7 +213,8 @@ public sealed class Introduction : Dialog
         if (answers is not Scroller) { answers.Margin = new(12, 0, 12, 40); answers.VerticalAlignment = VerticalAlignment.Top; answers = new Scroller(answers).Margin(-12, 0, 0, 0); }
         answers.Margin = new(answers.Margin.Left, 26, 0, 0); answers.VerticalAlignment = answers is Scroller ? VerticalAlignment.Stretch : VerticalAlignment.Top;
         Grid.SetRow(words, 1); Grid.SetRow(answers, 2);
-        g.Children.Add(Kit.Title(title, 38).With(t => t.TextWrapping = TextWrapping.Wrap)); g.Children.Add(words); g.Children.Add(answers);
+        var head = Kit.Title(title, 38).With(t => t.TextWrapping = TextWrapping.Wrap);
+        g.Children.Add(linked ? Kit.Col(18, new LinkPicture(60), head) : head); g.Children.Add(words); g.Children.Add(answers);
         return g;
     }
     private WrapPanel Pills<V>(IEnumerable<(V Value, string Name)> all, List<V> chosen, double size)
@@ -252,12 +258,11 @@ public sealed class Introduction : Dialog
         return Question(title, "", col);
     }
 
+    private readonly ReportChoice reports = new();
     private Control Reports()
     {
-        var page = (Grid)One<bool?>(L("Hilfst du mit, Abstürze zu beheben?", "Help fix crashes?"), Settings.Now.CrashReports, v => { ReportQuestion.Answer(v == true); Foot(); }, (true, L("Berichte senden", "Send Reports"), ""), (false, L("Nein, danke", "No, Thanks"), ""));
-        var words = (TextBlock)page.Children[1]; words.IsVisible = true;
-        words.Text = ReportQuestion.What + "\n\n" + ReportQuestion.Not;
-        return page;
+        var page = reports.Choice(Foot); page.MaxWidth = 900; page.HorizontalAlignment = HorizontalAlignment.Left;
+        return Question(ReportChoice.Name, ReportChoice.Sentry, page, true);
     }
 
     private Control Hello()
@@ -279,7 +284,7 @@ public sealed class Introduction : Dialog
         var lib = Library.Now;
         var col = Kit.Col(4); col.MaxWidth = 520; col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 520;
         col.Children.Add(Kit.T(L("Auf diesem PC gefunden", "Found on this PC"), 14, FontWeight.SemiBold, 0.65).Margin(0, 0, 0, 6));
-        foreach (var s in new[] { Store.Steam, Store.Epic, Store.Gog, Store.Itch })
+        foreach (var s in new[] { Store.Steam, Store.Epic, Store.Gog, Store.Itch }.Concat(new[] { Store.Minecraft, Store.Hoyo }.Where(s => lib.Games.Any(g => g.Store == s))))
         {
             var n = lib.Games.Count(g => g.Store == s && g.Installed);
             var row = new Grid { ColumnDefinitions = new("*,Auto"), Height = 34, Opacity = n > 0 ? 1 : 0.5 };

@@ -242,7 +242,7 @@ struct ModFolder: Sendable {
 
 extension LibraryStore {
     func modFolder(_ g: Game) -> ModFolder? {
-        guard !g.exePath.isEmpty || g.steamAppID != nil else { return nil }
+        guard !g.isMacProgram, !g.exePath.isEmpty || g.steamAppID != nil else { return nil }
         let exe = URL(filePath: g.exePath).deletingLastPathComponent()
         let root = g.steamAppID.flatMap { steamInstalled[$0]?.installDir } ?? exe
         guard FileManager.default.fileExists(atPath: root.path) else { return nil }

@@ -73,8 +73,8 @@ struct LaunchView: View {
                         .transition(.opacity)
                         if ControllerMonitor.hasPad {
                             HStack(spacing: 26) {
-                                if !store.family.isOn { PadHint(key: .confirm, text: L("Steam zeigen")) }
-                                PadHint(key: .mark, text: L("Start abbrechen"))
+                                if !store.family.isOn { PadHint(key: .confirm, text: L("Steam zeigen")) { PadInput.shared.click($0) } }
+                                PadHint(key: .mark, text: L("Start abbrechen")) { PadInput.shared.click($0) }
                             }
                             .transition(.opacity)
                         }

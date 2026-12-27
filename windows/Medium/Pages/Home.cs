@@ -12,7 +12,7 @@ public static class Tiles
     public static Tap Cover(Game g, double width = 150)
     {
         var art = Kit.Art(g, false, width, width * 1.5, 12);
-        var body = Kit.Col(9, art, Kit.T(g.Name, 13, FontWeight.SemiBold, 0.9).With(t => { t.Width = width; t.TextTrimming = TextTrimming.CharacterEllipsis; }));
+        var body = Kit.Col(9, art, new GlidingName(g.Name, 13, FontWeight.SemiBold, 0.9, width));
         if (!g.Installed && g.Owned) art.Opacity = 0.62;
         return new Tap(body, Look.Picture, () => MainWindow.Now.Open(Library.Now[g.Id] ?? g)) { Game = g };
     }
@@ -21,7 +21,7 @@ public static class Tiles
         var g = Library.Now.Steam(i.Id) ?? i.Game with { Wide = i.Header };
         var price = Kit.Row(8, Kit.T(g.Owned ? L("In deiner Mediathek", "In your library") : i.PriceText, 12.5, FontWeight.SemiBold, 0.75));
         if (!g.Owned && i.Price is { Discount: > 0 } p) { price.Children.Insert(0, Percent(p.Discount)); if (p.Before is not null) price.Children.Add(Old(p.Before)); }
-        var body = Kit.Col(7, Kit.Art(g, true, width, width * 215 / 460, 12), Kit.T(i.Name, 13.5, FontWeight.SemiBold).With(t => t.Width = width), price);
+        var body = Kit.Col(7, Kit.Art(g, true, width, width * 215 / 460, 12), new GlidingName(i.Name, 13.5, FontWeight.SemiBold, 1, width), price);
         body.Spacing = 5; price.Height = 20;
         return new Tap(body, Look.Picture, () => MainWindow.Now.Open(Library.Now[g.Id] ?? g)) { Game = g };
     }
@@ -198,6 +198,7 @@ public sealed class HomePage : Page
         var parts = new List<string>();
         if (g.LastPlayed is { } t) parts.Add(Ago(t, DateTime.Now));
         if (g.Minutes > 0) parts.Add(Played(g.Minutes));
+        if (g.Shared) parts.Add(L("Aus deiner Steam-Familie", "From your Steam family"));
         return parts.Count > 0 ? string.Join(" · ", parts) : g.Installed ? L("Noch nicht gespielt", "Not played yet") : L("Nicht installiert", "Not installed");
     }
     public static (string Name, string Icon) PlayWord(Game g) => Launcher.Now is { Starting: true, Running: { } r } && r.Id == g.Id ? (L("Startet …", "Starting…"), "play.fill") : Launcher.Now.Runs(g) ? (L("Läuft", "Running"), "play.fill")

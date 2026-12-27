@@ -143,7 +143,7 @@ final class PhoneLink {
         case "play":
             guard let e = entry(m, store) else { return }
             if store.playLock(e) != nil { return send(note("parents"), l) }
-            guard store.canRunWindows else { return send(note(RosettaError.notInstalled.localizedDescription), l) }
+            guard store.canRunWindows || store.games.first(where: { $0.id == e.gameID })?.isMacProgram == true else { return send(note(RosettaError.notInstalled.localizedDescription), l) }
             store.play(e)
         case "install":
             guard let e = entry(m, store), let app = e.appID else { return }

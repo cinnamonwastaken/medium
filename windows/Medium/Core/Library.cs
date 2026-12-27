@@ -35,6 +35,7 @@ public sealed class Library
     public event Action? Changed;
 
     private List<Game> owned = Paths.Load<List<Game>>(Paths.File("steam-owned.json")) ?? [];
+    private List<Game> family = Paths.Load<List<Game>>(Paths.File("steam-family.json")) ?? [];
     private List<Game> found = [];
     private Dictionary<string, bool> there = [];
     /// <summary>With the hidden ones: a hidden game must not be offered for sale.</summary>
@@ -86,13 +87,15 @@ public sealed class Library
             owned = fresh;
             Paths.Save(Paths.File("steam-owned.json"), owned);
             Rebuild();
+            // Without an answer the last list stays.
+            if (await SteamAccount.Family() is { } lent && SteamAccount.SignedIn && SteamAccount.User == who && mine == taken) { family = lent; Paths.Save(Paths.File("steam-family.json"), family); Rebuild(); }
         }
     }
-    public void ForgetOwned() { owned = []; Rebuild(); }
+    public void ForgetOwned() { owned = family = []; Rebuild(); }
 
     private void Rebuild()
     {
-        var mine = SteamAccount.SignedIn || !OperatingSystem.IsWindows() ? owned : [];
+        var mine = SteamAccount.SignedIn || !OperatingSystem.IsWindows() ? [.. owned, .. family.ExceptBy(owned.Select(o => o.Id), g => g.Id)] : new List<Game>();
         had = [.. found.Concat(mine).Select(g => g.Id)];
         var next = Merge(found, mine, Mine, e => there.TryGetValue(e, out var yes) ? yes : there[e] = File.Exists(e));
         var same = Loaded && next.SequenceEqual(Games);
@@ -105,7 +108,7 @@ public sealed class Library
         var all = new Dictionary<string, Game>();
         foreach (var g in found) all.TryAdd(g.Id, g);
         foreach (var o in owned)
-            all[o.Id] = all.TryGetValue(o.Id, out var here) ? here with { Minutes = Math.Max(here.Minutes, o.Minutes), LastPlayed = Later(here.LastPlayed, o.LastPlayed) } : o;
+            all[o.Id] = all.TryGetValue(o.Id, out var here) ? here with { Minutes = Math.Max(here.Minutes, o.Minutes), LastPlayed = Later(here.LastPlayed, o.LastPlayed), Shared = o.Shared } : o;
         foreach (var o in notes.Own)
             all[o.Id] = new Game { Id = o.Id, Name = o.Name, Store = Store.Own, Installed = (exists ?? File.Exists)(o.Exe), Exe = o.Exe, Arguments = o.Arguments, WorkingFolder = o.Work, Folder = Path.GetDirectoryName(o.Exe) };
         var hidden = notes.Hidden.ToHashSet();
@@ -142,6 +145,7 @@ public sealed class Library
     public Game? Steam(int id) => this[$"steam:{id}"];
     /// <summary>Also true for a hidden game.</summary>
     public bool Has(int id) => had.Contains($"steam:{id}");
+    internal static bool Below(string path, string folder) => path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
     public bool IsFavorite(Game g) => Mine.Favorites.Contains(g.Id);
     public void Keep(string friend, bool on) { Mine.Friends.Remove(friend); if (on) Mine.Friends.Insert(0, friend); SaveNotes(); Changed?.Invoke(); }
     public bool IsWished(int id) => Mine.Wishes.Contains(id);
@@ -268,9 +272,16 @@ public sealed partial class Launcher
     public async Task<string?> Play(Game g)
     {
         coming = g.Id;
-        try { return await Begin(g); } finally { coming = null; }
+        try
+        {
+            var wrong = await Begin(g);
+            if (wrong is { Length: > 0 }) Reports.Problem(missing ? "The game's program is gone" : "A game could not be started", g, failure);
+            return wrong;
+        }
+        finally { coming = null; failure = null; missing = false; }
     }
-    private string? coming;
+    private string? coming, failure;
+    private bool missing;
     /// <summary>The game runs, or is on its way.</summary>
     public bool Holds(Game g) => Running?.Id == g.Id || coming == g.Id;
     private async Task<string?> Begin(Game g)
@@ -284,16 +295,20 @@ public sealed partial class Launcher
             if (g.Store == Store.Steam) { coming = g.Id; Hush.Begin(() => coming == g.Id || Running?.Id == g.Id && Starting); }
             if (g.Link is null || !Opener.Open(g.Link)) return Text.L($"{g.Store.Title()} ließ sich nicht öffnen. Ist es installiert?", $"{g.Store.Title()} could not be opened. Is it installed?");
         }
+        else if (g is { Store: Store.Minecraft, Exe: null, Link: { } app })
+        {
+            if (!await Task.Run(() => Opener.App(app))) return Text.L("Windows konnte Minecraft nicht starten.", "Windows could not start Minecraft.");
+        }
         else
         {
-            if (g.Exe is not { } exe || !await Task.Run(() => File.Exists(exe))) return Text.L("Das Programm ist nicht mehr da. Vielleicht wurde es verschoben oder gelöscht.", "The program is gone. Maybe it was moved or deleted.");
+            if (g.Exe is not { } exe || !await Task.Run(() => File.Exists(exe))) { missing = true; return Text.L("Das Programm ist nicht mehr da. Vielleicht wurde es verschoben oder gelöscht.", "The program is gone. Maybe it was moved or deleted."); }
             try
             {
                 // A drive that wakes up or Windows' own question may take a while: the window must not stand still.
                 fresh = await Task.Run(() => Boost.Plainly(() => Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(exe) ?? "" })));
             }
             catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return ""; }   // the user said no to Windows' question
-            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("play", e.Message); return Text.L("Windows konnte das Spiel nicht starten: ", "Windows could not start the game: ") + e.Message; }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("play", e.Message); failure = $"{e.GetType().Name}: {e.Message}"; return Text.L("Windows konnte das Spiel nicht starten: ", "Windows could not start the game: ") + e.Message; }
         }
         Settle(); Boost.End();   // the game before this one keeps its time
         process?.Dispose(); process = fresh;
@@ -321,7 +336,7 @@ public sealed partial class Launcher
     private async Task Watch(Game g, CancellationToken stop)
     {
         // A store may update the game first: three minutes until Medium stops waiting.
-        int missing = 0, looks = 0;
+        int missing = 0, looks = 0; var ran = 0L;
         try
         {
             while (true)
@@ -333,7 +348,7 @@ public sealed partial class Launcher
                 if (Starting && alive) { Starting = false; looked = saved = now; Boost.Begin(); Changed?.Invoke(); }
                 else if (Starting && now - began > 180_000) break;
                 // A PC that slept did not play: one look never counts for more than ten seconds.
-                else if (alive) { played += TimeSpan.FromMilliseconds(Math.Min(now - looked, 10_000)); looked = now; }
+                else if (alive) { var more = Math.Min(now - looked, 10_000); played += TimeSpan.FromMilliseconds(more); ran += more; looked = now; }
                 // A game often starts more programs in its first half minute; later a look now and then is enough.
                 if (alive && (looks < 15 || looks % 15 == 0)) await Task.Run(() => Boost.Lift(g, Programs(g)), stop);
                 if (alive) looks++;
@@ -348,6 +363,10 @@ public sealed partial class Launcher
         }
         catch (OperationCanceledException) { return; }
         Settle();
+        int? code = null;
+        try { if (process is { HasExited: true } p) code = p.ExitCode; } catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+        if (Starting) Reports.Problem(g.Store == Store.Own ? "A game did not start" : "The store did not start the game", g, null, code);
+        else if (ran < 20_000 && code is { } c && c != 0) Reports.Problem("A game ended right away", g, null, c);
         process?.Dispose(); process = null;
         Running = null; Starting = false;
         Boost.End();
@@ -425,6 +444,7 @@ public sealed partial class Launcher
     {
         var found = new List<int>();
         // The user's own programs may lie in a folder with others, e.g. Downloads: there only the program itself counts, and what started after it.
+        if (g.Store == Store.Minecraft) { Crafts(found, g.Folder); return found; }
         if ((g.Store == Store.Own ? g.Exe : g.Folder) is not { Length: > 3 } place) return found;
         var root = g.Store == Store.Own ? Path.GetFullPath(place) : Path.GetFullPath(place).TrimEnd('\\') + "\\";
         var beside = Path.GetDirectoryName(root) + "\\";
@@ -432,6 +452,15 @@ public sealed partial class Launcher
             using (p) if (Program(p.Id) is { } path && (g.Store != Store.Own ? path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
                 : path.Equals(root, StringComparison.OrdinalIgnoreCase) || path.StartsWith(beside, StringComparison.OrdinalIgnoreCase) && Fresh(p))) found.Add(p.Id);
         return found;
+    }
+
+    /// <summary>The launcher and the game it starts, which runs on a Java of its own in .minecraft or in the launcher's folder for Store programs.</summary>
+    private static void Crafts(List<int> found, string? folder)
+    {
+        var own = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft") + "\\";
+        const string kept = @"\Packages\Microsoft.4297127D64EC6_";
+        foreach (var p in Process.GetProcesses())
+            using (p) if (Program(p.Id) is { } path && (folder is { Length: > 3 } && Library.Below(path, folder) || path.StartsWith(own, StringComparison.OrdinalIgnoreCase) || path.Contains(kept, StringComparison.OrdinalIgnoreCase))) found.Add(p.Id);
     }
 
     private bool Fresh(Process p) { try { return p.StartTime >= launched; } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } }

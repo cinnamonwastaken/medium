@@ -123,7 +123,7 @@ public sealed class SettingsPage : Page
         var signed = SteamAccount.SignedIn;
         Add(Kit.Line("Steam", signed ? L($"Verbunden als {S.SteamAccount}. {Found(Store.Steam)}.", $"Connected as {S.SteamAccount}. {Found(Store.Steam)}.") : Found(Store.Steam),
             signed ? Kit.Button(L("Trennen", "Disconnect"), null, Look.Soft, () => { SteamAccount.SignOut(); lib.ForgetOwned(); Show(); }, 13) : Kit.Button(L("Verbinden", "Connect"), "qrcode", Look.Soft, () => Window.Show(new SteamSignIn()), 13)));
-        foreach (var (s, home) in new[] { (Store.Epic, "https://store.epicgames.com"), (Store.Gog, "https://www.gog.com"), (Store.Itch, "https://itch.io") })
+        foreach (var (s, home) in new[] { (Store.Epic, "https://store.epicgames.com"), (Store.Gog, "https://www.gog.com"), (Store.Itch, "https://itch.io"), (Store.Minecraft, "https://www.minecraft.net"), (Store.Hoyo, "https://hoyoplay.hoyoverse.com") })
             Add(Kit.Line(s.Title(), Found(s), Kit.Button(L("Website", "Website"), "globe", Look.Soft, () => Opener.Open(home), 13)));
         Add(Kit.Line(L("Eigene Programme", "Your own programs"), lib.Mine.Own.Count == 0 ? L("Jedes Spiel mit einer .exe geht.", "Any game with an .exe works.") : lib.Mine.Own.Count == 1 ? L("1 Programm", "1 program") : L($"{lib.Mine.Own.Count} Programme", $"{lib.Mine.Own.Count} programs"), Kit.Button(L("Hinzufügen", "Add"), "plus", Look.Soft, Pick.Program, 13)),
             Kit.Line(L("Neu suchen", "Search again"), L("Medium macht das auch von selbst, wenn du zurückkommst.", "Medium also does this by itself when you come back."), Kit.Button(L("Suchen", "Search"), "arrow.clockwise", Look.Soft, async () => { await lib.Refresh(true); if (Topic == "stores") Show(); }, 13)));
@@ -257,7 +257,9 @@ public sealed class SettingsPage : Page
                 if (Topic == "general") Show(false);
                 if (answered && Updater.Found is { } r && Window.Page == this) Window.Show(new UpdateOffer(r));
             }, 13), name => BlankDisc.Small(name, () => Window.Show(new BlankDisc()))));
-        Add(Kit.Line(L("Absturzberichte senden", "Send crash reports"), L("Wo im Programm es passiert ist, die Version und dein System. Ohne Namen, Spiele oder Konto.", "Where in the program it happened, the version and your system. No names, games or account."), Kit.Switch(S.CrashReports == true, on => { S.CrashReports = on; Settings.Save(false); Reports.Follow(on); })));
+        if (InstallOffer.Fits) Add(Kit.Line(L("Medium installieren", "Install Medium"), L("Mit Symbol auf dem Desktop und im Startmenü.", "With an icon on the desktop and in the Start menu."), Kit.Button(L("Installieren", "Install"), null, Look.Soft, InstallOffer.Now, 13)));
+        Add(Kit.Line(L("Berichte an den Entwickler", "Reports to the developer"), ReportChoice.Summary, Kit.Button(L("Auswählen", "Choose"), null, Look.Soft, () => Window.Show(new ReportSettings(new(), () => { if (Topic == "general") Show(false); })), 13)));
+        Add(Kit.Line(L("Problem melden", "Report a problem"), L("Sag, was nicht klappt. Geht auch, wenn Berichte aus sind.", "Say what doesn’t work. Also possible while reports are off."), Kit.Button(L("Melden", "Report"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
         Add(Kit.Line(L("Neuigkeiten", "What’s New"), L("Was mit jeder Version dazugekommen ist.", "What came with each version."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Window.Show(new NewsDialog(L("Neuigkeiten", "What’s New"), Medium.News.All)), 13)));
         if (Updater.Found is { } found) Add(Kit.Line(L($"Medium {found.Version} ist da", $"Medium {found.Version} is here"), Size(found.Size), Kit.Button(L("Aktualisieren", "Update"), "arrow.down.circle", Look.Soft, () => Updater.Install(found), 13)));
     }

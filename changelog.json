@@ -1,6 +1,89 @@
 {
  "versions": [
   {
+   "version": "1.6.0",
+   "date": "2026-12-27",
+   "items": [
+    {
+     "icon": "waveform.path",
+     "en": [
+      "Games in step with your display",
+      "On the Mac, games now show their frames evenly and no longer draw ones nobody sees. You can switch it off for each game."
+     ],
+     "de": [
+      "Spiele im Takt des Bildschirms",
+      "Auf dem Mac zeigen Spiele ihre Bilder jetzt gleichmäßig und zeichnen keine mehr, die niemand sieht. Pro Spiel abschaltbar."
+     ]
+    },
+    {
+     "icon": "internaldrive",
+     "en": [
+      "Medium moves in on Windows",
+      "Install it with Medium-Setup.exe and get an icon on the desktop. Updates then always land in the same place."
+     ],
+     "de": [
+      "Medium zieht bei Windows ein",
+      "Mit Medium-Setup.exe installiert, bekommt Medium ein Symbol auf dem Desktop. Updates landen dann immer am selben Ort."
+     ]
+    },
+    {
+     "icon": "cube",
+     "en": [
+      "Minecraft and HoYoPlay",
+      "On Windows, Medium finds Minecraft, Genshin Impact and other HoYoPlay games by itself. On the Mac it starts Minecraft and other Mac apps."
+     ],
+     "de": [
+      "Minecraft und HoYoPlay",
+      "Unter Windows findet Medium Minecraft, Genshin Impact und andere Spiele aus HoYoPlay von selbst. Auf dem Mac startet es Minecraft und andere Mac-Programme."
+     ]
+    },
+    {
+     "icon": "person.2",
+     "en": [
+      "Games from your Steam family",
+      "What your Steam family shares with you now stands in your library."
+     ],
+     "de": [
+      "Spiele aus deiner Steam-Familie",
+      "Was deine Steam-Familie mit dir teilt, steht jetzt in deiner Bibliothek."
+     ]
+    },
+    {
+     "icon": "arrow.left.arrow.right",
+     "en": [
+      "Long names, in full",
+      "Rest the pointer on a game and a long name glides past."
+     ],
+     "de": [
+      "Lange Namen, ganz",
+      "Bleib mit dem Zeiger auf einem Spiel, und ein langer Name gleitet vorbei."
+     ]
+    },
+    {
+     "icon": "computermouse",
+     "en": [
+      "Controller commands, with the mouse too",
+      "The commands at the bottom of the window can now be clicked."
+     ],
+     "de": [
+      "Controller-Befehle, auch mit der Maus",
+      "Die Befehle unten im Fenster lassen sich jetzt anklicken."
+     ]
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "You decide what Medium reports",
+      "One page shows exactly what may go to Sentry, where it is kept and what is never included. Everything is off until you say yes, and you can report a problem yourself."
+     ],
+     "de": [
+      "Du bestimmst, was Medium meldet",
+      "Eine Seite zeigt genau, was an Sentry gehen darf, wo es liegt und was nie dabei ist. Alles ist aus, bis du Ja sagst, und du kannst ein Problem auch selbst melden."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.5.0",
    "date": "2026-12-26",
    "items": [

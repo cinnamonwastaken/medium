@@ -59,11 +59,20 @@ public sealed class Settings
     /// <summary>What paired phones know this PC by.</summary>
     public string PhoneId { get; set; } = "";
     public bool LookForUpdates { get; set; } = true;
+    /// <summary>Asked whether Medium should be installed.</summary>
+    public bool InstallAsked { get; set; }
     public DateTime? LookedForUpdates { get; set; }
     /// <summary>A version the user does not want to be asked about.</summary>
     public string SkippedUpdate { get; set; } = "";
     /// <summary>Whether crash reports may be sent; null: not asked yet.</summary>
     public bool? CrashReports { get; set; }
+    /// <summary>Starts that fail, updates that break off; with ReportNames also which game of Steam it was.</summary>
+    public bool ReportProblems { get; set; }
+    public bool ReportNames { get; set; }
+    /// <summary>Asked about all kinds; before 1.6.0 there were only crashes.</summary>
+    public bool ReportKindsAsked { get; set; }
+    /// <summary>Whoever once said no is not asked again.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool ReportsAnswered => ReportKindsAsked;
     public double Width { get; set; } = 1240;
     public double Height { get; set; } = 800;
     public bool Maximized { get; set; }

@@ -1,6 +1,6 @@
 # Privacy
 
-Medium has no server, no account of its own, no statistics, and sends [crash reports](#crash-reports) only after you say yes. It talks to the stores directly, and to GitHub to look for updates.
+Medium has no server, no account of its own, no statistics, and sends [reports to the developer](#crash-reports) only after you say yes. It talks to the stores directly, and to GitHub to look for updates.
 
 > For Medium for Windows every request is listed in [windows/docs/privacy.md](windows/docs/privacy.md). This page is about the Mac edition.
 
@@ -12,7 +12,7 @@ Medium has no server, no account of its own, no statistics, and sends [crash rep
 | The Steam number of a game | CheapShark | lowest price so far; its offer link opens only on your click |
 | Nothing but the request itself | European Central Bank | exchange rates, at most twice a day; the country chosen under Settings → General goes only to Steam |
 | Nothing but the request itself (the program calls itself "Medium") | GitHub | at most once a day (and when you press "Look now"), for `medium-update.json`; the new version only when you press "Update". No version number and no id go along. From 1.0.4 on |
-| A crash report | Sentry (EU) | only if you said yes, after a crash |
+| A report to the developer | Sentry (EU) | only the kinds you said yes to, when one of them happens, or when you send one yourself |
 | Invitations you send | Steam | only when you press the button |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
 | Your IP address | every server asked | unavoidable |
@@ -29,12 +29,19 @@ Medium has no server, no account of its own, no statistics, and sends [crash rep
 
 ## Crash reports
 
-Off until you say yes. From 1.4.0 (Android 0.7.0) on Medium asks once, from 1.5.0 on in the introduction (Mac and Windows); the switch is under Settings → General (Android: Settings).
+And other reports to the developer. All of them are off until you say yes. From 1.6.0 on Medium for Mac and Windows shows once, after the update or in the introduction, exactly what each kind contains; you choose each on its own, and can change it under Settings → General at any time. Closing the question without an answer means no. Medium for Android knows only the first kind (Settings).
 
-- **When:** only when Medium itself crashes (on Windows also when an error is caught). Not for games.
-- **What:** where in the program it happened, the kind of error, Medium's version, the system's version, the computer's or phone's model, the time.
-- **What not:** names, games, the Steam account, pictures of the screen, what you did before. Quoted texts, paths, links, addresses and long numbers are taken out of error messages before anything leaves.
-- **Where:** [Sentry](https://sentry.io), on servers in the EU. As with every request the server sees your IP address; the projects are set not to keep it.
+| Kind | What is in it |
+| --- | --- |
+| Crashes of Medium | which error and where in the program, Medium's and the system's version, the Mac's or phone's model, the time |
+| When something doesn't work | what failed (a start, an installation, an update; on the Mac also when Medium hangs), the error code and message. Mac: error lines of Wine and DXMT from the game's log, Medium's last steps from a fixed list, chip, memory, display rate, power and heat. Windows: the game's store |
+| How smoothly games run (Mac) | after each round: frame rate, slowest 1 %, stutters, length, the game's settings in Medium, graphics interface, chip, memory, display rate, power and heat |
+| Which game it's about | name and Steam number along with the kinds above, only for games from Steam |
+
+- **A problem you report yourself** goes out when you press "Send Report", also when everything else is off. It holds what you chose and wrote, the name of a Steam game, its settings, last measurements and error lines.
+- **Never:** your name, your Steam account, passwords, folders, files, pictures of the screen. Quoted texts, paths, links, addresses and long numbers are taken out of messages before anything leaves.
+- **Where:** [Sentry](https://sentry.io), a service that collects error reports for developers, on servers in the EU. [Sentry keeps](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) errors for at most 90 days and measurements for 30.
+- **Who:** the developer of Medium. As with every request the server sees your IP address; it is not part of the report, and the projects are set not to keep it.
 
 ## The Android app
 

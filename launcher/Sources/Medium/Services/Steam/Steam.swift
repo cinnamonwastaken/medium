@@ -9,6 +9,8 @@ struct SteamApp: Identifiable, Codable, Hashable {
     var lastPlayed: Date?
     /// In the last two weeks; nil when Steam said nothing.
     var recentMinutes: Int?
+    /// Somebody of the Steam family owns it and lends it. nil: a game of one's own.
+    var isShared: Bool?
     var id: Int { appID }
 
     var headerURL: URL { URL(string: "https://cdn.cloudflare.steamstatic.com/steam/apps/\(appID)/header.jpg")! }

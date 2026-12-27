@@ -169,3 +169,20 @@ func loaderIsMarkedAsGameAndStaysSigned() throws {
     }
     #expect(!RosettaRuntime.swapIn(dir.appending(path: "none"), for: target))
 }
+
+@Test @MainActor func macProgramsAreFoundOnceAndKnowTheirGame() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir.appending(path: "Minecraft.app"), withIntermediateDirectories: true)
+    #expect(MacPrograms.found(in: [dir], but: []).map(\.name) == ["Minecraft"])
+    #expect(MacPrograms.found(in: [dir], but: ["Minecraft.app"]).isEmpty)
+    let app = "/Applications/Minecraft.app", java = "/Users/a/Library/Application Support/minecraft/runtime/x/bin/java"
+    #expect(MacPrograms.belongs(app + "/Contents/MacOS/launcher", to: app, home: "/Users/a") && MacPrograms.belongs(java, to: app, home: "/Users/a"))
+    #expect(!MacPrograms.belongs("/Applications/Minecraft.app2/x", to: app, home: "/Users/a") && !MacPrograms.belongs(java, to: "/Applications/Other.app", home: "/Users/a"))
+}
+
+@Test func everySettingOfAGameSurvivesARestart() throws {
+    var p = GameProfile()
+    p.outOfStep = true; p.fpsLimit = 40; p.retina.toggle(); p.metalHUD.toggle()
+    #expect(try JSONDecoder().decode(GameProfile.self, from: JSONEncoder().encode(p)) == p)
+}

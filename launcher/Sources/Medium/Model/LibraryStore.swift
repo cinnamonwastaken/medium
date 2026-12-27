@@ -51,6 +51,8 @@ final class LibraryStore {
     var lastError: String?
 
     // Steam
+    /// Lent by the Steam family; not part of `steamOwned`, so that numbers and comparisons stay one's own.
+    var steamFamily: [SteamApp] = [] { didSet { if steamFamily != oldValue { updateCatalog() } } }
     var steamOwned: [SteamApp] = [] { didSet { if steamOwned != oldValue { updateCatalog() } } }
     /// Finished installs only; what is still loading is in `steamDownloads` (Downloads.swift).
     var steamInstalled: [Int: InstalledSteamApp] = [:] { didSet { if steamInstalled != oldValue { updateCatalog() } } }
@@ -197,6 +199,7 @@ final class LibraryStore {
         } catch {
             // Not saved here: the next save writes a new file, the copy keeps the old one.
             let copy = keepCopy(of: url)
+            Reports.problem(.library, error)
             bottles = [Bottle(name: "Standard")]
             if let copy { lastError = L("Die Mediathek konnte nicht gelesen werden. Die alte Datei liegt als „\(copy)“ im Medium-Ordner.") }
         }
@@ -217,7 +220,7 @@ final class LibraryStore {
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
             try enc.encode(LibrarySnapshot(games: games, bottles: bottles, collections: collections, starred: starred)).write(to: Paths.library, options: .atomic)
-            for g in games {
+            for g in games where !g.isMacProgram {
                 // Every change of any game comes by here: only what is different goes to the disk.
                 let text = ProfileEnvironment.toml(g.profile, exeName: g.exeName), file = Paths.profiles.appending(path: "\(g.exeName).toml")
                 guard writtenProfiles[file] != text else { continue }
@@ -225,6 +228,7 @@ final class LibraryStore {
                 writtenProfiles[file] = text
             }
         } catch {
+            Reports.problem(.library, error)
             lastError = L("Die Mediathek konnte nicht gesichert werden: \(error.localizedDescription)")
         }
     }
@@ -423,6 +427,7 @@ final class LibraryStore {
 
     func play(_ id: Game.ID) {
         guard let game = games.first(where: { $0.id == id }), !isRunning(id), !launching.contains(id), isAllowed(entry(game), toPlay: true, then: { [weak self] in self?.play(id) }) else { return }
+        if game.isMacProgram { startOnMac(game); return }
         guard let bottle = bottle(game.bottleID) else {
             lastError = L("Die Flasche dieses Spiels fehlt. Wähle in den Spieleinstellungen eine andere.")
             return
@@ -432,6 +437,8 @@ final class LibraryStore {
             lastError = L("„\(game.name)“ wird noch geladen.")
             return
         }
+        Trail.step(.play)
+        Reports.way = "\(backend)"
         diagnoses[id] = nil; lastExit[id] = nil
         ranHot.remove(id)
         cooled[id] = nil
@@ -457,6 +464,7 @@ final class LibraryStore {
                 launching.remove(id)
                 modify(id) { $0.lastResult = .failed(error.localizedDescription) }
                 if usesRosetta { await diagnose(id) }
+                Reports.problem(.start, error, game: game, cause: diagnoses[id]?.fix, log: await recentLog(id))
                 if diagnoses[id]?.fix == nil { lastError = error.localizedDescription }
             }
         }
@@ -494,6 +502,7 @@ final class LibraryStore {
         guard game.steamAppID != nil else { track(p, id: game.id); return }
         // The process is the Steam client, not the game: Steam's log says when the game runs.
         steamStarts[game.id] = .now
+        Trail.step(.steamStarts)
         steamRequest[bottle.id] = ["-silent", "-applaunch", String(game.steamAppID ?? 0)]
         watchSteam(expecting: 200)
     }
@@ -573,17 +582,29 @@ final class LibraryStore {
             if t.timeIntervalSinceNow < -45, !slowStarts.contains(g.id) { slowStarts.insert(g.id) }
             if t.timeIntervalSinceNow < -240 {
                 steamStarts[g.id] = nil; slowStarts.remove(g.id); launching.remove(g.id); steamRequest[g.bottleID] = nil
+                Task { Reports.problem(.steam, game: g, log: await recentLog(g.id)) }
                 modify(g.id) { $0.lastResult = .failed(L("Steam hat das Spiel nicht gestartet. Öffne das Fenster von Steam: Oft wartet dort eine Frage.")) }
             }
         }
     }
 
+    /// What the last start wrote.
+    func recentLog(_ id: Game.ID) async -> String {
+        guard let g = games.first(where: { $0.id == id }) else { return "" }
+        let url = logURL(g), from = logStart[id] ?? 0
+        return await Task.detached { LogDoctor.tail(of: url, from: from) }.value
+    }
+
     private func gameEnded(_ id: Game.ID, ran: TimeInterval, failed: String?, exitCode: Int32? = nil) async {
         keepAwake()
+        Trail.step(failed == nil ? .gameEnds : .crashed)
         lastExit[id] = exitCode
         if failed == nil, ran > 60 { mended.remove(id) }
         if let failed, let g = games.first(where: { $0.id == id }) {
             await diagnose(id, exitCode: exitCode)
+            if exitCode != nil && exitCode != 0 || diagnoses[id] != nil || g.steamAppID == nil {
+                Reports.problem(.ended, game: g, code: exitCode, cause: diagnoses[id]?.fix, log: await recentLog(id))
+            }
             if await repair(id) { return }
             // A quick look and quit is not a failure; only call it one when a log agrees.
             if g.steamAppID == nil || diagnoses[id] != nil || exitCode.map({ $0 != 0 }) == true { modify(id) { $0.lastResult = .failed(failed) } }
@@ -643,6 +664,7 @@ final class LibraryStore {
         Task { try? await Task.sleep(for: .seconds(8)); if !running.isEmpty || !steamRunning.isEmpty { ArtworkCache.shared.makeRoom() } }
         keepAwake()
         noteHeat()
+        Trail.step(.gameRuns)
         guard thermalObserver == nil else { return }
         thermalObserver = NotificationCenter.default.addObserver(
             forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -680,6 +702,7 @@ final class LibraryStore {
     /// Ends this game only; Steam, its downloads and other games go on.
     func stop(_ id: Game.ID) {
         guard isRunning(id), let g = games.first(where: { $0.id == id }), let b = bottle(g.bottleID) else { return }
+        if g.isMacProgram { stopping.insert(id); MacPrograms.running(g).forEach { $0.terminate() }; return }   // asked as with ⌘Q, so it can save first
         stopping.insert(id)
         resume(id)   // a frozen program cannot end
         if usesRosetta {

@@ -26,7 +26,7 @@ public sealed class FakeRegistry : IRegistry
 {
     public Dictionary<string, Dictionary<string, string>> All { get; } = [];
     public string? Text(string root, string key, string name) => All.GetValueOrDefault($@"{root}\{key}")?.GetValueOrDefault(name);
-    public IReadOnlyList<string> Keys(string root, string key) => [.. All.Keys.Where(k => k.StartsWith($@"{root}\{key}\")).Select(k => k.Split('\\')[^1])];
+    public IReadOnlyList<string> Keys(string root, string key) => [.. All.Keys.Where(k => k.StartsWith($@"{root}\{key}\")).Select(k => k[(root.Length + key.Length + 2)..].Split('\\')[0]).Distinct()];
 }
 
 public class VdfTests
@@ -97,6 +97,25 @@ public class OtherStoreTests : InFolder
         r.All[@"HKLM\SOFTWARE\WOW6432Node\GOG.com\Games\2"] = new() { ["gameName"] = "Add-on", ["path"] = Dir, ["exe"] = exe, ["dependsOn"] = "1" };
         var g = Assert.Single(Scan(r).Gog());
         Assert.True(g.Installed); Assert.Equal("-a \"b c\"", g.Arguments);
+    }
+    [Fact] public void Hoyoplay_games_come_from_every_number_and_only_when_they_are_there()
+    {
+        var exe = Put("Genshin Impact game/GenshinImpact.exe", "x"); var r = new FakeRegistry(); const string hyp = @"HKCU\Software\Cognosphere\HYP\";
+        r.All[hyp + @"1_0\hk4e_global"] = new() { ["GameInstallPath"] = Path.GetDirectoryName(exe)! };
+        r.All[hyp + @"1_2\hk4e_global"] = new() { ["GameInstallPath"] = Path.GetDirectoryName(exe)! };
+        r.All[hyp + @"1_0\nap_global"] = new() { ["GameInstallPath"] = Dir };   // not loaded yet
+        r.All[hyp + @"1_0\unknown"] = new() { ["GameInstallPath"] = Dir };
+        var g = Assert.Single(Scan(r).Hoyo());
+        Assert.Equal(("hoyo:hk4e_global", "Genshin Impact", exe), (g.Id, g.Name, g.Exe));
+    }
+    [Fact] public void Minecraft_from_the_store_starts_by_the_name_in_its_manifest()
+    {
+        Put("mc/AppxManifest.xml", """<Package xmlns="http://x"><Applications><Application Id="Minecraft" Executable="a.exe"/></Applications></Package>"""); var r = new FakeRegistry();
+        const string all = @"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\";
+        r.All[all + "Microsoft.4297127D64EC6_2.1.0.0_x64__8wekyb3d8bbwe"] = new() { ["PackageRootFolder"] = Path.Combine(Dir, "mc") };
+        r.All[all + "Microsoft.Other_1.0.0.0_x64__8wekyb3d8bbwe"] = new() { ["PackageRootFolder"] = Dir };
+        var g = Assert.Single(Scan(r).Minecraft());
+        Assert.Equal(@"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft", g.Link); Assert.Null(StoreScan.AppOf("<a")); Assert.Null(StoreScan.AppOf("""<P><Application Id="a b&quot;"/></P>"""));
     }
     [Fact] public void Itch_reads_receipts_and_finds_the_program()
     {
@@ -330,6 +349,14 @@ public class AccountTests
     {
         var g = Assert.Single(SteamAccount.ParseOwned(JsonNode.Parse("""{"response":{"games":[{"appid":620,"name":"Portal 2","playtime_forever":60,"rtime_last_played":1700000000},{"appid":0,"name":"x"},{"appid":5}]}}"""))!);
         Assert.Equal((60, 2023, false), (g.Minutes, g.LastPlayed!.Value.Year, g.Installed));
+    }
+    [Fact] public void Family_games_are_only_what_others_lend()
+    {
+        Assert.Equal("12345", SteamAccount.ParseFamily(JsonNode.Parse("""{"response":{"family_groupid":"12345"}}"""))); Assert.Null(SteamAccount.ParseFamily(JsonNode.Parse("""{"response":{"family_groupid":"0"}}""")));
+        var g = Assert.Single(SteamAccount.ParseFamilyGames(JsonNode.Parse("""{"response":{"apps":[{"appid":620,"owner_steamids":["2"],"name":"Portal 2","app_type":1},{"appid":5,"owner_steamids":["2"],"name":"No","exclude_reason":3},{"appid":6,"owner_steamids":["1","2"],"name":"Mine"},{"appid":7,"owner_steamids":["2"],"name":"Tool","app_type":4}]}}"""), "1")!);
+        Assert.Equal((620, true, true), (g.SteamId, g.Shared, g.Owned));
+        // Installed as well: it stays one game and is still marked as lent.
+        var one = Assert.Single(Library.Merge([g with { Shared = false, Installed = true }], [g], new())); Assert.True(one is { Installed: true, Shared: true });
     }
 }
 
@@ -750,6 +777,39 @@ public class ReportTests
     [InlineData("GET https://example.com/a?id=5 failed", "GET <link> failed")] [InlineData("mail ann@example.com, id 76561198000000000", "mail <address> id <number>")]
     [InlineData("Index 7 out of range", "Index 7 out of range")] [InlineData("Ann was here", "<name> was here")] [InlineData(null, null)]
     public void Reports_name_nobody(string? from, string? to) => Assert.Equal(to, Reports.Clean(from, "ann"));
+    [Fact] public void Own_reports_carry_only_what_is_listed()
+    {
+        var steam = new Game { Id = "steam:1229490", Name = "ULTRAKILL", Store = Store.Steam, SteamId = 1229490 };
+        Assert.Equal("ULTRAKILL", Reports.About(steam, true, null)["app"]); Assert.False(Reports.About(steam, false, null).ContainsKey("app"));
+        Assert.False(Reports.About(new Game { Id = "own:1", Name = "Ann's Game", Store = Store.Own }, true, -1073741819).ContainsKey("app"));
+        Assert.Equal("0xC0000005", Reports.About(null, false, -1073741819)["code"]);
+        var e = new Sentry.SentryEvent { Message = "A game could not be started", ServerName = "ann-pc" };
+        foreach (var (k, v) in Reports.About(steam, true, null)) e.SetTag(k, v);
+        e.SetTag("other", "x"); e.Contexts["medium"] = new Dictionary<string, object> { ["error"] = "x" }; e.Contexts["place"] = "home";
+        Assert.NotNull(Reports.Strip(e)); Assert.Null(e.ServerName); Assert.Equal("1229490", e.Tags["steam"]); Assert.False(e.Tags.ContainsKey("other"));
+        Assert.True(e.Contexts.ContainsKey("medium")); Assert.False(e.Contexts.ContainsKey("place")); Assert.NotNull(e.Message);
+        var foreign = new Sentry.SentryEvent { Message = "Ann" }; Reports.Strip(foreign); Assert.Null(foreign.Message);
+    }
+}
+
+public class SetupTests : InFolder
+{
+    [Theory] [InlineData(true, false, "1.6.0", "1.6.0", Setup.Way.Stay)] [InlineData(false, false, null, "1.6.0", Setup.Way.Stay)] [InlineData(false, true, null, "1.6.0", Setup.Way.Install)]
+    [InlineData(false, false, "1.7.0.0", "1.6.0", Setup.Way.HandOver)] [InlineData(false, false, "1.6.0.0", "1.6.0", Setup.Way.HandOver)] [InlineData(false, false, "1.6.0.0", "1.7.0", Setup.Way.Install)]
+    [InlineData(false, true, "1.7.0.0", "1.6.0", Setup.Way.HandOver)] [InlineData(false, true, "1.6.0.0", "1.6.0", Setup.Way.Install)]
+    public void An_old_exe_hands_over(bool here, bool setup, string? there, string mine, Setup.Way way) => Assert.Equal(way, Setup.Choose(here, setup, there, mine));
+    [Fact] public void Its_own_name_says_what_it_does()
+    {
+        Assert.True(Setup.IsSetup("/x/Medium-Setup (1).exe")); Assert.False(Setup.IsSetup("/setup/Medium.exe"));
+        Assert.True(Setup.IsBelow("/tmp/a/Medium.exe", "/tmp/")); Assert.False(Setup.IsBelow("/tmpa/Medium.exe", "/tmp"));
+    }
+    [Fact] public void Goes_into_its_place_and_keeps_the_one_before()
+    {
+        string from = Path.Combine(Dir, "a.exe"), to = Path.Combine(Dir, "in", "Medium.exe");
+        File.WriteAllText(from, "1"); Assert.True(Setup.Place(from, to)); File.WriteAllText(from, "2"); Assert.True(Setup.Place(from, to));
+        Assert.Equal("2", File.ReadAllText(to)); Assert.Equal("1", File.ReadAllText(Updates.Beside(to, "old"))); Assert.False(File.Exists(Updates.Beside(to, "new")));
+        Assert.False(Setup.Place(Path.Combine(Dir, "none.exe"), to)); Assert.Equal("2", File.ReadAllText(to));
+    }
 }
 
 public class UpdateTests : InFolder

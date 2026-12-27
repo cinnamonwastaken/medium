@@ -36,9 +36,9 @@ public static class Arrivals
     }
 
     /// <summary>Tells Windows that links and files of discs belong to this Medium: for this user only, and again when the program has moved.</summary>
-    public static void Register()
+    public static void Register(string? program)
     {
-        if (!OperatingSystem.IsWindows() || Environment.ProcessPath is not { } exe || !Path.GetFileName(exe).StartsWith("Medium", StringComparison.OrdinalIgnoreCase)) return;
+        if (!OperatingSystem.IsWindows() || program is not { } exe || !Path.GetFileName(exe).StartsWith("Medium", StringComparison.OrdinalIgnoreCase)) return;
         try
         {
             using var all = Registry.CurrentUser.CreateSubKey(@"Software\Classes");

@@ -12,15 +12,33 @@ SRC = ROOT / "launcher/Sources/Medium"
 EN = ROOT / "launcher/Resources/en.lproj/Localizable.strings"
 SETUP = ROOT / "vm/guest/setup.sh"      # its step texts are looked up at run time
 files = sorted(SRC.rglob("*.swift"))
-# Sentry's kit is not at hand here: the one file that uses it holds no texts, and only what the others call of it stands in for it.
-STAND_IN = "enum CrashReports { static var wanted: Bool? { nil }; static var mayAsk: Bool { false }; @MainActor static func follow() {} }"
+# Sentry's kit is not at hand here: this holds the few parts that Reports.swift calls.
+KIT = """
+public enum SentryLevel { case info, warning, error }
+public class Breadcrumb { public var message: String?; public init(level: SentryLevel, category: String) {} }
+public class SentryMessage { public init(formatted: String) {} }
+public class Event { public var message: SentryMessage?; public var tags: [String: String]?; public var context: [String: [String: Any]]?; public var fingerprint: [String]?; public init(level: SentryLevel) {} }
+public struct Log { public func info(_ s: String, attributes: [String: Any]) {} }
+public enum SentrySDK { public static var isEnabled: Bool { false }; public static var logger: Log { Log() }; public static func addBreadcrumb(_ b: Breadcrumb) {}; public static func capture(event: Event) {} }
+"""
+def without_kit():
+    """CrashReports.swift up to the part that talks to Sentry, and the few names others use of the rest."""
+    head = next(f for f in files if f.name == "CrashReports.swift").read_text().split("/// Sends them.")[0]
+    head = head[:head.index("#if canImport")] + head[head.index("#endif") + 6:]
+    return head + """enum CrashReports { static var wasAsked: Bool { false }; static var mayAsk: Bool { false }
+        @MainActor static func choose(_ kinds: Set<ReportKind>) {}; @MainActor static func follow() {}; @MainActor static func byHand(_ send: () -> Void) {}
+        static func clean(_ text: String?, names: [String] = [], most: Int = 300) -> String? { text } }"""
 
 def extract():
     """key -> [(file, line)] and the set of (file, line) that hold a localizable text."""
     with tempfile.TemporaryDirectory() as tmp:
-        stand = pathlib.Path(tmp) / "StandIn.swift"; stand.write_text(STAND_IN)
+        stand = pathlib.Path(tmp) / "CrashReports.swift"; stand.write_text(without_kit())
+        kit = pathlib.Path(tmp) / "Kit.swift"; kit.write_text(KIT)
         sdk = subprocess.check_output(["xcrun", "--show-sdk-path"], text=True).strip()
-        r = subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-module-name", "Medium",
+        r = subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-module-name", "Sentry", "-emit-module", "-emit-module-path", tmp + "/Sentry.swiftmodule",
+                            "-target", "arm64-apple-macos26.0", "-sdk", sdk, str(kit)], cwd=tmp, capture_output=True, text=True)
+        if r.returncode: sys.exit(r.stderr)
+        r = subprocess.run(["xcrun", "swiftc", "-swift-version", "6", "-parse-as-library", "-module-name", "Medium", "-I", tmp,
                             "-target", "arm64-apple-macos26.0", "-sdk", sdk, "-Onone", "-c", "-suppress-warnings", "-enable-batch-mode", "-j6",
                             "-emit-localized-strings", "-emit-localized-strings-path", tmp,
                             *(str(f) for f in files if f.name != "CrashReports.swift"), str(stand)], cwd=tmp, capture_output=True, text=True)

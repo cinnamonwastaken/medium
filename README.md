@@ -6,7 +6,7 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 
 | | **Medium for the Mac** | **Medium for Windows** |
 |---|---|---|
-| **Download** | [Medium.dmg](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium.dmg) | [Medium-Windows.zip](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Windows.zip), the .exe is inside |
+| **Download** | [Medium.dmg](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium.dmg) | [Medium-Setup.exe](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Setup.exe), or the [ZIP](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Windows.zip) |
 | What for | runs Windows games on Apple silicon Macs | keeps the games of a Windows PC in one place |
 | Needs | macOS 27, M1 or later | Windows 10 or 11, 64-bit |
 | Translates games | yes: Wine + DXMT, for now with Rosetta 2 | no, Windows runs them itself |
@@ -14,7 +14,7 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 | Shop | Steam; free games and prices of Epic Games and GOG through [CheapShark](https://www.cheapshark.com) | Steam; free games of Epic Games and GOG through CheapShark |
 | Written in | Swift, SwiftUI | C#, Avalonia |
 | Code | [`launcher/`](launcher) | [`windows/`](windows/README.md) |
-| Build | `ci/build-dmg.sh` → `Medium.dmg` | `ci/build-windows.sh` → `Medium-Windows.zip` |
+| Build | `ci/build-dmg.sh` → `Medium.dmg` | `ci/build-windows.sh` → `Medium-Setup.exe`, `Medium-Windows.zip` |
 
 **Medium for Android** plays Windows games on the phone itself (Wine, FEX, DXVK and vkd3d-proton, with touch controls). It can sign in to Steam itself and download your own games onto the phone. It is also the companion for both: your library with covers and discs,
 start games on the computer from the sofa, shop, wishlist with sale alerts, friends, achievements, downloads, and the phone as a controller over Wi-Fi or Bluetooth. Needs Android 12 on a 64-bit ARM phone. Not every game starts: none that needs a running Steam. DirectX 12 is new in 0.6.0 and not tried with a game yet. Code: [`android/`](android), build:
@@ -61,7 +61,7 @@ You don't have to take our word for it:
 
 - **All code is here.** Read it, or build Medium yourself with the two scripts in the table above.
 - **Compare the checksum.** Each release lists the SHA-256 of its files:
-  `shasum -a 256 Medium.dmg` on the Mac, `certutil -hashfile Medium-Windows.zip SHA256` on Windows.
+  `shasum -a 256 Medium.dmg` on the Mac, `certutil -hashfile Medium-Setup.exe SHA256` on Windows.
 - **Download only from this repository.** If the checksum differs, don't open the file.
 - Never switch off Gatekeeper or your virus scanner for Medium. It isn't needed.
 

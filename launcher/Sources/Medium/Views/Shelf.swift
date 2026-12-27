@@ -360,7 +360,7 @@ struct ShelfCover: View {
                     .scaleEffect(lit ? 1.07 : 1)
                     .shadow(color: .black.opacity(lit ? 0.45 : 0), radius: 14, y: 8)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.name).font(.ui(14, .semibold))
+                    GlidingName(entry.name, on: lit).font(.ui(14, .semibold))
                     if let tag = entry.tag {
                         HStack(spacing: 6) {
                             PriceText(tag: tag)

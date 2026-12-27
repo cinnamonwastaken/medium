@@ -4,7 +4,7 @@ using Sentry;
 namespace Medium;
 
 /// <summary>
-/// Reports about crashes and errors of Medium itself, sent to Sentry (stored in the EU). Off until the user says yes.
+/// Reports about crashes of Medium and about what did not work, sent to Sentry (stored in the EU). Each kind is off until the user says yes to it.
 /// The same rules stand in launcher/Sources/Medium/Services/CrashReports.swift and android's Reports.kt: change all three together.
 /// </summary>
 public static partial class Reports
@@ -14,22 +14,32 @@ public static partial class Reports
     private static IDisposable? running;
     private static readonly Lock gate = new();
 
-    /// <summary>At the start, and whenever the switch turns.</summary>
-    public static void Follow(bool? wanted)
+    private static (bool Crashes, bool Problems) kinds;
+
+    /// <summary>At the start, and whenever a switch turns.</summary>
+    public static void Follow() => Follow((Settings.Now.CrashReports == true, Settings.Now.ReportProblems));
+    private static void Follow((bool Crashes, bool Problems) wanted)
+    {
+        lock (gate)
+        {
+            if (wanted == kinds && (running is not null) == (wanted.Crashes || wanted.Problems)) return;
+            running?.Dispose(); running = null; kinds = wanted;
+            if (wanted.Crashes || wanted.Problems) running = Begin();
+        }
+    }
+
+    private static IDisposable? Begin()
     {
         var address = Address; var place = "production";
 #if DEBUG
         // Development and pictures send nothing, unless somebody tries the way itself.
-        if (Environment.GetEnvironmentVariable("MEDIUM_REPORTS") is not { Length: > 0 } other) return;
+        if (Environment.GetEnvironmentVariable("MEDIUM_REPORTS") is not { Length: > 0 } other) return null;
         if (other != "1") address = other; place = "development";
 #else
-        if (!OperatingSystem.IsWindows()) return;
+        if (!OperatingSystem.IsWindows()) return null;
 #endif
-        lock (gate)
-        {
-            if (wanted != true) { running?.Dispose(); running = null; return; }
-            running ??= SentrySdk.Init(o => Set(o, address, place));
-        }
+        var all = kinds.Crashes;
+        return SentrySdk.Init(o => { Set(o, address, place); if (!all) o.DisableAppDomainUnhandledExceptionCapture(); });
     }
 
     internal static void Set(SentryOptions o, string address, string place)
@@ -45,16 +55,65 @@ public static partial class Reports
     }
 
     /// <summary>An error that Medium lived through.</summary>
-    public static void Tell(Exception e) { if (running is not null) SentrySdk.CaptureException(e); }
+    public static void Tell(Exception e) { if (running is not null && kinds.Crashes) SentrySdk.CaptureException(e); }
+
+    /// <summary>Something did not work. Words from here only: what a program is called goes along with a yes of its own.</summary>
+    public static void Problem(string what, Game? game = null, string? error = null, int? code = null)
+    {
+        lock (gate) if (running is null || !kinds.Problems) return;
+        Send(what, SentryLevel.Error, About(game, Settings.Now.ReportNames, code), error is null ? null : new() { ["error"] = Clean(error) ?? "" }, [what, code?.ToString() ?? "", error is null ? "" : Pattern(Clean(error)!)]);
+    }
+
+    /// <summary>What the user sends by hand goes out also when everything else is off. The pop-up says that the game's name is in it.</summary>
+    public static void ByHand(string topic, string words, Game? game)
+    {
+        var tags = About(game, true, null); tags["kind"] = "byhand"; tags["about"] = topic;
+        var more = new Dictionary<string, object>();
+        if (Clean(words.Trim(), 1000, Environment.UserName, Environment.MachineName) is { Length: > 0 } said) more["words"] = said;
+        Task.Run(() =>
+        {
+            lock (gate)
+            {
+                var only = running is null ? Begin() : null;
+                if (running is null && only is null) return;
+                Send("Somebody reports a problem", SentryLevel.Warning, tags, more, ["byhand", topic, tags.GetValueOrDefault("app", "")]);
+                if (only is not null) { SentrySdk.Flush(TimeSpan.FromSeconds(8)); only.Dispose(); }
+            }
+        });
+    }
+
+    private static void Send(string what, SentryLevel level, Dictionary<string, string> tags, Dictionary<string, object>? more, string[] group)
+    {
+        var e = new SentryEvent { Message = what, Level = level };
+        foreach (var (k, v) in tags) e.SetTag(k, v);
+        if (more is { Count: > 0 }) e.Contexts["medium"] = more;
+        e.SetFingerprint(group);
+        SentrySdk.CaptureEvent(e);
+    }
+    /// <summary>Only games of Steam are named: own programs can be called anything.</summary>
+    internal static Dictionary<string, string> About(Game? g, bool named, int? code)
+    {
+        var t = new Dictionary<string, string> { ["kind"] = "problem" };
+        if (g is not null) t["store"] = g.Store.ToString();
+        if (code is { } c) t["code"] = c < 0 ? $"0x{c:X8}" : $"{c}";
+        if (named && g is { Store: Store.Steam, SteamId: { } id }) { t["app"] = g.Name.Replace('/', ' '); t["steam"] = $"{id}"; }
+        return t;
+    }
+    /// <summary>The same trouble with other numbers is the same trouble.</summary>
+    private static string Pattern(string s) => Regex.Replace(s, @"(0x)?[0-9A-Fa-f]*\d[0-9A-Fa-f]*", "#");
+    private static readonly string[] Tags = ["kind", "store", "code", "app", "steam", "about"];
 
     /// <summary>Only what names the place in the code, the version and the system stays. Whatever cannot be cleaned is not sent.</summary>
     internal static SentryEvent? Strip(SentryEvent e)
     {
         try
         {
-            e.User = new(); e.Request = new(); e.ServerName = null; e.TransactionName = null; e.Message = null;
-            foreach (var k in e.Contexts.Keys.Where(k => k is not ("os" or "runtime")).ToArray()) e.Contexts.Remove(k);
-            foreach (var k in e.Tags.Keys.ToArray()) e.UnsetTag(k);
+            e.User = new(); e.Request = new(); e.ServerName = null; e.TransactionName = null;
+            // Medium's own reports say what they are; every other text goes.
+            var own = e.Tags.ContainsKey("kind"); if (!own) e.Message = null;
+            foreach (var k in e.Contexts.Keys.Where(k => k is not ("os" or "runtime") && !(own && k == "medium")).ToArray()) e.Contexts.Remove(k);
+            foreach (var (k, v) in e.Tags.ToArray())
+                if (!Tags.Contains(k)) e.UnsetTag(k); else e.SetTag(k, k == "steam" ? new string([.. v.Where(char.IsAsciiDigit).Take(8)]) : Clean(v) ?? "");
             foreach (var x in e.SentryExceptions ?? [])
             {
                 x.Value = Clean(x.Value);
@@ -72,13 +131,14 @@ public static partial class Reports
 
     /// <summary>A message without what could name somebody or their games: quotes, paths, links, addresses, long numbers, the names of user and PC.</summary>
     internal static string? Clean(string? text) => Clean(text, Environment.UserName, Environment.MachineName);
-    internal static string? Clean(string? text, params string[] names)
+    internal static string? Clean(string? text, params string[] names) => Clean(text, 300, names);
+    internal static string? Clean(string? text, int most, params string[] names)
     {
         if (text is null) return null;
         text = Link().Replace(text, "<link>"); text = Mail().Replace(text, "<address>");
         text = Quote().Replace(text, "<text>"); text = Folder().Replace(text, "<path>"); text = Long().Replace(text, "<number>");
         foreach (var n in names) if (n.Length > 1) text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(n)}(?!\w)", "<name>", RegexOptions.IgnoreCase);
-        return text.Length > 300 ? text[..300] : text;
+        return text.Length > most ? text[..most] : text;
     }
     [GeneratedRegex(@"[A-Za-z][A-Za-z0-9+.\-]*://\S+")] private static partial Regex Link();
     [GeneratedRegex(@"[^\s@]+@[^\s@]+\.[^\s@]+")] private static partial Regex Mail();

@@ -34,7 +34,8 @@ private struct GamePage: View {
     private var steamID: Int? { game.steamAppID }
 
     private var folder: URL {
-        steamID.flatMap { store.steamInstalled[$0]?.installDir } ?? URL(filePath: game.exePath).deletingLastPathComponent()
+        if game.isMacProgram { return URL(filePath: game.exePath) }
+        return steamID.flatMap { store.steamInstalled[$0]?.installDir } ?? URL(filePath: game.exePath).deletingLastPathComponent()
     }
 
     private var isRunning: Bool { store.isRunning(game.id) }
@@ -44,6 +45,7 @@ private struct GamePage: View {
     }
 
     private var playHelp: String {
+        if game.isMacProgram { return L("Spiel starten (⌘R)") }
         if !store.canRunWindows { return L("Die Windows-Unterstützung fehlt noch. Du findest sie in den Einstellungen.") }
         if store.usesVM, !store.vm.isSetUp { return L("Richtet beim ersten Mal die Linux-VM ein und startet dann das Spiel (⌘R)") }
         return L("Spiel starten (⌘R)")
@@ -81,7 +83,7 @@ private struct GamePage: View {
             status
             if let d = store.download(for: steamID) { DownloadCard(download: d, named: false).frame(maxWidth: 640) }
             AboutGame(appID: steamID, game: game, text: details?.shortDescription, facts: infoItems)
-            SmoothnessCard(game: game, sessions: store.sessions[game.id] ?? [])
+            if !game.isMacProgram { SmoothnessCard(game: game, sessions: store.sessions[game.id] ?? []) }
             if steamID == nil { SteamTwinPart(name: game.name) }
             if let media = details?.media { MediaGallery(media: media) }
             if let id = steamID {
@@ -134,7 +136,7 @@ private struct GamePage: View {
 
     private var infoItems: [InfoItem] {
         var items = [
-            store.runsWith(GraphicsAPI.used(from: game.analysis?.graphics ?? [])),
+            game.isMacProgram ? InfoItem(title: L("Läuft mit"), symbol: "bolt.horizontal", value: "macOS", tint: .cyan) : store.runsWith(GraphicsAPI.used(from: game.analysis?.graphics ?? [])),
         ]
         if let achievements { items.append(achievements.infoItem) }
         items += details?.facts ?? []
@@ -177,6 +179,8 @@ private struct GamePage: View {
                     symbol: "thermometer.high", tint: .orange)
         } else if UpdateWatch.worse(store.sessions[game.id] ?? []) != nil, Preferences.Care.updates.isOn {
             note(L("Seit dem letzten Update läuft es unruhiger. Medium sucht neue Einstellungen."), "clock.arrow.circlepath")
+        } else if game.isMacProgram {
+            note(L("Ein Mac-Programm. Medium startet es, um alles andere kümmert es sich selbst."), "info.circle")
         } else if !store.canRunWindows {
             note(L("Zum Spielen fehlt noch die Windows-Unterstützung. Du installierst sie in den Einstellungen unter „Windows“."), "info.circle")
         } else if store.usesVM, !store.vm.isSetUp {
@@ -209,7 +213,7 @@ private struct GameSettingsSheet: View {
 
     var body: some View {
         SheetFrame(game.name, subtitle: L("Spieleinstellungen"), width: 620, height: 600) {
-            SheetGroup(title: L("Leistung")) {
+            if !game.isMacProgram { SheetGroup(title: L("Leistung")) {
                 SettingsRow(title: L("Bildrate begrenzen"), text: L("Weniger Bilder pro Sekunde halten den Mac kühler und leiser.")) {
                     ChoiceChips(selection: Binding { game.profile.fpsLimit } set: { game.profile.fpsLimit = $0; game.tuning = AutoTune(state: .off) },
                                 choices: [(0, L("Aus"))] + Preferences.fpsChoices(saved: game.profile.fpsLimit).map { ($0, "\($0)") })
@@ -226,8 +230,8 @@ private struct GameSettingsSheet: View {
                     }
                 }
                 if let rec { verdict(rec) }
-            }
-            if store.usesRosetta {
+            } }
+            if store.usesRosetta, !game.isMacProgram {
                 TrackpadGameSettings(gameID: game.id)
                 SheetGroup(title: L("Controller")) {
                     ControllerList()
@@ -238,12 +242,12 @@ private struct GameSettingsSheet: View {
             }
             SheetGroup(title: L("Spiel")) {
                 SettingsRow(title: L("Name")) { PlainTextField(title: L("Name"), text: $name).frame(width: 280) }
-                bottleRow
+                if !game.isMacProgram { bottleRow }
                 SettingsRow(title: L("Programm"), text: game.exeName) {
                     Button("Im Finder zeigen") { Finder.show(URL(filePath: game.exePath)) }.buttonStyle(SoftButtonStyle())
                 }
             }
-            MoreOptions { rare }
+            if !game.isMacProgram { MoreOptions { rare } }
         }
         .sheet(isPresented: $editingPad) { PadMapSheet(map: $game.padMap) }
         .onAppear { name = game.name }
@@ -324,6 +328,8 @@ private struct GameSettingsSheet: View {
         SettingsToggle(title: L("Bild mit MetalFX hochrechnen"), text: L("Das Spiel rechnet kleiner, Apples MetalFX macht das Bild wieder groß."),
                        isOn: $game.profile.metalFXUpscaling)
         SettingsToggle(title: L("Retina-Auflösung"), text: L("Schärfer, aber deutlich mehr Arbeit für den Mac. Am Akku kann sie pausieren."), isOn: $game.profile.retina)
+        SettingsToggle(title: L("Im Takt des Bildschirms"), text: L("Hält Bilder gleichmäßig und den Mac kühler. Aus kann das Spiel schneller reagieren, ruckelt aber eher."),
+                       isOn: Binding { game.profile.outOfStep != true } set: { game.profile.outOfStep = $0 ? nil : true })
         SettingsToggle(title: L("Metal-Leistungsanzeige"), text: L("Zeigt Bildrate und Speicher über dem Spiel."), isOn: $game.profile.metalHUD)
     }
 
@@ -373,13 +379,13 @@ struct AddGameSheet: View {
     private final class Closed { var isClosed = false }
     @State private var closed = Closed()
     /// A program that installs a game, by its name.
-    private var isInstaller: Bool { exe.map { LibraryStore.isInstaller($0.lastPathComponent) || $0.pathExtension.lowercased() == "msi" } ?? false }
+    private var isInstaller: Bool { exe.map { $0.pathExtension.lowercased() != "app" && LibraryStore.isInstaller($0.lastPathComponent) || $0.pathExtension.lowercased() == "msi" } ?? false }
 
     /// Adding the same program twice only makes a second entry for the same game.
     private var known: Game? { exe.flatMap { e in store.games.first { $0.exePath == e.path } } }
 
     var body: some View {
-        SheetFrame(L("Spiel hinzufügen"), subtitle: L("Wähle die .exe-Datei des Spiels oder ein Installationsprogramm, oder ziehe sie hierher.")) {
+        SheetFrame(L("Spiel hinzufügen"), subtitle: L("Wähle die .exe-Datei des Spiels, ein Installationsprogramm oder ein Mac-Programm, oder ziehe es hierher.")) {
             if let exe {
                 SheetField(title: L("Programm")) {
                     HStack(spacing: 12) {
@@ -408,7 +414,7 @@ struct AddGameSheet: View {
                         }
                     }
                     SheetField(title: L("Name")) { PlainTextField(title: L("Name"), prompt: L("Name des Spiels"), text: $name) }
-                    if store.bottles.count > 1 {
+                    if store.bottles.count > 1, exe.pathExtension.lowercased() != "app" {
                         SettingsRow(title: L("Flasche"), text: L("Die Windows-Umgebung, in der das Spiel läuft.")) {
                             MenuChoice(title: L("Flasche"), selection: $bottleID, choices: store.bottles.map { (Optional($0.id), $0.name) })
                         }
@@ -421,14 +427,14 @@ struct AddGameSheet: View {
                 .buttonStyle(PrimaryCapsuleButtonStyle())
                 .keyboardShortcut(.defaultAction)
                 .disabled(exe != nil && bottleID == nil || installing != nil || isInstaller && !store.canRunWindows)
-            if exe != nil, !isInstaller, programs.isEmpty, known == nil {
+            if let exe, exe.pathExtension.lowercased() != "app", !isInstaller, programs.isEmpty, known == nil {
                 Button("Es ist ein Installationsprogramm") { install() }.buttonStyle(SoftButtonStyle()).disabled(installing != nil || !store.canRunWindows)
             }
         }
         .onDisappear { closed.isClosed = true }
-        .picksFile(isPresented: $picking, kinds: ["exe", "msi"], title: L("Programm auswählen")) { choose($0) }
+        .picksFile(isPresented: $picking, kinds: ["exe", "msi", "app"], title: L("Programm auswählen")) { choose($0) }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let url = urls.first(where: { ["exe", "msi"].contains($0.pathExtension.lowercased()) }), installing == nil else { return false }
+            guard let url = urls.first(where: { ["exe", "msi", "app"].contains($0.pathExtension.lowercased()) }), installing == nil else { return false }
             choose(url)
             return true
         }

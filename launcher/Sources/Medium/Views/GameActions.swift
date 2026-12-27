@@ -66,6 +66,7 @@ struct MoreActionsMenu: View {
     @State private var hasLog = false
     @State private var newCollection = false
     @State private var mods = false
+    @State private var telling = false
 
     var body: some View {
         ArtCircleMenu(title: L("Mehr"), systemImage: "ellipsis", items: items)
@@ -74,6 +75,7 @@ struct MoreActionsMenu: View {
                 let path = log?.path
                 hasLog = await Task.detached { path.map(FileManager.default.fileExists) ?? false }.value
             }
+            .sheet(isPresented: $telling) { ProblemSheet(game: game) }
             .sheet(isPresented: $mods) { if let game { ModsSheet(game: game) } }
             .sheet(isPresented: $newCollection) { NewCollectionSheet(entry: game.map { store.entry($0) }) }
     }
@@ -92,12 +94,13 @@ struct MoreActionsMenu: View {
             }
             list.append(ArtMenuItem(title: L("Sammlungen"), symbol: "folder.badge.plus",
                                     children: own + [.separator, ArtMenuItem(title: L("Neue Sammlung …")) { newCollection = true }]))
-            if !store.family.isOn, folder != nil { list.append(ArtMenuItem(title: "Mods …", symbol: "puzzlepiece") { mods = true }) }
+            if !store.family.isOn, folder != nil, !game.isMacProgram { list.append(ArtMenuItem(title: "Mods …", symbol: "puzzlepiece") { mods = true }) }
             list.append(.separator)
-            list.append(ArtMenuItem(title: L("Startproblem suchen"), symbol: "stethoscope",
+            if !game.isMacProgram { list.append(ArtMenuItem(title: L("Startproblem suchen"), symbol: "stethoscope",
                                     help: L("Liest das Protokoll des letzten Starts und schlägt eine Lösung vor")) {
                 Task { await store.diagnose(game.id, asked: true) }
-            })
+            }) }
+            if !store.family.isOn, CrashReports.mayAsk { list.append(ArtMenuItem(title: L("Problem melden …"), symbol: "flag") { telling = true }) }
         }
         if let folder, !store.family.isOn {   // the files could go to the Trash from there
             list.append(ArtMenuItem(title: L("Spielordner im Finder zeigen"), symbol: "folder") {

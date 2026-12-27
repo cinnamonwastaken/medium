@@ -2,6 +2,16 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.6.0 (2026-12-27)
+
+- **Games in step with your display**: On the Mac, games now show their frames evenly and no longer draw ones nobody sees. You can switch it off for each game.
+- **Medium moves in on Windows**: Install it with Medium-Setup.exe and get an icon on the desktop. Updates then always land in the same place.
+- **Minecraft and HoYoPlay**: On Windows, Medium finds Minecraft, Genshin Impact and other HoYoPlay games by itself. On the Mac it starts Minecraft and other Mac apps.
+- **Games from your Steam family**: What your Steam family shares with you now stands in your library.
+- **Long names, in full**: Rest the pointer on a game and a long name glides past.
+- **Controller commands, with the mouse too**: The commands at the bottom of the window can now be clicked.
+- **You decide what Medium reports**: One page shows exactly what may go to Sentry, where it is kept and what is never included. Everything is off until you say yes, and you can report a problem yourself.
+
 ## 1.5.0 (2026-12-26)
 
 - **A studio for your cases**: Designing a case now fills the whole window: a large case on one side, its parts and stickers on the other.

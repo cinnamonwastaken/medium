@@ -2,7 +2,7 @@
 
 ← [Medium for Windows](../README.md)
 
-Medium has no server, no account of its own, no statistics, and sends [crash reports](../../PRIVACY.md#crash-reports) only after you say yes. It talks to Steam directly, to CheapShark for the free games of Epic and GOG and the lowest price of a game, to the European Central Bank for exchange rates, and to GitHub to look for updates.
+Medium has no server, no account of its own, no statistics, and sends [reports to the developer](../../PRIVACY.md#crash-reports) only after you say yes. It talks to Steam directly, to CheapShark for the free games of Epic and GOG and the lowest price of a game, to the European Central Bank for exchange rates, and to GitHub to look for updates.
 
 ```mermaid
 flowchart LR
@@ -29,12 +29,12 @@ flowchart LR
 | The Steam number of a friend, and of a game when you compare | Steam | the Friends page: who is online, shared games, achievements |
 | Language, country | Steam | texts and prices; taken from Windows |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
-| A crash report | Sentry (EU) | only if you said yes, after a crash or a caught error; [what is in it](../../PRIVACY.md#crash-reports) |
+| A report to the developer | Sentry (EU) | only the kinds you said yes to, or one you send yourself; [what is in it](../../PRIVACY.md#crash-reports) |
 | IP address | every store asked | unavoidable with any request |
 
 - The Shop and the wishlist are loaded shortly after the start, so that they open without waiting.
 - The look for updates can be switched off: Settings → General.
-- Crash reports are off until you say yes, and can be switched off again there.
+- Every kind of report is off until you say yes, and can be switched off again there.
 - All requests are encrypted (https). Cookies are neither kept nor sent, except the token Steam itself asks for when renewing the sign-in.
 - Medium identifies itself as `Medium/1.0 (Windows)`, and as `Medium` when it looks for updates, without anything about you.
 - The Steam sign-in appears in your account's device list as "Medium (Windows)".
