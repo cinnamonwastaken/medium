@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-27, version 1.6.0
+← [Medium for Windows](../README.md) · as of 2026-12-27, version 1.7.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["203 automatic tests"]
+        A["208 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -62,10 +62,12 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.6.0 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.7.0 (below): tests and pictures on a Mac only
 - [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
 - [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
 - [ ] Games of a real Steam family
+- [ ] The arrows beside the covers with a real mouse on two monitors: they blinked in 1.6.0, fixed in 1.7.0, checked with made-up mouse movements
+- [ ] A report after a real crash, and the graphics chip and driver in it
 - [ ] A friend's link and `.medium` file opening Medium on real Windows
 - [ ] The Friends page with a real account
 - [ ] Hiding Steam's "Launching…" window with the real Steam
