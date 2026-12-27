@@ -122,10 +122,19 @@ public sealed class SettingsPage : Page
         var lib = Library.Now;
         string Found(Store s) { var n = lib.Games.Count(g => g.Store == s && g.Installed); return n == 0 ? L("Keine installierten Spiele gefunden", "No installed games found") : n == 1 ? L("1 Spiel installiert", "1 game installed") : L($"{n} Spiele installiert", $"{n} games installed"); }
         var signed = SteamAccount.SignedIn;
-        Add(Kit.Line("Steam", signed ? L($"Verbunden als {S.SteamAccount}. {Found(Store.Steam)}.", $"Connected as {S.SteamAccount}. {Found(Store.Steam)}.") : Found(Store.Steam),
+        Add(Kit.Line("Steam", signed ? L($"Verbunden als {S.SteamAccount}. {Found(Store.Steam)}.", $"Connected as {S.SteamAccount}. {Found(Store.Steam)}.") : Found(Store.Steam) + L(". Verbinde dich, dann siehst du auch alles Übrige aus deinem Konto und was deine Steam-Familie dir leiht.", ". Connect to also see the rest of your account and what your Steam family lends you."),
             signed ? Kit.Button(L("Trennen", "Disconnect"), null, Look.Soft, () => { SteamAccount.SignOut(); lib.ForgetOwned(); Show(); }, 13) : Kit.Button(L("Verbinden", "Connect"), "qrcode", Look.Soft, () => Window.Show(new SteamSignIn()), 13)));
-        foreach (var (s, home) in new[] { (Store.Epic, "https://store.epicgames.com"), (Store.Gog, "https://www.gog.com"), (Store.Itch, "https://itch.io"), (Store.Minecraft, "https://www.minecraft.net"), (Store.Hoyo, "https://hoyoplay.hoyoverse.com") })
+        if (signed) Add(Kit.Line(L("Steam-Familie", "Steam family"), lib.Lent > 0 ? lib.Lent == 1 ? L("1 Spiel geliehen", "1 game lent to you") : L($"{lib.Lent} Spiele geliehen", $"{lib.Lent} games lent to you")
+            : lib.FamilyAnswered switch { null => L("Medium fragt Steam noch.", "Medium is still asking Steam."), false => L("Steam hat nicht geantwortet. „Neu suchen“ fragt noch einmal.", "Steam did not answer. “Search again” asks once more."),
+                _ => SteamAccount.InFamily == true ? L("Deine Familie verleiht gerade keine Spiele.", "Your family lends no games right now.") : L("Dieses Konto ist in keiner Steam-Familie.", "This account is in no Steam family.") }, new Panel()));
+        foreach (var (s, home) in new[] { (Store.Epic, "https://store.epicgames.com"), (Store.Gog, "https://www.gog.com"), (Store.Itch, "https://itch.io") })
             Add(Kit.Line(s.Title(), Found(s), Kit.Button(L("Website", "Website"), "globe", Look.Soft, () => Opener.Open(home), 13)));
+        // Every launcher Medium knows would be a long list: those with games stand here, the others in one line.
+        var more = Enum.GetValues<Store>().Where(s => s > Store.Own).ToList();
+        foreach (var s in more.Where(s => lib.Games.Any(g => g.Store == s && g.Installed))) Add(Kit.Line(s.Title(), Found(s), new Panel()));
+        var others = more.Where(s => s != Store.Solo && !lib.Games.Any(g => g.Store == s && g.Installed)).Select(s => s.Title()).ToList();
+        string Listing(string and) => others.Count == 1 ? others[0] : string.Join(", ", others.SkipLast(1)) + $" {and} {others[^1]}";
+        if (others.Count > 0) Add(Kit.Line(L("Weitere Launcher", "More launchers"), L($"Medium findet auch installierte Spiele von {Listing(L("und", "and"))}.", $"Medium also finds installed games from {Listing(L("und", "and"))}."), new Panel()));
         Add(Kit.Line(L("Eigene Programme", "Your own programs"), lib.Mine.Own.Count == 0 ? L("Jedes Spiel mit einer .exe geht.", "Any game with an .exe works.") : lib.Mine.Own.Count == 1 ? L("1 Programm", "1 program") : L($"{lib.Mine.Own.Count} Programme", $"{lib.Mine.Own.Count} programs"), Kit.Button(L("Hinzufügen", "Add"), "plus", Look.Soft, Pick.Program, 13)),
             Kit.Line(L("Neu suchen", "Search again"), L("Medium macht das auch von selbst, wenn du zurückkommst.", "Medium also does this by itself when you come back."), Kit.Button(L("Suchen", "Search"), "arrow.clockwise", Look.Soft, async () => { await lib.Refresh(true); if (Topic == "stores") Show(); }, 13)));
         if (lib.Mine.Hidden.Count > 0) Add(Kit.Line(L("Ausgeblendete Spiele", "Hidden games"), $"{lib.Mine.Hidden.Count}", Kit.Button(L("Alle zeigen", "Show All"), null, Look.Soft, () => { lib.ShowAll(); Show(); }, 13)));

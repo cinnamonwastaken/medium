@@ -76,7 +76,7 @@ public static partial class Boost
         if (!on || !Settings.Now.Favor || !OperatingSystem.IsWindows()) return;
         // Protection against cheating does not like other programs touching the game.
         // Looked up once for a start, also when the game is lost from sight for a moment.
-        if (!ReferenceEquals(guarded.Game, g)) guarded = (g, g.Store == Store.Hoyo || Guarded(g.Folder))   /* its guard has no telling name */;
+        if (!ReferenceEquals(guarded.Game, g)) guarded = (g, g.Store is Store.Hoyo or >= Store.Riot || Guarded(g.Folder))   /* their guards have no telling names in the folder */;
         if (guarded.Is) return;
         foreach (var id in programs)
         {
@@ -104,7 +104,7 @@ public static partial class Boost
             var deep = new EnumerationOptions { RecurseSubdirectories = true, MaxRecursionDepth = 3, IgnoreInaccessible = true };
             return Directory.EnumerateFileSystemEntries(folder, "*", deep).Take(20_000).Select(p => Path.GetFileName(p).ToLowerInvariant())
                 .Any(n => n.Contains("easyanticheat") || n.Contains("battleye") || n.Contains("anticheat") || n.Contains("anti-cheat")
-                    || n == "gameguard" || n.Contains("xigncode") || n == "x3.xem" || n.StartsWith("start_protected_game"));
+                    || n is "gameguard" or "leagueclient.exe" or "valorant.exe" or "riotclientservices.exe" or "robloxplayerbeta.exe" || n.Contains("xigncode") || n == "x3.xem" || n.StartsWith("start_protected_game"));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }   // not sure: hands off
     }

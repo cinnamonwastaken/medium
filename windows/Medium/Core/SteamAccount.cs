@@ -55,6 +55,7 @@ public static class SteamAccount
 
     public static void SignOut()
     {
+        spare.Clear();
         Secrets.Write("steam-refresh", null);
         Secrets.Write("steam-access", null);
         Settings.Now.SteamId = Settings.Now.SteamAccount = "";
@@ -91,12 +92,12 @@ public static class SteamAccount
     }
 
     /// <summary>What store.steampowered.com does when its session ends: a one-time ticket becomes a new token.</summary>
-    private static async Task<string?> Renew(string refresh, string id)
+    private static async Task<string?> Renew(string refresh, string id, string site = "https://store.steampowered.com/")
     {
-        var (_, r, raw) = await Web.Post("https://login.steampowered.com/jwt/ajaxrefresh", new() { ["redir"] = "https://store.steampowered.com/" }, $"steamRefresh_steam={id}%7C%7C{refresh}").ConfigureAwait(false);
+        var (_, r, raw) = await Web.Post("https://login.steampowered.com/jwt/ajaxrefresh", new() { ["redir"] = site }, $"steamRefresh_steam={id}%7C%7C{refresh}").ConfigureAwait(false);
         raw?.Dispose();
         if (!r.At("success").Yes() || r.At("login_url").Str() is not { } login || !Uri.TryCreate(login, UriKind.Absolute, out var u) || u.Scheme != "https"
-            || !(u.Host == "steampowered.com" || u.Host.EndsWith(".steampowered.com"))) return null;
+            || !(u.Host == "steampowered.com" || u.Host.EndsWith(".steampowered.com") || u.Host == "steamcommunity.com")) return null;
         var form = new[] { "steamID", "nonce", "redir", "auth" }.Where(k => r.At(k).Str() is not null).ToDictionary(k => k, k => r.At(k).Str()!);
         var (_, _, answer) = await Web.Post(login, form).ConfigureAwait(false);
         using var __ = answer;
@@ -104,6 +105,32 @@ public static class SteamAccount
         var token = cookies.FirstOrDefault(c => c.StartsWith("steamLoginSecure="))?.Split(';')[0]["steamLoginSecure=".Length..];
         token = token is null ? null : Uri.UnescapeDataString(token).Split("||").Last();
         return token is not null && Subject(token) == id ? token : null;
+    }
+
+    /// <summary>Tokens of Steam's own pages, for questions Steam does not answer to a program's sign-in. In memory only, asked for once in ten minutes at most.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string? Token, DateTime Asked)> spare = new();
+    private static async Task<string?> Spare(string site)
+    {
+        if (spare.TryGetValue(site, out var had) && (had.Token is { } t && Expiry(t) > DateTime.UtcNow.AddMinutes(5) || had.Asked > DateTime.UtcNow.AddMinutes(-10))) return had.Token;
+        if (Secrets.Read("steam-refresh") is not { } refresh || Subject(refresh) is not { } id) return null;
+        var fresh = await Renew(refresh, id, site).ConfigureAwait(false);
+        if (Secrets.Read("steam-refresh") != refresh) return null;   // signed out in the meantime
+        spare[site] = (fresh, DateTime.UtcNow);
+        return fresh;
+    }
+    /// <summary>Asks Steam with the sign-in; refused, once more with the tokens of its shop and its community. null = no answer.</summary>
+    private static async Task<JsonNode?> Asked(string method, params (string, string)[] items)
+    {
+        if (await Token().ConfigureAwait(false) is not { } first) return null;
+        async Task<(JsonNode? Body, bool Refused)> With(string token) => await Web.Answer(Web.Query($"https://api.steampowered.com/{method}/v1/", [("access_token", token), .. items]), 40).ConfigureAwait(false);
+        var a = await With(first).ConfigureAwait(false);
+        foreach (var site in new[] { "https://store.steampowered.com/", "https://steamcommunity.com/" })
+        {
+            if (!a.Refused) break;
+            if (await Spare(site).ConfigureAwait(false) is { } other && other != first) a = await With(other).ConfigureAwait(false);
+        }
+        if (a.Body is null) Log.Write("steam", $"{method}: {(a.Refused ? "refused" : "no answer")}");
+        return a.Body;
     }
 
     // The tokens' own claims; whether they are genuine is Steam's business.
@@ -135,13 +162,16 @@ public static class SteamAccount
     /// <summary>What others of the user's Steam family own and lend them; empty without a family, null = no answer.</summary>
     public static async Task<List<Game>?> Family()
     {
-        if (await Token().ConfigureAwait(false) is not { } t || User is not { } id) return null;
-        var home = await Web.Json(Web.Query("https://api.steampowered.com/IFamilyGroupsService/GetFamilyGroupForUser/v1/", ("access_token", t), ("steamid", id))).ConfigureAwait(false);
+        if (User is not { } id) return null;
+        var home = await Asked("IFamilyGroupsService/GetFamilyGroupForUser", ("steamid", id)).ConfigureAwait(false);
         if (home.At("response") is null) return null;
+        InFamily = ParseFamily(home) is not null;
         if (ParseFamily(home) is not { } group) return [];
-        return ParseFamilyGames(await Web.Json(Web.Query("https://api.steampowered.com/IFamilyGroupsService/GetSharedLibraryApps/v1/", ("access_token", t), ("family_groupid", group), ("steamid", id),
-            ("include_own", "false"), ("include_excluded", "false"), ("include_non_games", "false"), ("language", Text.L("german", "english")))).ConfigureAwait(false), id);
+        return ParseFamilyGames(await Asked("IFamilyGroupsService/GetSharedLibraryApps", ("family_groupid", group), ("steamid", id),
+            ("include_own", "false"), ("include_excluded", "false"), ("include_non_games", "false"), ("language", Text.L("german", "english"))).ConfigureAwait(false), id);
     }
+    /// <summary>What Steam said last; null: not asked yet, or no answer.</summary>
+    public static bool? InFamily { get; private set; }
     public static string? ParseFamily(JsonNode? root) => ulong.TryParse(root.At("response", "family_groupid").Str(), out var g) && g > 0 ? $"{g}" : null;
     /// <summary>No times: Steam does not say whose they are.</summary>
     public static List<Game>? ParseFamilyGames(JsonNode? root, string me) => root.At("response") is null ? null

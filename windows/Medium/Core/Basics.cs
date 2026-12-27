@@ -144,7 +144,7 @@ public static class Log
 /// <summary>Opens addresses and folders, but only kinds Medium means to open.</summary>
 public static class Opener
 {
-    private static readonly HashSet<string> kinds = ["https", "steam", "com.epicgames.launcher", "goggalaxy", "itch"];
+    private static readonly HashSet<string> kinds = ["https", "steam", "com.epicgames.launcher", "goggalaxy", "itch", "uplay", "origin2", "amazon-games"];
     /// <summary>The one page of Windows' settings that Medium opens.</summary>
     public const string GameMode = "ms-settings:gaming-gamemode";
     public static bool Allowed(string address) => address == GameMode || Uri.TryCreate(address, UriKind.Absolute, out var u) && kinds.Contains(u.Scheme);

@@ -132,6 +132,8 @@ public sealed class GamePage : Page
         var all = new List<(string, string, Action)>();
         if (Directory.Exists(game.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(game.Folder!)));
         if (game.Store == Store.Hoyo && StoreScan.HoyoPlay is { } hoyo) all.Add(("arrow.clockwise", L("In HoYoPlay öffnen", "Open in HoYoPlay"), () => { try { using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(hoyo, "--game=" + game.Id["hoyo:".Length..]) { UseShellExecute = true }); } catch (System.ComponentModel.Win32Exception e) { Log.Write("open", e.Message); } }));
+        if (Launcher.ByFile(game)) all.Add(Library.Now.IsRaised(game) ? ("lock.fill", L("Ohne Administratorrechte starten", "Start Without Administrator Rights"), () => Library.Now.Raise(game, false))
+            : ("key", L("Immer als Administrator starten", "Always Start as Administrator"), () => Library.Now.Raise(game, true)));
         all.Add(("square.stack.3d.up", L("Sammlungen …", "Collections…"), () => Window.Show(new Shelving(game))));
         if (game is { Store: Store.Steam, Installed: true }) all.Add(("checkmark.shield", L("Dateien prüfen", "Verify Files"), () => Opener.Open($"steam://validate/{game.SteamId}")));
         all.Add(("flag", L("Problem melden …", "Report a Problem…"), () => Window.Show(new ProblemDialog(game))));

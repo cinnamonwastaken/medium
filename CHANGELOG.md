@@ -2,6 +2,14 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.8.0 (2026-12-27)
+
+- **Riot and many more launchers**: On Windows, League of Legends, VALORANT and games from Battle.net, Ubisoft Connect, the EA app, Rockstar, Xbox, Amazon, Roblox and Wargaming join your library by themselves.
+- **Your Steam family’s games**: Games your Steam family lends you now also show up when you own none yourself. On Windows, Settings, Stores says what Steam answered.
+- **No more dead end at “Access denied”**: When Windows refuses to start a program you added, Medium offers to start it as administrator. Games from the Microsoft Store start the right way at once.
+- **More Mac games found**: League of Legends, Roblox, osu! and Blizzard’s Mac games are added by themselves when they are installed.
+- **Your words come first**: What you write under “Report a problem” now stands at the top of the report, so nothing gets overlooked.
+
 ## 1.7.0 (2026-12-27)
 
 - **A page about your privacy**: What Medium stands for, in plain words, and every choice about reports in one place: Settings, Privacy.

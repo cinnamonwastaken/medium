@@ -4,13 +4,15 @@ using Microsoft.Win32;
 
 namespace Medium;
 
-public enum Store { Steam, Epic, Gog, Itch, Own, Minecraft, Hoyo }   // new ones at the end: the numbers stand in saved files
+public enum Store { Steam, Epic, Gog, Itch, Own, Minecraft, Hoyo, Riot, BattleNet, Ubisoft, Ea, Rockstar, Xbox, Amazon, Roblox, Wargaming, Solo }   // new ones at the end: the numbers stand in saved files
 
 public static class StoreNames
 {
     public static string Title(this Store s) => s switch
     {
-        Store.Steam => "Steam", Store.Epic => "Epic Games", Store.Gog => "GOG", Store.Itch => "itch.io", Store.Minecraft => "Minecraft Launcher", Store.Hoyo => "HoYoPlay", _ => Text.L("Eigene", "Your own")
+        Store.Steam => "Steam", Store.Epic => "Epic Games", Store.Gog => "GOG", Store.Itch => "itch.io", Store.Minecraft => "Minecraft Launcher", Store.Hoyo => "HoYoPlay",
+        Store.Riot => "Riot Games", Store.BattleNet => "Battle.net", Store.Ubisoft => "Ubisoft Connect", Store.Ea => "EA app", Store.Rockstar => "Rockstar Games", Store.Xbox => "Xbox", Store.Amazon => "Amazon Games", Store.Roblox => "Roblox", Store.Wargaming => "Wargaming",
+        Store.Solo => Text.L("Eigener Launcher", "Own launcher"), _ => Text.L("Eigene", "Your own")
     };
 }
 
@@ -68,12 +70,13 @@ public sealed class WindowsRegistry : IRegistry
 }
 
 /// <summary>What the stores' own programs left on this PC. Medium only reads it.</summary>
-public sealed class StoreScan(IRegistry registry, string? steam = null, string? epic = null, string? itch = null)
+public sealed partial class StoreScan(IRegistry registry, string? steam = null, string? epic = null, string? itch = null, string? riot = null)
 {
     public string? SteamFolder { get; } = Existing(steam ?? Environment.GetEnvironmentVariable("MEDIUM_STEAM")
         ?? registry.Text("HKCU", @"Software\Valve\Steam", "SteamPath") ?? registry.Text("HKLM", @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"));
     public string? EpicFolder { get; } = Existing(epic ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Epic", "EpicGamesLauncher", "Data", "Manifests"));
     public string? ItchFolder { get; } = Existing(itch ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "itch"));
+    private string RiotFolder { get; } = riot ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Riot Games");
     private static string? Existing(string? path) => !string.IsNullOrEmpty(path) && Directory.Exists(path) ? Path.GetFullPath(path) : null;
 
     private static string? Read(string path)
@@ -92,13 +95,13 @@ public sealed class StoreScan(IRegistry registry, string? steam = null, string? 
     public List<Game> All()
     {
         var all = new List<Game>();
-        foreach (var part in new Func<List<Game>>[] { Steam, Epic, Gog, Itch, Minecraft, Hoyo })
+        foreach (var part in new Func<List<Game>>[] { Steam, Epic, Gog, Itch, Minecraft, Hoyo, Riot, BattleNet, Ubisoft, Ea, Rockstar, Xbox, Amazon, Alone })
         {
             // One damaged store must not take the others along.
             try { all.AddRange(part()); }
             catch (Exception e) { Log.Write("scan", $"{part.Method.Name}: {e.GetType().Name} {e.Message}"); }
         }
-        return all;
+        return Once(all);
     }
 
     // MARK: Steam

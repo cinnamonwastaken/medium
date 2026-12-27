@@ -117,6 +117,84 @@ public class OtherStoreTests : InFolder
         var g = Assert.Single(Scan(r).Minecraft());
         Assert.Equal(@"shell:AppsFolder\Microsoft.4297127D64EC6_8wekyb3d8bbwe!Minecraft", g.Link); Assert.Null(StoreScan.AppOf("<a")); Assert.Null(StoreScan.AppOf("""<P><Application Id="a b&quot;"/></P>"""));
     }
+    private const string Listed = @"HKLM\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\";
+    [Fact] public void Riot_games_start_through_the_client()
+    {
+        var client = Put("Riot Client/RiotClientServices.exe", "x"); Put("League of Legends/LeagueClient.exe", "x");
+        Put("riot/RiotClientInstalls.json", $$"""{"rc_default":"{{client}}","rc_live":"/gone/x.exe"}""");
+        Put("riot/Metadata/league_of_legends.live/league_of_legends.live.product_settings.yaml", $"product_install_full_path: \"{Dir}/League of Legends\"\nproduct_install_root: \"{Dir}\"\nshortcut_name: \"League of Legends.lnk\"\n");
+        Put("riot/Metadata/new_game.pbe/new_game.pbe.product_settings.yaml", $"product_install_full_path: '{Dir}/League of Legends'\nshortcut_name: New Game.lnk\n");
+        Put("riot/Metadata/valorant.live/valorant.live.product_settings.yaml", "product_install_full_path: \"/gone\"\n");
+        var games = new StoreScan(new FakeRegistry(), "/gone", Dir, Dir, Path.Combine(Dir, "riot")).Riot();
+        Assert.Equal(["League of Legends", "New Game (PBE)"], games.Select(g => g.Name).Order());
+        var lol = games.Single(g => g.Id == "riot:league_of_legends.live");
+        Assert.Equal((client, "--launch-product=league_of_legends --launch-patchline=live"), (lol.Exe, lol.Arguments));
+        Assert.True(Launcher.Through(lol)); Assert.False(Launcher.ByFile(lol));   // the client stays open: it must not count as the game
+        Put("riot/RiotClientInstalls.json", "{"); Assert.Empty(new StoreScan(new FakeRegistry(), "/gone", Dir, Dir, Path.Combine(Dir, "riot")).Riot());
+    }
+    [Theory] [InlineData("wow", "WoW")] [InlineData("wow_classic_era", "WoWC")] [InlineData("hs_beta", "WTCG")] [InlineData("Fenris", "Fen")] [InlineData("s1", "S1")] [InlineData("w1r", "W1R")] [InlineData("unknown", null)]
+    public void Battlenet_words_for_games(string uid, string? code) => Assert.Equal(code, StoreScan.CodeOf(uid));
+    [Fact] public void Battlenet_games_come_from_the_list_of_programs()
+    {
+        var client = Put("Battle.net/Battle.net.exe", "x"); Put("Diablo IV/Diablo IV Launcher.exe", "x"); var r = new FakeRegistry();
+        r.All[Listed + "Battle.net"] = new() { ["DisplayName"] = "Battle.net", ["InstallLocation"] = Path.GetDirectoryName(client)!, ["UninstallString"] = "\"C:\\ProgramData\\Battle.net\\Agent\\Blizzard Uninstaller.exe\" --lang=enUS --uid=battle.net --displayname=\"Battle.net\"" };
+        r.All[Listed + "Diablo IV"] = new() { ["DisplayName"] = "Diablo IV", ["InstallLocation"] = Path.Combine(Dir, "Diablo IV"), ["UninstallString"] = "\"C:\\ProgramData\\Battle.net\\Agent\\Blizzard Uninstaller.exe\" --lang=enUS --uid=fenris --displayname=\"Diablo IV\"" };
+        r.All[Listed + "Gone"] = new() { ["DisplayName"] = "Gone", ["InstallLocation"] = "/gone", ["UninstallString"] = "Blizzard Uninstaller.exe --uid=osi" };
+        var g = Assert.Single(Scan(r).BattleNet());
+        Assert.Equal(("battlenet:fenris", client, "--exec=\"launch Fen\""), (g.Id, g.Exe, g.Arguments));
+    }
+    [Fact] public void Ubisoft_amazon_and_rockstar_are_read()
+    {
+        foreach (var f in new[] { "Far Cry", "Indie", "RDR2", "Launcher" }) Directory.CreateDirectory(Path.Combine(Dir, f));
+        var client = Put("Launcher/Launcher.exe", "x"); var r = new FakeRegistry();
+        r.All[@"HKLM\SOFTWARE\WOW6432Node\Ubisoft\Launcher\Installs\274"] = new() { ["InstallDir"] = Dir + "/Far Cry/" };
+        r.All[Listed + "Uplay Install 274"] = new() { ["DisplayName"] = "Far Cry® 9" };
+        r.All[Listed + "AmazonGames/Indie"] = new() { ["DisplayName"] = "Indie", ["InstallLocation"] = Path.Combine(Dir, "Indie"), ["UninstallString"] = "\"C:\\x\\Amazon Game Remover.exe\" -m Game -p 11-ab" };
+        r.All[Listed + "Rockstar Games Launcher"] = new() { ["DisplayName"] = "Rockstar Games Launcher", ["InstallLocation"] = Path.Combine(Dir, "Launcher"), ["UninstallString"] = "uninstall.exe" };
+        r.All[Listed + "{x}"] = new() { ["DisplayName"] = "Red Dead Redemption 2", ["InstallLocation"] = Path.Combine(Dir, "RDR2"), ["UninstallString"] = "\"C:\\x\\Launcher.exe\" -enableFullMode -uninstall=rdr2" };
+        var s = Scan(r);
+        var u = Assert.Single(s.Ubisoft()); Assert.Equal(("Far Cry 9", "uplay://launch/274/0"), (u.Name, u.Link));
+        var a = Assert.Single(s.Amazon()); Assert.Equal("amazon-games://play/11-ab", a.Link);
+        Assert.True(Opener.Allowed(u.Link!) && Opener.Allowed(a.Link!));
+        var d = Assert.Single(s.Rockstar()); Assert.Equal(("rockstar:rdr2", client, $"-launchTitleInFolder \"{Path.Combine(Dir, "RDR2")}\""), (d.Id, d.Exe, d.Arguments));
+    }
+    [Fact] public void Ea_games_start_with_the_program_in_their_note()
+    {
+        const string note = """<game><contentIDs><contentID>1026023</contentID></contentIDs><runtime><launcher uid="1"><filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\BF\Install Dir]trial.exe</filePath><trial>1</trial></launcher><launcher uid="2"><filePath>[HKEY_LOCAL_MACHINE\SOFTWARE\EA Games\BF\Install Dir]bf.exe</filePath><trial>0</trial></launcher></runtime></game>""";
+        Put("BF/__Installer/installerdata.xml", note); Put("Sims/__Installer/installerdata.xml", note.Replace("1026023", "77").Replace("bf.exe", "..\\..\\evil.exe"));
+        var exe = Put("BF/bf.exe", "x"); var r = new FakeRegistry();
+        foreach (var n in new[] { "BF", "Sims" }) r.All[@"HKLM\SOFTWARE\WOW6432Node\EA Games\" + n] = new() { ["Install Dir"] = Path.Combine(Dir, n) };
+        var games = Scan(r).Ea();
+        Assert.Equal(exe, games.Single(g => g.Id == "ea:1026023").Exe);
+        Assert.Equal((null, "origin2://game/launch?offerIds=77"), (games.Single(g => g.Id == "ea:77").Exe, games.Single(g => g.Id == "ea:77").Link));   // never a program outside its folder
+        Assert.Equal((null, null), StoreScan.OfInstaller("<a"));
+    }
+    [Fact] public void Xbox_games_start_by_name_also_when_their_file_was_picked()
+    {
+        const string all = @"HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages\"; var r = new FakeRegistry();
+        Put("sot/AppxManifest.xml", """<Package xmlns="http://x"><Applications><Application Id="Game"/></Applications></Package>""");
+        Put("sot/MicrosoftGame.config", """<Game><Identity Name="Studio.CaveGame"/><ExecutableList><Executable Name="Bin/Cave.exe"/></ExecutableList><ShellVisuals DefaultDisplayName="ms-resource:x"/></Game>"""); var exe = Put("sot/Bin/Cave.exe", "x");
+        Put("calc/AppxManifest.xml", "<Package/>");
+        r.All[all + "Studio.CaveGame_1.0.0.0_x64__abc123"] = new() { ["PackageRootFolder"] = Path.Combine(Dir, "sot") };
+        r.All[all + "Some.Calculator_1.0.0.0_x64__abc123"] = new() { ["PackageRootFolder"] = Path.Combine(Dir, "calc") };
+        var g = Assert.Single(Scan(r).Xbox());
+        Assert.Equal(("Cave Game", @"shell:AppsFolder\Studio.CaveGame_abc123!Game"), (g.Name, g.Link));
+        Assert.Equal(g.Link, Scan(r).AppOfFile(exe)); Assert.Null(Scan(r).AppOfFile(Put("plain/a.exe", "x")));
+        Assert.Equal("Cave.exe", StoreScan.GameProgram(Path.Combine(Dir, "sot")));
+    }
+    [Fact] public void Games_with_their_own_launcher_and_nothing_twice()
+    {
+        var exe = Put("Roblox/RobloxPlayerBeta.exe", "x"); Put("osu/osu!.exe", "x"); Put("steamapps/common/Warframe/Warframe.exe", "x"); var r = new FakeRegistry(); const string mine = @"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\";
+        r.All[mine + "roblox-player"] = new() { ["DisplayName"] = "Roblox Player for me", ["DisplayIcon"] = exe + ",0" };
+        r.All[mine + "osu"] = new() { ["DisplayName"] = "osu!", ["InstallLocation"] = Path.Combine(Dir, "osu") };
+        r.All[mine + "w"] = new() { ["DisplayName"] = "Warframe", ["InstallLocation"] = Path.Combine(Dir, "steamapps/common/Warframe") };
+        r.All[mine + "o"] = new() { ["DisplayName"] = "Warframes Wiki", ["InstallLocation"] = Path.Combine(Dir, "osu") };
+        var games = new StoreScan(r, "/gone", "/gone", "/gone", "/gone").All();
+        Assert.Equal(["Roblox", "osu!"], games.Select(g => g.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(("roblox:player", exe), (games.Single(g => g.Store == Store.Roblox).Id, games.Single(g => g.Store == Store.Roblox).Exe));
+        Assert.True(Launcher.ByFile(games[0]));
+        Assert.False(StoreScan.OfItsOwn("/")); Assert.False(StoreScan.OfItsOwn("relative"));
+    }
     [Fact] public void Itch_reads_receipts_and_finds_the_program()
     {
         Put("apps/cave/unins000.exe", new string('x', 900)); Put("apps/cave/bin/Cave Story.exe", "x"); Put("apps/cave/tool.exe", new string('x', 500));
@@ -1120,5 +1198,18 @@ public class NewTogetherTests
         Assert.Equal((-1, 1, 0), (At(100, 200), At(900, 200), At(500, 200)));
         foreach (var x in new[] { 10.0, 500, 990 }) foreach (var y in new[] { 20.0, 500, 700 }) Assert.Equal(0, At(x, y));
         Assert.Equal((0, 0), (At(-5, 200), At(1005, 200)));
+    }
+
+    /// <summary>A report somebody wrote was called "Somebody reports a problem", its words were hard to find.</summary>
+    [Fact] public void A_written_report_shows_its_words_first()
+    {
+        Assert.Equal("Report: page not big enough", Reports.Heading("other", null, " page not\n big enough "));
+        Assert.Equal("Report (Stutters, Hades): after an hour", Reports.Heading("stutter", "Hades", "after an hour"));
+        Assert.Equal("Report (Sound): nothing written", Reports.Heading("sound", null, ""));
+        var words = string.Join(" ", Enumerable.Repeat("word", 40)); var s = Reports.Heading("other", null, words);
+        Assert.True(s.Split('\n')[0] is { Length: < 110 } first && first.EndsWith('…')); Assert.EndsWith("\n\n" + words, s);
+        var e = new SentryEvent { Message = "Report: x", SentryThreads = [new SentryThread { Id = 1 }] }; e.SetTag("kind", "byhand");
+        var sent = Reports.Strip(e)!; Assert.Empty(sent.SentryThreads ?? []); Assert.Equal("Report: x", sent.Message?.Message);
+        var other = new SentryEvent { SentryThreads = [new SentryThread { Id = 1 }] }; other.SetTag("kind", "problem"); Assert.Single(Reports.Strip(other)!.SentryThreads!);
     }
 }

@@ -123,6 +123,7 @@ public static class Shots
                     await Swap("to a game", () => w.Open(w.Home.Flow.Current!)); await Swap("back home", () => w.GoBack());
                     await Swap("to it again", () => w.Open(w.Home.Flow.Current!)); await Swap("back home", () => w.GoBack());
                     break;
+                case "denied": w.Denied(w.Page!.Subject!, Launcher.DeniedWords); break;
                 case "signin": w.Show(new SteamSignIn()); break;
                 // The pairing code as text, so that a phone without a camera can take it; and what a phone changes.
                 case "pair": PhoneLink.Now.Start(); w.Show(new PhonePairing()); System.IO.File.WriteAllText(rest, PhoneLink.Now.Offer); break;

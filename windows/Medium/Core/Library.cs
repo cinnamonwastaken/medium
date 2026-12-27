@@ -25,6 +25,8 @@ public sealed class Library
         public Dictionary<string, int> Twins { get; set; } = [];
         public Dictionary<string, string> Covers { get; set; } = [];
         public List<Group> Collections { get; set; } = [];
+        /// <summary>Programs that Windows starts only with administrator rights. Windows asks for them each time; Medium itself never has them.</summary>
+        public List<string> Raised { get; set; } = [];
     }
 
     public static Library Now { get; } = new();
@@ -87,11 +89,18 @@ public sealed class Library
             owned = fresh;
             Paths.Save(Paths.File("steam-owned.json"), owned);
             Rebuild();
-            // Without an answer the last list stays.
-            if (await SteamAccount.Family() is { } lent && SteamAccount.SignedIn && SteamAccount.User == who && mine == taken) { family = lent; Paths.Save(Paths.File("steam-family.json"), family); Rebuild(); }
         }
+        // On its own: somebody without a single game of their own still plays what the family lends. Without an answer the last list stays.
+        if (who is null || !SteamAccount.SignedIn || mine != asked) return;
+        var lent = await SteamAccount.Family();
+        if (!SteamAccount.SignedIn || SteamAccount.User != who || mine != asked) return;
+        FamilyAnswered = lent is not null;
+        if (lent is not null) { family = lent; Paths.Save(Paths.File("steam-family.json"), family); Rebuild(); }
     }
-    public void ForgetOwned() { owned = family = []; Rebuild(); }
+    /// <summary>null: not asked yet.</summary>
+    public bool? FamilyAnswered { get; private set; }
+    public int Lent => family.Count;
+    public void ForgetOwned() { FamilyAnswered = null; owned = family = []; Rebuild(); }
 
     private void Rebuild()
     {
@@ -176,6 +185,8 @@ public sealed class Library
     public Game Add(string file, string? name = null)
     {
         var (exe, arguments, work) = Behind(file);
+        // A program of a launcher's game: the game is there already, and started through its launcher it also works.
+        if (Games.FirstOrDefault(g => g.Store is Store.Hoyo or >= Store.Riot && g.Installed && (g.Folder is { Length: > 3 } f && Below(exe, f) || exe.Equals(g.Exe, StringComparison.OrdinalIgnoreCase) && arguments.Length > 0 && g.Arguments is { } a && a.Split(' ')[0] == arguments.Split(' ')[0])) is { } known) return known;
         if (Mine.Own.FirstOrDefault(o => o.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase)) is not { } own)
         {
             own = new Own { Id = "own:" + Guid.NewGuid().ToString("N")[..12], Exe = exe, Arguments = arguments, Work = work, Name = name ?? NameOf(file) };
@@ -184,7 +195,9 @@ public sealed class Library
         there.Remove(exe); SaveNotes(); Rebuild(); _ = FindTwins();
         return this[own.Id]!;
     }
-    public void Remove(Game g) { Mine.Own.RemoveAll(o => o.Id == g.Id); SaveNotes(); Rebuild(); }
+    public bool IsRaised(Game g) => Mine.Raised.Contains(g.Id);
+    public void Raise(Game g, bool on) { Mine.Raised.Remove(g.Id); if (on) Mine.Raised.Add(g.Id); SaveNotes(); Changed?.Invoke(); }
+    public void Remove(Game g) { Mine.Raised.Remove(g.Id); Mine.Own.RemoveAll(o => o.Id == g.Id); SaveNotes(); Rebuild(); }
 
     /// <summary>Games added as shortcuts get their program. Name, cover and play time hang on the id and stay.</summary>
     public static bool Follow(List<Own> own, IReadOnlyDictionary<string, (string Exe, string Arguments, string? Work)> behind)
@@ -230,7 +243,7 @@ public sealed class Library
     public static string NameOf(string exe)
     {
         try { if (exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && FileVersionInfo.GetVersionInfo(exe).ProductName?.Trim() is { Length: > 1 } n && !n.Contains("Unity", StringComparison.Ordinal) && n != "BootstrapPackagedGame") return Mended(n); }
-        catch (IOException) { }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }   // Windows guards some folders: then the file's name has to do
         return Path.GetFileNameWithoutExtension(exe).Replace('_', ' ').Replace('-', ' ').Trim();
     }
 
@@ -275,13 +288,20 @@ public sealed partial class Launcher
         try
         {
             var wrong = await Begin(g);
-            if (wrong is { Length: > 0 }) Reports.Problem(missing ? "The game's program is gone" : "A game could not be started", g, failure);
+            if (wrong is { Length: > 0 } && !Refused /* first the person tries it with administrator rights */) Reports.Problem(missing ? "The game's program is gone" : "A game could not be started", g, failure);
             return wrong;
         }
         finally { coming = null; failure = null; missing = false; }
     }
     private string? coming, failure;
     private bool missing;
+    /// <summary>The last start failed because Windows denied it: with administrator rights it may work.</summary>
+    public bool Refused { get; private set; }
+    internal static string DeniedWords => Text.L("Windows verweigert den Zugriff auf dieses Programm. Mit Administratorrechten kann es klappen. Windows fragt dich dann bei jedem Start, Medium selbst bekommt keine.", "Windows denies access to this program. It may work with administrator rights. Windows then asks you at every start, Medium itself gets none.");
+    /// <summary>The program is the launcher's, not the game's: it stays open for good, so only the game's own folder tells whether it runs.</summary>
+    internal static bool Through(Game g) => g.Store >= Store.Riot && g is { Exe: { } exe, Folder: { Length: > 3 } folder } && !StoreScan.Within(exe, folder);
+    /// <summary>A game that Medium starts by its file, so administrator rights can be asked for it.</summary>
+    public static bool ByFile(Game g) => g.Installed && g.Exe is not null && g.Store is not (Store.Steam or Store.Epic) && !Through(g);
     /// <summary>The game runs, or is on its way.</summary>
     public bool Holds(Game g) => Running?.Id == g.Id || coming == g.Id;
     private async Task<string?> Begin(Game g)
@@ -289,27 +309,37 @@ public sealed partial class Launcher
         // Started, but nothing came of it (cancelled in the store, crashed at once): then it may be tried again.
         if (Running?.Id == g.Id && !lost && (!Starting || Environment.TickCount64 - began < 10_000)) return null;
         var before = DateTime.Now;
-        Process? fresh = null;
-        if (g.Store is Store.Steam or Store.Epic)
+        Process? fresh = null; Refused = false;
+        if (g.Store is Store.Steam or Store.Epic || g is { Exe: null, Link: { } l } && !l.StartsWith("shell:", StringComparison.Ordinal))
         {
             if (g.Store == Store.Steam) { coming = g.Id; Hush.Begin(() => coming == g.Id || Running?.Id == g.Id && Starting); }
             if (g.Link is null || !Opener.Open(g.Link)) return Text.L($"{g.Store.Title()} ließ sich nicht öffnen. Ist es installiert?", $"{g.Store.Title()} could not be opened. Is it installed?");
         }
-        else if (g is { Store: Store.Minecraft, Exe: null, Link: { } app })
+        // A Store program picked by hand: Windows denies access to its file, but starts it by its name.
+        else if ((g is { Exe: null, Link: { } own } ? own : g is { Store: Store.Own, Exe: { } file } ? await Task.Run(() => new StoreScan(new WindowsRegistry()).AppOfFile(file)) : null) is { } app)
         {
-            if (!await Task.Run(() => Opener.App(app))) return Text.L("Windows konnte Minecraft nicht starten.", "Windows could not start Minecraft.");
+            if (!await Task.Run(() => Opener.App(app))) return Text.L($"Windows konnte {g.Name} nicht starten.", $"Windows could not start {g.Name}.");
         }
         else
         {
             if (g.Exe is not { } exe || !await Task.Run(() => File.Exists(exe))) { missing = true; return Text.L("Das Programm ist nicht mehr da. Vielleicht wurde es verschoben oder gelöscht.", "The program is gone. Maybe it was moved or deleted."); }
+            var raised = Library.Now.IsRaised(g) && ByFile(g);
             try
             {
                 // A drive that wakes up or Windows' own question may take a while: the window must not stand still.
-                fresh = await Task.Run(() => Boost.Plainly(() => Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(exe) ?? "" })));
+                fresh = await Task.Run(() => Boost.Plainly(() => Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, Verb = raised ? "runas" : "", Arguments = g.Arguments ?? "", WorkingDirectory = Directory.Exists(g.WorkingFolder) ? g.WorkingFolder : Path.GetDirectoryName(exe) ?? "" })));
             }
             catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode == 1223) { return ""; }   // the user said no to Windows' question
+            // 5: access denied, 740: the program asks for administrator rights
+            catch (System.ComponentModel.Win32Exception e) when (e.NativeErrorCode is 5 or 740 && ByFile(g))
+            {
+                Log.Write("play", e.Message); failure = $"{e.GetType().Name} {e.NativeErrorCode}{(raised ? " as administrator" : "")}"; Refused = !raised;
+                return raised ? Text.L("Windows verweigert den Zugriff auch mit Administratorrechten. Oft gehört das Programm zu einem Launcher und startet nur über ihn, oder ein Virenschutz blockiert es.", "Windows denies access even with administrator rights. Often the program belongs to a launcher and only starts through it, or an antivirus program blocks it.")
+                    : DeniedWords;
+            }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or PlatformNotSupportedException) { Log.Write("play", e.Message); failure = $"{e.GetType().Name}: {e.Message}"; return Text.L("Windows konnte das Spiel nicht starten: ", "Windows could not start the game: ") + e.Message; }
         }
+        if (Through(g)) { fresh?.Dispose(); fresh = null; }
         Settle(); Boost.End();   // the game before this one keeps its time
         process?.Dispose(); process = fresh;
         seen = null;
@@ -317,7 +347,23 @@ public sealed partial class Launcher
         Changed?.Invoke();
         watch?.Cancel();
         _ = Watch(g, (watch = new()).Token);
+        if (g.Store == Store.BattleNet && Through(g)) _ = Again(g, watch.Token);
         return null;
+    }
+
+    /// <summary>Battle.net forgets the wish while it is still opening and signing in. It is told again until the game is there, for a minute at most; more often does no harm.</summary>
+    private async Task Again(Game g, CancellationToken stop)
+    {
+        try
+        {
+            for (var i = 0; i < 12; i++)
+            {
+                await Task.Delay(5000, stop);
+                if (Running?.Id != g.Id || !Starting) return;
+                await Task.Run(() => { try { Process.Start(new ProcessStartInfo(g.Exe!) { UseShellExecute = true, Arguments = g.Arguments ?? "" })?.Dispose(); } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log.Write("play", e.Message); } }, stop);
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>Writes down how long the running game has been played. Steam counts its own.</summary>
@@ -449,8 +495,10 @@ public sealed partial class Launcher
         if ((g.Store == Store.Own ? g.Exe : g.Folder) is not { Length: > 3 } place) return found;
         var root = g.Store == Store.Own ? Path.GetFullPath(place) : Path.GetFullPath(place).TrimEnd('\\') + "\\";
         var beside = Path.GetDirectoryName(root) + "\\";
+        // The Store shows one folder and runs the game from another.
+        var stored = g.Store == Store.Xbox ? StoreScan.GameProgram(place) : null;
         foreach (var p in Process.GetProcesses())
-            using (p) if (Program(p.Id) is { } path && (g.Store != Store.Own ? path.StartsWith(root, StringComparison.OrdinalIgnoreCase)
+            using (p) if (Program(p.Id) is { } path && (g.Store != Store.Own ? path.StartsWith(root, StringComparison.OrdinalIgnoreCase) || stored is not null && path.EndsWith("\\" + stored, StringComparison.OrdinalIgnoreCase)
                 : path.Equals(root, StringComparison.OrdinalIgnoreCase) || path.StartsWith(beside, StringComparison.OrdinalIgnoreCase) && Fresh(p))) found.Add(p.Id);
         return found;
     }

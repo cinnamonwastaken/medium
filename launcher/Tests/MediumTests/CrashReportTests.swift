@@ -94,3 +94,18 @@ import Sentry
     let s = CrashReports.strip(e, number: nil)
     #expect(s.exceptions?.first?.stacktrace?.frames.last?.instructionAddress == "0x1010" && s.debugMeta?.count == 2 && s.releaseName == "medium-mac@1.7.0")
 }
+
+/// A report somebody wrote was called "Somebody reports a problem", its words were hard to find.
+@Test func aWrittenReportShowsItsWordsFirst() {
+    #expect(Reports.heading(.other, game: nil, words: " page not\n big enough ") == "Report: page not big enough")
+    #expect(Reports.heading(.stutter, game: "Hades", words: "after an hour") == "Report (Stutters, Hades): after an hour")
+    #expect(Reports.heading(.sound, game: nil, words: "") == "Report (Sound): nothing written")
+    let words = Array(repeating: "word", count: 40).joined(separator: " "), s = Reports.heading(.other, game: nil, words: words)
+    let first = s.split(separator: "\n").first ?? ""
+    #expect(first.count < 110 && first.hasSuffix("…") && s.hasSuffix("\n\n" + words))
+    func sent(_ kind: String) -> Event {
+        let e = Event(level: .warning); e.message = SentryMessage(formatted: "Report: x"); e.tags = ["kind": kind]; e.threads = [SentryThread(threadId: 1)]
+        return CrashReports.strip(e, number: nil)
+    }
+    #expect(sent("byhand").threads == nil && sent("byhand").message?.formatted == "Report: x" && sent("problem").threads?.count == 1)
+}

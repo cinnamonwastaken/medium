@@ -436,8 +436,8 @@ public static class Pick
     public static async void Program()
     {
         if (await File(L("Welches Programm startet das Spiel?", "Which program starts the game?"), L("Programme", "Programs"), "*.exe", "*.lnk") is not { } path) return;
-        var g = Library.Now.Add(path);
-        MainWindow.Now.Open(g);
+        try { MainWindow.Now.Open(Library.Now.Add(path)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MainWindow.Now.Say(L("Das hat nicht geklappt", "That did not work"), L("Windows verweigert den Zugriff auf diese Datei.", "Windows denies access to this file.")); Log.Write("add", e.Message); }
     }
     /// <summary>The user's own picture behind everything; Medium keeps a copy, not larger than it is ever shown.</summary>
     public static async void Backdrop()

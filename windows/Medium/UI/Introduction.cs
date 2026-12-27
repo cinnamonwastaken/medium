@@ -284,7 +284,7 @@ public sealed class Introduction : Dialog
         var lib = Library.Now;
         var col = Kit.Col(4); col.MaxWidth = 520; col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 520;
         col.Children.Add(Kit.T(L("Auf diesem PC gefunden", "Found on this PC"), 14, FontWeight.SemiBold, 0.65).Margin(0, 0, 0, 6));
-        foreach (var s in new[] { Store.Steam, Store.Epic, Store.Gog, Store.Itch }.Concat(new[] { Store.Minecraft, Store.Hoyo }.Where(s => lib.Games.Any(g => g.Store == s))))
+        foreach (var s in new[] { Store.Steam, Store.Epic, Store.Gog, Store.Itch }.Concat(Enum.GetValues<Store>().Where(s => s > Store.Own).Where(s => lib.Games.Any(g => g.Store == s))))
         {
             var n = lib.Games.Count(g => g.Store == s && g.Installed);
             var row = new Grid { ColumnDefinitions = new("*,Auto"), Height = 34, Opacity = n > 0 ? 1 : 0.5 };

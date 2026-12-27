@@ -134,8 +134,21 @@ enum Trail: String {
             }
             let lines = errors(in: log)
             if !lines.isEmpty { more["log"] = lines }
-            send(ReportDraft(title: "", message: "Somebody reports a problem", level: .warning, tags: tags, more: more, group: ["byhand", topic.rawValue, tags["app"] ?? ""], key: ""))
+            // One entry per report: in a common one, only the first person's words would ever be seen.
+            send(ReportDraft(title: "", message: heading(topic, game: tags["app"], words: said), level: .warning, tags: tags, more: more, group: ["byhand", UUID().uuidString], key: ""))
         }
+    }
+    /// What Sentry shows as the title: what it is about, the game, and the words. Long ones follow in full below.
+    /// The same on Windows (`Reports.Heading`).
+    nonisolated static func heading(_ topic: Topic, game: String?, words: String) -> String {
+        let about = switch topic {
+        case .start: "Doesn't start"; case .stutter: "Stutters"; case .picture: "Picture"; case .sound: "Sound"; case .controls: "Controls"; case .other: ""
+        }
+        let name = [about, game ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
+        let said = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        let short = said.count > 90 ? said.prefix(90).trimmingCharacters(in: .whitespaces) + "…" : said
+        let line = (name.isEmpty ? "Report: " : "Report (\(name)): ") + (said.isEmpty ? "nothing written" : short)
+        return said.count > 90 ? line + "\n\n" + words.trimmingCharacters(in: .whitespacesAndNewlines) : line
     }
 
     // MARK: What goes along

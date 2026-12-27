@@ -112,7 +112,7 @@ public sealed class PhoneLink
             case "play" when Meant() is { } g: window.Play(g); if (!g.Installed) server.Post(l, Note("confirm")); break;
             case "install" when Meant() is { } g: server.Post(l, Note(Launcher.Install(g) ? "confirm" : "nostore")); break;
             case "files" when Meant() is { } g:
-                if ((g.Store == Store.Own ? g.Exe is { } own ? PhoneFiles.RootOf(own) : null : g.Folder) is not { } root || await Task.Run(() => PhoneFiles.Read(root, g.Exe)) is not { } files) { server.Post(l, Note("files")); break; }
+                if ((g.Store >= Store.Minecraft ? null /* these need their launcher */ : g.Store == Store.Own ? g.Exe is { } own ? PhoneFiles.RootOf(own) : null : g.Folder) is not { } root || await Task.Run(() => PhoneFiles.Read(root, g.Exe)) is not { } files) { server.Post(l, Note("files")); break; }
                 l.Files = files;
                 server.Post(l, new JsonObject
                 {

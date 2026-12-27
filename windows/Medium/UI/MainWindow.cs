@@ -491,9 +491,16 @@ public sealed class MainWindow : Window
         string? wrong;
         starts = true;
         try { wrong = await global::Medium.Launcher.Now.Play(g); } finally { starts = false; }
+        if (wrong is not null && global::Medium.Launcher.Now.Refused)
+        {
+            Denied(g, wrong);
+            return;
+        }
         if (wrong is not null) { if (wrong != "") Say(L("Das hat nicht geklappt", "That did not work"), wrong); return; }
         ShowLaunch(g);
     }
+    internal void Denied(Game g, string why) => Show(new Dialog(L("Zugriff verweigert", "Access Denied"), Kit.T(why, 14, FontWeight.Normal, 0.85, true),
+        (L("Als Administrator starten", "Start as Administrator"), () => { Library.Now.Raise(g, true); Play(g); }), (L("Abbrechen", "Cancel"), null)));
     /// <summary>The case leaves the page for the start and is back when that is over.</summary>
     internal void ShowLaunch(Game g)
     {

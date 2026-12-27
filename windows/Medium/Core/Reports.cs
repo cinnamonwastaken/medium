@@ -120,7 +120,17 @@ public static partial class Reports
         if (Clean(words.Trim(), 1000, Environment.UserName, Environment.MachineName) is { Length: > 0 } said) more["words"] = said;
         foreach (var (k, v) in Pc.Tags) tags[k] = v;
         more["settings"] = Pc.Settings; more["steps"] = Trail.Steps;
-        Once(() => Send("Somebody reports a problem", SentryLevel.Warning, tags, more, ["byhand", topic, tags.GetValueOrDefault("app", "")]));
+        // One entry per report: in a common one, only the first person's words would ever be seen.
+        Once(() => Send(Heading(topic, tags.GetValueOrDefault("app"), more.GetValueOrDefault("words") as string), SentryLevel.Warning, tags, more, ["byhand", Guid.NewGuid().ToString()]));
+    }
+    /// <summary>What Sentry shows as the title: what it is about, the game, and the words. Long ones follow in full below. The same on the Mac (`Reports.heading`).</summary>
+    internal static string Heading(string topic, string? game, string? words)
+    {
+        var about = topic switch { "start" => "Doesn't start", "stutter" => "Stutters", "picture" => "Picture", "sound" => "Sound", "controls" => "Controls", _ => "" };
+        var name = string.Join(", ", new[] { about, game ?? "" }.Where(s => s != ""));
+        var said = Regex.Replace(words ?? "", @"\s+", " ").Trim();
+        var line = (name == "" ? "Report: " : $"Report ({name}): ") + (said == "" ? "nothing written" : said.Length > 90 ? said[..90].TrimEnd() + "…" : said);
+        return said.Length > 90 ? line + "\n\n" + words!.Trim() : line;
     }
 
     private static void Send(string what, SentryLevel level, Dictionary<string, string> tags, Dictionary<string, object>? more, string[] group)
@@ -155,6 +165,7 @@ public static partial class Reports
             foreach (var k in e.Contexts.Keys.Where(k => k is not ("os" or "runtime") && !(own && k == "medium")).ToArray()) e.Contexts.Remove(k);
             foreach (var (k, v) in e.Tags.ToArray())
                 if (!Tags.Contains(k)) e.UnsetTag(k); else e.SetTag(k, k == "steam" ? new string([.. v.Where(char.IsAsciiDigit).Take(8)]) : Clean(v) ?? "");
+            if (own && e.Tags.TryGetValue("kind", out var kind) && kind == "byhand") e.SentryThreads = null;   // where Medium stood says nothing here and hides the words
             foreach (var x in e.SentryExceptions ?? [])
             {
                 x.Value = Clean(x.Value);

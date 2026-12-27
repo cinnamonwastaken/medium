@@ -1,6 +1,67 @@
 {
  "versions": [
   {
+   "version": "1.8.0",
+   "date": "2026-12-27",
+   "items": [
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "Riot and many more launchers",
+      "On Windows, League of Legends, VALORANT and games from Battle.net, Ubisoft Connect, the EA app, Rockstar, Xbox, Amazon, Roblox and Wargaming join your library by themselves."
+     ],
+     "de": [
+      "Riot und viele weitere Launcher",
+      "Unter Windows kommen League of Legends, VALORANT und Spiele von Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox und Wargaming von selbst in deine Mediathek."
+     ]
+    },
+    {
+     "icon": "person.2",
+     "en": [
+      "Your Steam family’s games",
+      "Games your Steam family lends you now also show up when you own none yourself. On Windows, Settings, Stores says what Steam answered."
+     ],
+     "de": [
+      "Die Spiele deiner Steam-Familie",
+      "Was deine Steam-Familie dir leiht, erscheint jetzt auch, wenn du selbst kein Spiel besitzt. Unter Windows steht in Einstellungen, Shops, was Steam geantwortet hat."
+     ]
+    },
+    {
+     "icon": "key",
+     "en": [
+      "No more dead end at “Access denied”",
+      "When Windows refuses to start a program you added, Medium offers to start it as administrator. Games from the Microsoft Store start the right way at once."
+     ],
+     "de": [
+      "Keine Sackgasse mehr bei „Zugriff verweigert“",
+      "Weigert sich Windows, ein hinzugefügtes Programm zu starten, bietet Medium den Start als Administrator an. Spiele aus dem Microsoft Store starten gleich richtig."
+     ]
+    },
+    {
+     "icon": "square.stack.3d.up",
+     "en": [
+      "More Mac games found",
+      "League of Legends, Roblox, osu! and Blizzard’s Mac games are added by themselves when they are installed."
+     ],
+     "de": [
+      "Mehr Mac-Spiele gefunden",
+      "League of Legends, Roblox, osu! und Blizzards Mac-Spiele kommen von selbst dazu, wenn sie installiert sind."
+     ]
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "Your words come first",
+      "What you write under “Report a problem” now stands at the top of the report, so nothing gets overlooked."
+     ],
+     "de": [
+      "Deine Worte zuerst",
+      "Was du unter „Problem melden“ schreibst, steht jetzt ganz oben im Bericht, damit nichts untergeht."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.7.0",
    "date": "2026-12-27",
    "items": [

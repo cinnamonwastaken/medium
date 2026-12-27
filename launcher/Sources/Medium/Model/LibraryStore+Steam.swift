@@ -45,6 +45,8 @@ extension LibraryStore {
         }
         guard began == steamStamp else { return }
         guard !steamID.isEmpty else { steamError = SteamError.noSteamID.localizedDescription; loadSteamCache(); return }
+        // On its own: somebody without a single game of their own still plays what the family lends.
+        Task { await refreshFamily(cred, began) }
         do {
             let found = try await SteamWebAPI.ownedGames(cred, steamID: steamID)
             guard began == steamStamp else { return }
@@ -53,7 +55,6 @@ extension LibraryStore {
             steamError = nil
             steamIsFresh = true
             steamSignInExpired = false
-            Task { await refreshFamily(cred, began) }
             try? JSONEncoder().encode(steamOwned).write(to: Paths.support.appending(path: "steam-owned.json"), options: .atomic)
         } catch where began != steamStamp {
         } catch {

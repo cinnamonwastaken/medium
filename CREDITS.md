@@ -109,6 +109,9 @@ No code of these projects is in Medium. Their public work explained how somethin
 | [ViGEmClient](https://github.com/nefarius/ViGEmClient) | Nefarius Software Solutions e.U. and contributors, © 2016-2019 | how a program talks to the ViGEmBus driver. Medium neither contains nor downloads the driver; it uses it if the user has installed it | MIT |
 | [Steam protobufs](https://github.com/SteamTracking/Protobufs) | SteamDatabase | the form of Steam's answers about friends and achievements | Unlicense |
 | [SteamKit](https://github.com/SteamRE/SteamKit) | SteamRE | the numbers of the fields in Steam's messages, for the Android app's own connection to Steam; no code taken | LGPL-2.1 |
+| [Playnite extensions](https://github.com/JosefNemec/PlayniteExtensions) | Josef Nemec and contributors | where Battle.net, Ubisoft Connect, Rockstar and Amazon Games note their installed games on Windows; no code taken | MIT |
+| [game-scanner](https://crates.io/crates/game-scanner) | its authors | how the Riot Client notes and starts its games; no code taken | MIT |
+| [lbk-launcher](https://github.com/Vadko/lbk-launcher/pull/361) | Vadko and contributors | that Battle.net forgets the wish to start a game while it is still opening | see the project |
 
 ## Data and pictures
 

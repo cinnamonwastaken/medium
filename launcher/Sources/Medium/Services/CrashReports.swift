@@ -157,6 +157,7 @@ enum CrashReports {
         if let more = e.context?["medium"] { kept["medium"] = more }
         e.context = kept
         for x in e.exceptions ?? [] { x.value = clean(x.value); x.mechanism?.data = nil; x.mechanism?.desc = nil; strip(x.stacktrace) }
+        if e.tags?["kind"] == "byhand" { e.threads = nil; e.stacktrace = nil }   // where Medium stood says nothing here and hides the words
         for t in e.threads ?? [] { strip(t.stacktrace) }
         strip(e.stacktrace)
         for i in e.debugMeta ?? [] { i.codeFile = last(i.codeFile) }

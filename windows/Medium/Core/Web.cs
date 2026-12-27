@@ -46,6 +46,12 @@ public static class Web
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException || e is OperationCanceledException && !stop.IsCancellationRequested) { return default; }
         finally { places.Release(); }
     }
+    /// <summary>Like Json, and whether the server refused: another sign-in may then be let in.</summary>
+    public static async Task<(JsonNode? Body, bool Refused)> Answer(string address, int seconds = 20)
+    {
+        var (data, status) = await Ask(address, seconds, room, default).ConfigureAwait(false);
+        return (Medium.Json.Parse(data), status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden);
+    }
     public static async Task<JsonNode?> Json(string address, int seconds = 20, CancellationToken stop = default) => Medium.Json.Parse(await Get(address, seconds, stop).ConfigureAwait(false));
 
     public static async Task<(HttpStatusCode? Status, JsonNode? Body, HttpResponseMessage? Raw)> Post(string address, Dictionary<string, string> form, string? cookie = null)

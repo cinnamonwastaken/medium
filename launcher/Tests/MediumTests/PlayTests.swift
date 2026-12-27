@@ -176,6 +176,12 @@ func loaderIsMarkedAsGameAndStaysSigned() throws {
     try FileManager.default.createDirectory(at: dir.appending(path: "Minecraft.app"), withIntermediateDirectories: true)
     #expect(MacPrograms.found(in: [dir], but: []).map(\.name) == ["Minecraft"])
     #expect(MacPrograms.found(in: [dir], but: ["Minecraft.app"]).isEmpty)
+    try FileManager.default.createDirectory(at: dir.appending(path: "Diablo III/Diablo III.app"), withIntermediateDirectories: true)
+    #expect(MacPrograms.found(in: [dir], but: ["Minecraft.app"]).map(\.file) == ["Diablo III/Diablo III.app"])
+    #expect(MacPrograms.found(in: [dir], but: ["Minecraft.app", "Diablo III/Diablo III.app"]).isEmpty)
+    let wow = "/Applications/World of Warcraft/World of Warcraft Launcher.app"
+    #expect(MacPrograms.belongs("/Applications/World of Warcraft/_retail_/World of Warcraft.app", to: wow, home: "/Users/a"))
+    #expect(!MacPrograms.belongs("/Applications/Battle.net.app", to: wow, home: "/Users/a"))
     let app = "/Applications/Minecraft.app", java = "/Users/a/Library/Application Support/minecraft/runtime/x/bin/java"
     #expect(MacPrograms.belongs(app + "/Contents/MacOS/launcher", to: app, home: "/Users/a") && MacPrograms.belongs(java, to: app, home: "/Users/a"))
     #expect(!MacPrograms.belongs("/Applications/Minecraft.app2/x", to: app, home: "/Users/a") && !MacPrograms.belongs(java, to: "/Applications/Other.app", home: "/Users/a"))
