@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-27, version 1.9.0
+← [Medium for Windows](../README.md) · as of 2026-12-27, version 1.10.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["224 automatic tests"]
+        A["228 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -62,7 +62,7 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.9.0 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.10.0 (below): tests and pictures on a Mac only
 - [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
 - [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
 - [ ] The launchers new in 1.8.0 with the real programs: Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming
@@ -128,6 +128,7 @@ and the first disc moved; now that happens while the opening's finished word sta
 |---|---|
 | `Medium-Setup.exe` installs Medium, with an icon on the desktop ([build.md](build.md#the-installer)) | in Wine: installing, a newer version over a running one, an old copy handing over; **not on real Windows, removing not at all** |
 | Minecraft and HoYoPlay's games ([stores-and-launching.md](stores-and-launching.md)) | tests with a made-up registry; **not with the real launchers** |
+| Steam's sign-in renews itself (`Origin` header, a second way), every question to the account is tried again with the sign-ins of shop and community; messages about sales; own cover first in Customize (1.10.0) | tests, pictures, the message sent once in Wine; **not with a real account** |
 | One question about reports with "Allow All" and "Don't Allow", an example of what arrives; "Report a problem" with a topic, from the flag in the top bar and Settings → Privacy; special thanks (1.9.0) | tests and pictures on a Mac |
 | Games of nine more launchers and of some with their own (1.8.0) | tests with a made-up registry; **not with the real launchers** |
 | "Access denied": offer to start as administrator, Store programs by name (1.8.0) | tests and a picture on a Mac |
