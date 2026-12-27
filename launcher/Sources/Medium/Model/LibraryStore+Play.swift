@@ -220,10 +220,25 @@ extension LibraryStore {
         Task {
             do {
                 let new = try await Task.detached(priority: .userInitiated) { try picture.map(CoverStore.add) }.value
-                guard let old = games.first(where: { $0.id == id }) else { return CoverStore.remove(new) }
-                modify(id) { $0.cover = new }
-                CoverStore.remove(old.cover)
+                wear(new, on: id)
             } catch { lastError = L("Das Bild konnte nicht gelesen werden.") }
         }
+    }
+
+    /// Everything the user has can wear a picture of theirs.
+    func takesCover(_ e: CatalogEntry) -> Bool { e.gameID != nil || e.appID.flatMap(steamApp) != nil }
+    func wear(_ cover: String?, on e: CatalogEntry) {
+        if let id = e.gameID { return wear(cover, on: id) }
+        guard let app = e.appID else { return CoverStore.remove(cover) }
+        if let g = games.first(where: { $0.steamAppID == app }) { return wear(cover, on: g.id) }   // installed in the meantime
+        let old = steamCovers["\(app)"]
+        steamCovers["\(app)"] = cover
+        CoverStore.remove(old)
+    }
+    /// The same with Medium's own copy, made already.
+    func wear(_ cover: String?, on id: Game.ID) {
+        guard let old = games.first(where: { $0.id == id }) else { return CoverStore.remove(cover) }
+        modify(id) { $0.cover = cover }
+        CoverStore.remove(old.cover)
     }
 }

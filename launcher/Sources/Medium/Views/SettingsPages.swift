@@ -163,7 +163,7 @@ struct LookSettings: View {
         }
         .task(id: all.saved.map(\.id)) { await draw() }
         SettingsCard {
-            SettingsRow(title: L("Hüllen und Discs"), text: L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Mehr“.")) { Button("Gestalten …") { designs = true }.buttonStyle(SoftButtonStyle()) }
+            SettingsRow(title: L("Hüllen und Discs"), text: L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Gestalten“.")) { Button("Gestalten …") { designs = true }.buttonStyle(SoftButtonStyle()) }
             if !store.family.isOn {
                 SettingsRow(title: L("Von einem Freund"), text: L("Looks, Hüllen, Spiele und Sammlungen kommen als verpackte Disc.")) { Button("Öffnen …") { nav.receiving = true }.buttonStyle(SoftButtonStyle()) }
             }
@@ -354,6 +354,7 @@ struct SteamSettings: View {
     var body: some View {
         SettingsCard {
             accountRow
+            if signedIn, !store.steamSignInExpired { SettingsRow(title: L("Steam-Familie"), text: familyText) { EmptyView() } }
             // An expired sign-in already says so in the row above.
             if signedIn || hasKey, !store.steamSignInExpired, let error = store.steamError { SettingsProblem(text: error) }
             if store.usesRosetta {
@@ -418,6 +419,18 @@ struct SteamSettings: View {
         }
     }
 
+    private var familyText: String {
+        switch store.steamFamily.count {
+        case 1: L("1 Spiel geliehen")
+        case 2...: L("\(store.steamFamily.count) Spiele geliehen")
+        default: switch store.familyState {
+            case .asking: L("Medium fragt Steam noch.")
+            case .silent: L("Steam hat nicht geantwortet. Lade die Spieleliste neu, dann fragt Medium noch einmal.")
+            case .none: L("Dieses Konto ist in keiner Steam-Familie.")
+            case .member: L("Deine Familie verleiht gerade keine Spiele.")
+            }
+        }
+    }
     private var games: String { store.steamOwned.count == 1 ? L("1 Spiel") : L("\(store.steamOwned.count) Spiele") }
 
     private var signOutButton: some View {

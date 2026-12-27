@@ -121,6 +121,7 @@ public sealed class WishPage : Page
 {
     private readonly WrapPanel grid = new();
     private readonly Nothing none = new("heart");
+    private readonly StackPanel note = Kit.Row(12).With(r => r.IsVisible = false);
     private int asked;
     private static int[]? steam;
     private static long heard = -60_001;
@@ -129,10 +130,25 @@ public sealed class WishPage : Page
     public override string Tab => "wishes";
     public WishPage()
     {
-        Children.Add(new Scroller(Kit.Col(18, Kit.Title(L("Wunschliste", "Wishlist")), none, grid.Margin(0, 4, -20, 0)).With(c => c.Margin = new(48, 84, 48, 60))));
+        Children.Add(new Scroller(Kit.Col(18, Head(), note, none, grid.Margin(0, 4, -20, 0)).With(c => c.Margin = new(48, 84, 48, 60))));
         Fill();
     }
     public override Page Fresh() => new WishPage();
+    private static Control Head()
+    {
+        var tells = Kit.Row(8, Kit.T(L("Bei Angeboten Bescheid sagen", "Tell Me About Sales"), 14, FontWeight.Medium, 0.8).With(t => t.VerticalAlignment = VerticalAlignment.Center), Kit.Switch(Settings.Now.TellSales, on => { Settings.Now.TellSales = on; Settings.Save(false); }));
+        tells.HorizontalAlignment = HorizontalAlignment.Right; tells.VerticalAlignment = VerticalAlignment.Center;
+        return new Panel { Children = { Kit.Title(L("Wunschliste", "Wishlist")), tells } };
+    }
+    /// <summary>Why the wishes from Steam are missing.</summary>
+    private void Say(bool answered)
+    {
+        note.Children.Clear(); note.IsVisible = !answered || !SteamAccount.SignedIn;
+        if (!note.IsVisible) return;
+        note.Children.Add(Kit.T(SteamAccount.SignedIn ? L("Deine Wunschliste von Steam ist gerade nicht erreichbar.", "Your Steam wishlist can’t be reached right now.")
+            : L("Verbinde dich mit Steam, dann steht deine Wunschliste von dort auch hier.", "Connect to Steam to see your wishlist from there here too."), 14, FontWeight.Medium, 0.68, true).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        note.Children.Add(SteamAccount.SignedIn ? Kit.Button(L("Neu versuchen", "Try Again"), null, Look.Soft, () => { heard = -60_001; Fill(); }, 13) : Kit.Button(L("Verbinden", "Connect"), null, Look.Soft, () => Window.Show(new SteamSignIn()), 13));
+    }
     private bool been;
     public override void Came() { Library.Now.Changed += Fill; if (been) Fill(); been = true; }
     public override void Left() => Library.Now.Changed -= Fill;
@@ -144,13 +160,15 @@ public sealed class WishPage : Page
         if (Environment.TickCount64 - heard > 60_000 || steam is null)
             if (await SteamAccount.Wishes() is { } now) { steam = now; heard = Environment.TickCount64; }
         if (!SteamAccount.SignedIn) steam = null;
+        if (mine != asked) return;
+        Say(steam is not null);
         var ids = Library.Now.Mine.Wishes.Concat(steam ?? []).Distinct().Where(i => !Library.Now.Has(i)).Take(200).ToArray();
         ShopItem[]? items = ids.Length == 0 ? steam is null && SteamAccount.SignedIn ? null : [] : await SteamShop.Items(ids);
         await Window.Calm();
         if (mine != asked) return;
         if (items is null && grid.Children.Count > 0) return;
         none.IsVisible = items is not { Length: > 0 };
-        none.Say(items is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L("Noch leer. Das Herz auf der Seite eines Spiels aus dem Shop setzt es auf diese Liste. Bist du mit Steam verbunden, steht auch deine Steam-Wunschliste hier.", "Still empty. The heart on a shop game’s page puts it on this list. If Steam is connected, your Steam wishlist is here too."), items is { Length: 0 });
+        none.Say(items is null ? L("Steam antwortet gerade nicht.", "Steam is not answering right now.") : L("Noch leer. Das Herz auf der Seite eines Spiels aus dem Shop setzt es auf diese Liste.", "Still empty. The heart on a shop game’s page puts it on this list."), items is { Length: 0 });
         // What is on sale comes first.
         var all = (items ?? []).OrderByDescending(i => i.Price?.Discount > 0).ToList();
         var says = string.Join("|", all.Select(i => $"{i.Id} {i.PriceText} {i.Price?.Discount} {i.Name}"));

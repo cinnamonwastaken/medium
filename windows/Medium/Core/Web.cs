@@ -54,11 +54,12 @@ public static class Web
     }
     public static async Task<JsonNode?> Json(string address, int seconds = 20, CancellationToken stop = default) => Medium.Json.Parse(await Get(address, seconds, stop).ConfigureAwait(false));
 
-    public static async Task<(HttpStatusCode? Status, JsonNode? Body, HttpResponseMessage? Raw)> Post(string address, Dictionary<string, string> form, string? cookie = null)
+    public static async Task<(HttpStatusCode? Status, JsonNode? Body, HttpResponseMessage? Raw)> Post(string address, Dictionary<string, string> form, string? cookie = null, string? page = null)
     {
         try
         {
             using var q = new HttpRequestMessage(HttpMethod.Post, address) { Content = new FormUrlEncodedContent(form) };
+            if (page is not null) { q.Headers.TryAddWithoutValidation("Origin", page.TrimEnd('/')); q.Headers.TryAddWithoutValidation("Referer", page); }
             if (cookie is not null) q.Headers.TryAddWithoutValidation("Cookie", cookie);
             var r = await plain.SendAsync(q).ConfigureAwait(false);
             return (r.StatusCode, Medium.Json.Parse(await r.Content.ReadAsByteArrayAsync().ConfigureAwait(false)), r);
@@ -263,7 +264,7 @@ public static partial class SteamShop
         if (all is null) return null;
         JsonNode? mine = null;
         if (await SteamAccount.Token().ConfigureAwait(false) is { } t)
-            mine = await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetUserAchievements/v1/", ("access_token", t), ("steamid", Settings.Now.SteamId), ("appid", $"{id}"))).ConfigureAwait(false);
+            mine = await SteamAccount.Asked("IPlayerService/GetUserAchievements", ("steamid", Settings.Now.SteamId), ("appid", $"{id}")).ConfigureAwait(false);
         return ParseAchievements(all, mine, id);
     }
     public sealed record Compared(Achievement Item, bool Mine, bool Theirs);
@@ -272,7 +273,7 @@ public static partial class SteamShop
     {
         if (await SteamAccount.Token().ConfigureAwait(false) is not { } t) return null;
         var me = Settings.Now.SteamId;
-        Task<JsonNode?> Of(string who) => Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetUserAchievements/v1/", ("access_token", t), ("steamid", who), ("appid", $"{id}")));
+        Task<JsonNode?> Of(string who) => SteamAccount.Asked("IPlayerService/GetUserAchievements", ("steamid", who), ("appid", $"{id}"));
         var all = Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/", ("appid", $"{id}"), ("language", Text.Steam))); var mine = Of(me); var theirs = Of(friend);
         await Task.WhenAll(all, mine, theirs).ConfigureAwait(false);
         return all.Result is null || mine.Result is null || theirs.Result is null || Settings.Now.SteamId != me ? null : ParseCompared(all.Result, mine.Result, theirs.Result, id);

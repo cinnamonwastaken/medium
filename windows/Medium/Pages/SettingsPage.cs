@@ -89,7 +89,7 @@ public sealed class SettingsPage : Page
         var games = Library.Now.Games.OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).Take(themes.Count).ToList();
         if (games.Count == 0) games.Add(new Game { Id = "none", Name = "Medium" });
         Add(Kit.Col(8, Kit.Line("Themes", null, end), Choices(themes.Select((t, i) => (new Preview(games[i % games.Count], t.Design, 112) as Control, t.Title, t.On, (Action)t.Use)))));
-        Add(Kit.Line(L("Hüllen und Discs", "Cases and discs"), L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Mehr“.", "You design the case of a single game on its page, under “More”."), Kit.Button(L("Gestalten …", "Design…"), null, Look.Soft, () => Window.Show(new Designer(null)), 13)));
+        Add(Kit.Line(L("Hüllen und Discs", "Cases and discs"), L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Gestalten“.", "You design the case of a single game on its page, under “Customize”."), Kit.Button(L("Gestalten …", "Design…"), null, Look.Soft, () => Window.Show(new Designer(null)), 13)));
         Add(Kit.Line(L("Von einem Freund", "From a friend"), L("Looks, Hüllen, Spiele und Sammlungen kommen als verpackte Disc.", "Looks, cases, games and collections arrive as a packaged disc."), Small(L("Öffnen …", "Open…"), () => Window.Show(new OpenDialog()))));
         var made = S.Designs.Keys.Union(S.Stickers.Keys).Count();
         if (made > 0) Add(Kit.Line(L($"Eigene Hüllen: {made}", $"Cases of their own: {made}"), null, Kit.Button(L("Alle zurücksetzen …", "Reset All…"), null, Look.Soft, () =>
@@ -245,6 +245,7 @@ public sealed class SettingsPage : Page
             Kit.Line(L("Sprache", "Language"), null, Kit.Choice<string>([("", L("Wie Windows", "Same as Windows")), ("de", "Deutsch"), ("en", "English")], S.Language, l => Set(() => { S.Language = l; Text.Use(l); SteamShop.Forget(); Offers.Forget(); }))),
             Kit.Line(L("Preise", "Prices"), L("Für welches Land der Shop Preise zeigt. Kaufen kannst du nur im Land deines Steam-Kontos.", "Which country’s prices the shop shows. You can only buy in the country of your Steam account."),
                 Kit.Button(S.PriceCountry == "" ? L($"Wie Windows ({PriceRegion.Name(Web.Country)})", $"Same as Windows ({PriceRegion.Name(Web.Country)})") : PriceRegion.Name(S.PriceCountry), "globe", Look.Soft, Countries, 13)),
+            Kit.Line(L("Bei Angeboten Bescheid sagen", "Tell me about sales"), L("Windows meldet sich, wenn etwas von deiner Wunschliste günstiger wird. Dafür muss Medium offen sein.", "Windows tells you when something on your wishlist gets cheaper. Medium has to be open for that."), Kit.Switch(S.TellSales, on => { S.TellSales = on; Settings.Save(false); })),
             Kit.LineOf(L("Spielbilder", "Game art"), used, Kit.Button(L("Löschen", "Delete"), "trash", Look.Soft, async () => { used.Text = L("Wird gelöscht …", "Deleting…"); await Pictures.Empty(); Backdrop.Forget(); Count(); }, 13)),
             Kit.Line(L("Daten von Medium", "Medium’s data"), Paths.Home, Kit.Button(L("Öffnen", "Open"), "folder", Look.Soft, () => Opener.Folder(Paths.Home), 13)));
         Versions();

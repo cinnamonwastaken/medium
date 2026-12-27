@@ -58,6 +58,8 @@ public sealed class Settings
     public string SteamAccount { get; set; } = "";
     /// <summary>What paired phones know this PC by.</summary>
     public string PhoneId { get; set; } = "";
+    /// <summary>A message of Windows when something on the wish list goes on sale.</summary>
+    public bool TellSales { get; set; }
     public bool LookForUpdates { get; set; } = true;
     /// <summary>Asked whether Medium should be installed.</summary>
     public bool InstallAsked { get; set; }

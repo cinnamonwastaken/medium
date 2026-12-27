@@ -428,6 +428,25 @@ public class AccountTests
         var g = Assert.Single(SteamAccount.ParseOwned(JsonNode.Parse("""{"response":{"games":[{"appid":620,"name":"Portal 2","playtime_forever":60,"rtime_last_played":1700000000},{"appid":0,"name":"x"},{"appid":5}]}}"""))!);
         Assert.Equal((60, 2023, false), (g.Minutes, g.LastPlayed!.Value.Year, g.Installed));
     }
+    [Fact] public void Tickets_only_go_to_Steam()
+    {
+        var r = SteamAccount.Refreshed(JsonNode.Parse("""{"success":true,"login_url":"https://store.steampowered.com/login/settoken","steamID":"7","nonce":"n","auth":"a","x":"y"}"""));
+        Assert.Equal("https://store.steampowered.com/login/settoken", r!.Value.Address); Assert.Equal(3, r.Value.Form.Count);
+        Assert.Null(SteamAccount.Refreshed(JsonNode.Parse("""{"success":true,"login_url":"https://steampowered.com.evil.example/x","nonce":"n"}""")));
+        Assert.Null(SteamAccount.Refreshed(JsonNode.Parse("""{"success":false,"error":15}""")));
+        var all = JsonNode.Parse("""{"steamID":"7","transfer_info":[{"url":"https://evil.example/login/settoken","params":{"nonce":"e","auth":"e"}},{"url":"https://steamcommunity.com/login/settoken","params":{"nonce":"c","auth":"c"}},{"url":"https://store.steampowered.com/login/settoken","params":{"nonce":"s","auth":"t"}}]}""");
+        Assert.Equal(("7", "s", "t"), SteamAccount.SignedInAt(all, "https://store.steampowered.com/") is { } s ? (s.Form["steamID"], s.Form["nonce"], s.Form["auth"]) : default);
+        Assert.Equal("c", SteamAccount.SignedInAt(all, "https://steamcommunity.com/")!.Value.Form["nonce"]); Assert.Null(SteamAccount.SignedInAt(JsonNode.Parse("""{"success":false}"""), "https://steamcommunity.com/"));
+    }
+    [Fact] public void A_sale_is_told_once()
+    {
+        static ShopItem I(int id, long cents, int off) => new() { Id = id, Name = $"G{id}", Price = new($"{cents}", cents, null, off, null) };
+        var told = new Dictionary<int, long>();
+        Assert.Equal([1], Sales.News([I(1, 500, 50), I(2, 1000, 0)], told).Select(i => i.Id));
+        Assert.Empty(Sales.News([I(1, 500, 50)], told)); Assert.Single(Sales.News([I(1, 400, 60)], told));
+        Assert.Empty(Sales.News([I(1, 1000, 0)], told)); Assert.Single(Sales.News([I(1, 500, 50)], told));   // over, then again
+        Assert.Contains("50", Sales.Words([I(1, 500, 50)]).Text); Assert.Contains("2", Sales.Words([I(1, 500, 50), I(2, 5, 9)]).Title);
+    }
     [Fact] public void Family_games_are_only_what_others_lend()
     {
         Assert.Equal("12345", SteamAccount.ParseFamily(JsonNode.Parse("""{"response":{"family_groupid":"12345"}}"""))); Assert.Null(SteamAccount.ParseFamily(JsonNode.Parse("""{"response":{"family_groupid":"0"}}""")));

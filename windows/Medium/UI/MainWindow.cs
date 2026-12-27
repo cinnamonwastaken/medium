@@ -207,7 +207,7 @@ public sealed class MainWindow : Window
         var opening = new Opening(style);
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
-        await opening.Play(ready);
+        await opening.Play(Task.WhenAll(ready, Ahead(opening)));
         InstallOffer.Come(); ReportQuestion.Come(); TroubleOffer.Come(); global::Medium.Launcher.Now.Follow();
         if (!s.Introduced) await opening.Stand();
         if (!over.Children.Contains(opening)) return;
@@ -218,7 +218,7 @@ public sealed class MainWindow : Window
         await Task.WhenAny(ready, Task.Delay(1500));
         _ = Prepare(700);
         _ = Task.Run(async () => { await Task.Delay(30000); Pictures.Tidy(); });
-        Updater.Watch();
+        Updater.Watch(); Notice.WatchSales();
     }
     /// <summary>The opening makes way: for the introduction, which takes over its word, or for Home. From now on everything can be used.</summary>
     private void Open(Opening opening)
@@ -321,16 +321,27 @@ public sealed class MainWindow : Window
     }
     /// <summary>Gives the waiting pages away, e.g. their pictures while a game runs.</summary>
     private void Drop() { preparing++; foreach (var p in places.Values) if (p != page) pages.Children.Remove(p); places.Clear(); }
-    private async Task Prepare(int after)
+    /// <summary>While the opening's finished word stands still, nobody sees a pause: the pages are built then, not when the covers and the first disc move.</summary>
+    private async Task Ahead(Opening opening)
+    {
+        if (!Settings.Now.Introduced || !Clock.Moves) return;   // the introduction makes everything anew; without movement no pause is seen
+        while (!opening.Word.Stands || !Library.Now.Loaded) { await Task.Delay(30); if (!over.Children.Contains(opening)) return; }
+        await Prepare(0, opening);
+    }
+    /// <summary>`cover`: what hides everything. As long as it does, nothing has to wait for a quiet moment.</summary>
+    private async Task Prepare(int after, Opening? cover = null)
     {
         var mine = ++preparing;
+        bool Hidden() => cover is not null && over.Children.Contains(cover);
+        async Task Quietly() { if (!Hidden()) await Calm(); }
+        Task Breathe() => Task.Delay(Hidden() ? 20 : 120);
         await Task.Delay(after);
         foreach (var name in new[] { "library", "shop", "wishes", "friends" })
         {
-            await Calm();
+            await Quietly();
             if (mine != preparing || !Library.Now.Loaded || WindowState == WindowState.Minimized) return;
             if (page?.Tab != name) Settle(PlaceOf(name));
-            await Task.Delay(120);
+            await Breathe();
         }
         // Settings and the chosen game are made anew each time, but the first one of each takes the longest.
         if (!warm)
@@ -340,12 +351,13 @@ public sealed class MainWindow : Window
             if (page == home && swap is null) { home.Opacity = 0.99; await Task.Delay(60); if (swap is null) home.Opacity = 1; }
             foreach (var make in new Func<Page?>[] { () => new SettingsPage(), () => home.Flow.Current is { } g ? new GamePage(g, null) : null })
             {
-                await Calm();
+                await Quietly();
                 if (make() is not { } p) continue;
                 p.Opacity = 0; p.IsHitTestVisible = false; pages.Children.Insert(0, p); UpdateLayout(); pages.Children.Remove(p);
-                await Task.Delay(120);
+                await Breathe();
             }
         }
+        if (cover is not null) return;   // the round after the opening does the rest
         // By now most pictures are there: seen once, they lie on the graphics chip.
         await Task.Delay(2500);
         foreach (var p in places.Values.ToList()) { await Calm(); if (mine != preparing) return; Settle(p); await Task.Delay(120); }
@@ -358,7 +370,7 @@ public sealed class MainWindow : Window
     {
         if (p == page || swap is not null || !places.ContainsValue(p)) return;
         if (!pages.Children.Contains(p)) pages.Children.Insert(0, p);
-        p.Opacity = 0.012; p.IsHitTestVisible = false; p.IsVisible = true;
+        p.Opacity = 0.005; p.IsHitTestVisible = false; p.IsVisible = true;
         UpdateLayout();
         await Task.Delay(60);
         if (p == page || p == going) return;   // opened meanwhile

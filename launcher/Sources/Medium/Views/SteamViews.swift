@@ -23,7 +23,7 @@ struct SteamDetailView: View {
 
     var body: some View {
         let download = store.download(for: app.appID)
-        ArtPage(art: ArtSource(appID: app.appID), title: app.name) {
+        ArtPage(art: store.entry(app).art, title: app.name) {
             primaryAction(download)
             BesidePlay(entry: store.entry(app))
             if let g = inLibrary {

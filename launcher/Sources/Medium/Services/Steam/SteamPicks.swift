@@ -570,10 +570,22 @@ final class SteamPicks {
         }.value
     }
 
+    /// What was found the last time, while the opening still covers the page: its shelves are then built once,
+    /// not again in front of the user. Asks nobody.
+    func restore(_ store: LibraryStore) async {
+        await read()
+        guard let file, !Self.input(store).isEmpty else { return }
+        show(file, in: store)
+    }
+
+    private func read() async {
+        guard file == nil else { return }
+        let read = await Task.detached { (try? JSONDecoder().decode(File.self, from: Data(contentsOf: Self.url))) ?? File() }.value
+        if file == nil { file = read }
+    }
+
     private func update(_ store: LibraryStore) async {
-        if file == nil {
-            file = await Task.detached { (try? JSONDecoder().decode(File.self, from: Data(contentsOf: Self.url))) ?? File() }.value
-        }
+        await read()
         guard let old = file else { return }
         var input = Self.input(store)
         guard !input.isEmpty else { if !store.picks.isEmpty { store.picks = []; store.pickRows = [] }; return }

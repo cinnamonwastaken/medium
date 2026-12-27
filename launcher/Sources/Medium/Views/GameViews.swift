@@ -27,7 +27,6 @@ private struct GamePage: View {
     @State private var details: SteamStoreDetails?
     @State private var achievements: AchievementProgress?
     @State private var confirmUninstall = false
-    @State private var choosingCover = false
     @Environment(\.isRehearsal) private var isRehearsal
 
     /// Steam's actions are for games that came from Steam only.
@@ -67,7 +66,7 @@ private struct GamePage: View {
             HStack(spacing: 10) {   // one group: they never part when the window is small
             ArtCircleButton(title: game.favorite ? L("Aus Favoriten entfernen") : L("Zu Favoriten hinzufügen"),
                             systemImage: game.favorite ? "star.fill" : "star") { game.favorite.toggle() }
-            CustomizeButton(entry: store.entry(game), game: game) { choosingCover = true }
+            CustomizeButton(entry: store.entry(game))
             if !store.family.isOn { ShareButton(entry: store.entry(game)) }
             if store.family.isOn {   // the age stands beside Play and needs the room
                 ArtCircleButton(title: L("Spieleinstellungen (⌘I)"), systemImage: "slider.horizontal.3") { nav.showGameSettings = true }
@@ -96,7 +95,6 @@ private struct GamePage: View {
         .sheet(isPresented: $nav.showGameSettings) {
             GameSettingsSheet(game: $game, rec: $rec)
         }
-        .picksFile(isPresented: $choosingCover, kinds: ["jpg", "jpeg", "png", "heic", "webp", "tiff"], title: L("Eigenes Titelbild")) { store.setCover($0, for: game.id) }
         .dropDestination(for: URL.self) { urls, _ in
             guard let picture = urls.first(where: { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }) else { return false }
             store.setCover(picture, for: game.id)

@@ -99,13 +99,11 @@ public sealed class Sheet(Rect bounds, IReadOnlyList<Sheet.Item> items, bool sol
     /// </summary>
     public static IEnumerable<Item> Disc(SKImage print, SKMatrix place, double width, double reach, double p, double turn, double loop = 0, DiscStyle style = DiscStyle.Printed)
     {
-        static double Ease(double x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
         p = Math.Clamp(p, 0, 1);
-        double swing = p >= 1 ? 0 : Math.Sin(Math.PI * p), round = loop is > 0 and < 1 ? Math.Sin(Math.PI * loop) : 0;
-        var angle = Math.PI * (1 - Ease((p - 0.12) / 0.76)) + (round > 0 ? 2 * Math.PI * Ease(loop) : 0);
-        var at = SKMatrix.Concat(place, Tilt((reach * Ease(p) + 0.36 * swing + 0.24 * round) * width, -0.045 * (swing + round) * width, 1 + 0.06 * (swing + round), angle, width * 3.6));
+        var (pose, angle) = Pose(width, reach, p, loop);
+        var at = SKMatrix.Concat(place, pose);
         var (below, above) = Cases.Still(style);
-        var size = width * 0.94; var spin = turn + (1 - p) * 150;
+        var size = width * DiscSize; var spin = turn + (1 - p) * 150;
         SKMatrix On(SKImage i, double side, double by) => SKMatrix.Concat(at, SKMatrix.Concat(SKMatrix.CreateRotationDegrees((float)by), new SKMatrix((float)(side / i.Width), 0, (float)(-side / 2), 0, (float)(side / i.Height), (float)(-side / 2), 0, 0, 1)));
         yield return new(below, On(below, size * Cases.DiscRoom, 0));
         if (Math.Cos(angle) < 0) { var shiny = Cases.Under(style); yield return new(shiny, On(shiny, size, spin * 0.35)); }
@@ -113,6 +111,21 @@ public sealed class Sheet(Rect bounds, IReadOnlyList<Sheet.Item> items, bool sol
         // Turning, it catches the light once.
         var glint = Math.Abs(Math.Sin(angle));
         if (glint > 0.02) yield return new(above, On(above, size, 40 * glint), (float)(0.9 * glint));
+    }
+    /// <summary>A disc's width, by its case's.</summary>
+    private const double DiscSize = 0.94;
+    private static double Ease(double x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+    private static (SKMatrix Place, double Angle) Pose(double width, double reach, double p, double loop)
+    {
+        double swing = p >= 1 ? 0 : Math.Sin(Math.PI * p), round = loop is > 0 and < 1 ? Math.Sin(Math.PI * loop) : 0;
+        var angle = Math.PI * (1 - Ease((p - 0.12) / 0.76)) + (round > 0 ? 2 * Math.PI * Ease(loop) : 0);
+        return (Tilt((reach * Ease(p) + 0.36 * swing + 0.24 * round) * width, -0.045 * (swing + round) * width, 1 + 0.06 * (swing + round), angle, width * 3.6), angle);
+    }
+    /// <summary>How far right of its case's left edge a disc gets, `p` of its way out.</summary>
+    internal static double Reaches(double width, double reach, double p)
+    {
+        var m = Pose(width, reach, p, 0).Place; var r = (float)(width * DiscSize / 2);
+        return width / 2 + Enumerable.Range(0, 72).Max(k => m.MapPoint(new SKPoint(r * MathF.Cos(k * MathF.PI / 36), r * MathF.Sin(k * MathF.PI / 36))).X);
     }
 }
 
@@ -153,8 +166,8 @@ public sealed class CoverFlow : Control
     public Game? Current => target < games.Count ? games[target] : null;
     public IReadOnlyList<Game> Games => games;
     public int Index => target;
-    /// <summary>The covers are on their way: whatever can wait should wait.</summary>
-    public bool Moving => active && (held || flight is not null || gather is not null || whirl is not null || nod is not null || position != target);
+    /// <summary>The covers are on their way, or a disc out of its case: whatever can wait should wait.</summary>
+    public bool Moving => active && (held || flight is not null || gather is not null || whirl is not null || nod is not null || position != target || outside < 1 && (ready || outside > 0));
     /// <summary>Seconds since the covers set out: for their places after the opening, or once around their own axis.</summary>
     private double? gather, whirl, nod;
     private double nods;

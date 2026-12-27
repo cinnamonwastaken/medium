@@ -26,31 +26,21 @@ struct SteamLinksMenu: View {
 
 /// Everything that changes how this game looks on the shelf, with its name on the button.
 struct CustomizeButton: View {
-    @Environment(LibraryStore.self) private var store
     var entry: CatalogEntry
-    /// Set for games in the library: they can have a cover of their own.
-    var game: Game?
-    var chooseCover: (() -> Void)?
-    @State private var designs = false
-    @State private var sticking = false
+    @Environment(LibraryStore.self) private var store
+    @State private var side: DesignSheet.Side?
     @State private var anchor = AnchorView.Box()
 
     var body: some View {
         Button("Gestalten", icon: "wand.and.stars") { ArtMenuPopup.show(items, below: anchor.view) }
-            .buttonStyle(SoftButtonStyle()).help(L("Sticker, Hülle und Titelbild"))
+            .buttonStyle(SoftButtonStyle()).help(L("Titelbild, Sticker und Hülle"))
             .background(AnchorView(box: anchor))
-            .sheet(isPresented: $designs) { DesignSheet(game: entry) }
-            .sheet(isPresented: $sticking) {
-                DesignSheet(game: entry, sticks: true)
-            }
+            .sheet(isPresented: Binding { side != nil } set: { if !$0 { side = nil } }) { DesignSheet(game: entry, side: side ?? .shape) }
     }
 
     private var items: [ArtMenuItem] {
-        var list = [ArtMenuItem(title: L("Sticker aufkleben …"), symbol: "sticker") { sticking = true },
-                    ArtMenuItem(title: L("Hülle gestalten …"), symbol: "wand.and.stars") { designs = true }]
-        if let chooseCover { list.append(ArtMenuItem(title: L("Eigenes Titelbild …"), symbol: "photo", action: chooseCover)) }
-        if let game, game.cover != nil { let store = store; list.append(ArtMenuItem(title: L("Titelbild zurücksetzen"), symbol: "arrow.uturn.backward") { store.setCover(nil, for: game.id) }) }
-        return list
+        (!store.takesCover(entry) ? [] : [ArtMenuItem(title: L("Eigenes Titelbild …"), symbol: "photo") { side = .front }])
+            + [ArtMenuItem(title: L("Sticker aufkleben …"), symbol: "sticker") { side = .stickers }, ArtMenuItem(title: L("Hülle gestalten …"), symbol: "wand.and.stars") { side = .shape }]
     }
 }
 

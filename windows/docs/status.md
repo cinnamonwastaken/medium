@@ -117,6 +117,11 @@ One of the two runs was free of late pictures, the other had single ones (26 to 
 Changing pages in 1.0.3, on a Mac (M5, 60 Hz, debug build, one run), so not comparable with the table above: 14 changes, longest pause 36 ms,
 twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at 18 ms, where 16.7 is the least possible.
 
+After the opening, on a Mac (Apple silicon, 60 Hz, release build, nine starts each in turns, other work running beside it), so only a comparison: in the first
+1.5 seconds 3 to 22 pictures were lost before (longest pause 55 to 206 ms), none after (17 to 23 ms). The first Library was built then, while the covers
+and the first disc moved; now that happens while the opening's finished word stands still. Going back from a game to Home lost none in the quiet runs, before and after.
+**Not measured on Windows.**
+
 ## New in 1.6.0
 
 | What | Checked |

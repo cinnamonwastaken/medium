@@ -52,7 +52,7 @@ enum SteamAuth {
             Keychain.write(access, account: "access")
             UserDefaults.standard.set(steamID, forKey: "steamID")
             UserDefaults.standard.set(r["account_name"] as? String ?? "", forKey: "steamAccount")
-            await MainActor.run { community = nil; communityAsked = .distantPast }
+            await forgetSiteTokens()
             return .approved(account: r["account_name"] as? String ?? "", steamID: steamID)
         }
         if let url = r["new_challenge_url"] as? String, !url.isEmpty { return .newCode(url, client: r["new_client_id"] as? String) }
@@ -92,7 +92,8 @@ enum SteamAuth {
     }
 
     /// What store.steampowered.com does when its session ends: Steam's login server answers with a
-    /// one-time ticket, the store turns it into a cookie "steamid||access token".
+    /// one-time ticket, the store turns it into a cookie "steamid||access token". Without the page's name
+    /// in `Origin` the login server refuses every such question with 403.
     private static func renewWebSession(_ refresh: String, steamID: String, site: String = "https://store.steampowered.com/") async throws -> String? {
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
@@ -103,6 +104,8 @@ enum SteamAuth {
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
             req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+            req.setValue(String(site.dropLast()), forHTTPHeaderField: "Origin")
+            req.setValue(site, forHTTPHeaderField: "Referer")
             if let cookie { req.setValue(cookie, forHTTPHeaderField: "Cookie") }
             var c = URLComponents(); c.queryItems = fields.map { URLQueryItem(name: $0.key, value: $0.value) }
             req.httpBody = c.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
@@ -111,37 +114,62 @@ enum SteamAuth {
         let (data, _) = try await session.data(for: form(URL(string: "https://login.steampowered.com/jwt/ajaxrefresh")!,
                                                          ["redir": site],
                                                          cookie: "steamRefresh_steam=\(steamID)%7C%7C\(refresh)"))
-        guard let r = try JSONSerialization.jsonObject(with: data) as? [String: Any], r["success"] as? Bool == true,
-              let login = (r["login_url"] as? String).flatMap(URL.init), login.scheme == "https",
-              let host = login.host(), host == "steampowered.com" || host.hasSuffix(".steampowered.com") || host == "steamcommunity.com"
-        else { return nil }
-        var fields: [String: String] = [:]
-        for key in ["steamID", "nonce", "redir", "auth"] { fields[key] = r[key] as? String }
-        let (_, resp) = try await session.data(for: form(login, fields))
+        var ticket = webTicket(refreshed: try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+        if ticket == nil {
+            // The way a fresh sign-in on the web ends; it takes the same long-lived token.
+            let id = (0..<12).map { _ in String(format: "%02x", UInt8.random(in: 0...255)) }.joined()
+            let (d, _) = try await session.data(for: form(URL(string: "https://login.steampowered.com/jwt/finalizelogin")!, ["nonce": refresh, "sessionid": id, "redir": site]))
+            ticket = webTicket(signedIn: try? JSONSerialization.jsonObject(with: d) as? [String: Any], site: site)
+        }
+        guard let ticket else { return nil }
+        let login = ticket.url
+        let (_, resp) = try await session.data(for: form(login, ticket.fields))
         guard let http = resp as? HTTPURLResponse, let headers = http.allHeaderFields as? [String: String] else { return nil }
         let value = HTTPCookie.cookies(withResponseHeaderFields: headers, for: login).first { $0.name == "steamLoginSecure" }?.value
         return value?.removingPercentEncoding?.components(separatedBy: "||").last.flatMap { jwtSubject($0) == steamID ? $0 : nil }
     }
 
-    /// Steam's friends belong to its community site, which may want a token of its own. Kept in memory only;
-    /// after a refusal it is not asked again for ten minutes.
-    @MainActor static func communityToken() async -> String? {
-        if let t = community, let exp = jwtExpiry(t), exp > Date().addingTimeInterval(300) { return t }
-        guard communityAsked.timeIntervalSinceNow < -600 else { return nil }
-        communityAsked = .now
-        guard let refresh = await Task.detached(operation: { Keychain.read(account: "refresh") }).value, let sid = jwtSubject(refresh) else { return nil }
-        let token = try? await renewWebSession(refresh, steamID: sid, site: "https://steamcommunity.com/")
-        guard await Task.detached(operation: { Keychain.read(account: "refresh") }).value == refresh else { return nil }
-        community = token
-        return community
+    /// Tickets only go to Steam's own addresses.
+    private static func ofSteam(_ address: Any?) -> URL? {
+        guard let u = (address as? String).flatMap(URL.init), u.scheme == "https", let host = u.host(),
+              host == "steampowered.com" || host.hasSuffix(".steampowered.com") || host == "steamcommunity.com" else { return nil }
+        return u
     }
-    @MainActor private static var community: String?
-    @MainActor private static var communityAsked = Date.distantPast
+    static func webTicket(refreshed r: [String: Any]?) -> (url: URL, fields: [String: String])? {
+        guard let r, r["success"] as? Bool == true, let url = ofSteam(r["login_url"]) else { return nil }
+        var fields: [String: String] = [:]
+        for key in ["steamID", "nonce", "redir", "auth"] { fields[key] = r[key] as? String }
+        return (url, fields)
+    }
+    static func webTicket(signedIn r: [String: Any]?, site: String) -> (url: URL, fields: [String: String])? {
+        guard let r, let id = r["steamID"] as? String, let host = URL(string: site)?.host() else { return nil }
+        for t in r["transfer_info"] as? [[String: Any]] ?? [] {
+            guard let url = ofSteam(t["url"]), url.host() == host, let p = t["params"] as? [String: Any] else { continue }
+            return (url, p.compactMapValues { $0 as? String }.merging(["steamID": id]) { a, _ in a })
+        }
+        return nil
+    }
+
+    /// Tokens of Steam's own sites, for questions Steam does not answer to a program's sign-in (friends, the family).
+    /// Kept in memory only; after a refusal a site is not asked again for ten minutes.
+    @MainActor static func siteToken(_ site: String) async -> String? {
+        if let t = spare[site], let exp = jwtExpiry(t), exp > Date().addingTimeInterval(300) { return t }
+        guard (spareAsked[site] ?? .distantPast).timeIntervalSinceNow < -600 else { return nil }
+        spareAsked[site] = .now
+        guard let refresh = await Task.detached(operation: { Keychain.read(account: "refresh") }).value, let sid = jwtSubject(refresh) else { return nil }
+        let token = try? await renewWebSession(refresh, steamID: sid, site: site)
+        guard await Task.detached(operation: { Keychain.read(account: "refresh") }).value == refresh else { return nil }
+        spare[site] = token
+        return token
+    }
+    @MainActor private static var spare: [String: String] = [:]
+    @MainActor private static var spareAsked: [String: Date] = [:]
+    @MainActor static func forgetSiteTokens() { spare = [:]; spareAsked = [:] }
 
     static var isSignedIn: Bool { Keychain.exists(account: "refresh") }
 
     @MainActor static func signOut() {
-        community = nil; communityAsked = .distantPast
+        forgetSiteTokens()
         Keychain.write("", account: "refresh")
         Keychain.write("", account: "access")
         UserDefaults.standard.removeObject(forKey: "steamAccount")

@@ -91,20 +91,41 @@ public static class SteamAccount
         finally { one.Release(); }
     }
 
-    /// <summary>What store.steampowered.com does when its session ends: a one-time ticket becomes a new token.</summary>
+    /// <summary>What store.steampowered.com does when its session ends: a one-time ticket becomes a new token. Without the page's name in `Origin` Steam refuses every such question with 403.</summary>
     private static async Task<string?> Renew(string refresh, string id, string site = "https://store.steampowered.com/")
     {
-        var (_, r, raw) = await Web.Post("https://login.steampowered.com/jwt/ajaxrefresh", new() { ["redir"] = site }, $"steamRefresh_steam={id}%7C%7C{refresh}").ConfigureAwait(false);
+        var (_, r, raw) = await Web.Post("https://login.steampowered.com/jwt/ajaxrefresh", new() { ["redir"] = site }, $"steamRefresh_steam={id}%7C%7C{refresh}", site).ConfigureAwait(false);
         raw?.Dispose();
-        if (!r.At("success").Yes() || r.At("login_url").Str() is not { } login || !Uri.TryCreate(login, UriKind.Absolute, out var u) || u.Scheme != "https"
-            || !(u.Host == "steampowered.com" || u.Host.EndsWith(".steampowered.com") || u.Host == "steamcommunity.com")) return null;
-        var form = new[] { "steamID", "nonce", "redir", "auth" }.Where(k => r.At(k).Str() is not null).ToDictionary(k => k, k => r.At(k).Str()!);
-        var (_, _, answer) = await Web.Post(login, form).ConfigureAwait(false);
+        var ticket = Refreshed(r);
+        if (ticket is null)
+        {
+            // The way a fresh sign-in on the web ends; it takes the same long-lived token.
+            var session = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(12));
+            var (_, s, raw2) = await Web.Post("https://login.steampowered.com/jwt/finalizelogin", new() { ["nonce"] = refresh, ["sessionid"] = session, ["redir"] = site }, page: site).ConfigureAwait(false);
+            raw2?.Dispose();
+            ticket = SignedInAt(s, site);
+        }
+        if (ticket is not { } go) { Log.Write("steam", "the sign-in could not be renewed"); return null; }
+        var (_, _, answer) = await Web.Post(go.Address, go.Form, page: site).ConfigureAwait(false);
         using var __ = answer;
         if (answer is null || !answer.Headers.TryGetValues("Set-Cookie", out var cookies)) return null;
         var token = cookies.FirstOrDefault(c => c.StartsWith("steamLoginSecure="))?.Split(';')[0]["steamLoginSecure=".Length..];
         token = token is null ? null : Uri.UnescapeDataString(token).Split("||").Last();
         return token is not null && Subject(token) == id ? token : null;
+    }
+
+    /// <summary>Tickets only go to Steam's own addresses.</summary>
+    private static Uri? OfSteam(string? address) => Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https"
+        && (u.Host is "steampowered.com" or "steamcommunity.com" || u.Host.EndsWith(".steampowered.com")) ? u : null;
+    public static (string Address, Dictionary<string, string> Form)? Refreshed(JsonNode? r) => r.At("success").Yes() && OfSteam(r.At("login_url").Str()) is { } u
+        ? (u.AbsoluteUri, new[] { "steamID", "nonce", "redir", "auth" }.Where(k => r.At(k).Str() is not null).ToDictionary(k => k, k => r.At(k).Str()!)) : null;
+    public static (string Address, Dictionary<string, string> Form)? SignedInAt(JsonNode? r, string site)
+    {
+        if (r.At("steamID").Str() is not { } id) return null;
+        foreach (var t in r.At("transfer_info").List())
+            if (OfSteam(t.At("url").Str()) is { } u && u.Host == new Uri(site).Host && t.At("params", "nonce").Str() is { } nonce)
+                return (u.AbsoluteUri, new() { ["steamID"] = id, ["nonce"] = nonce, ["auth"] = t.At("params", "auth").Str() ?? "" });
+        return null;
     }
 
     /// <summary>Tokens of Steam's own pages, for questions Steam does not answer to a program's sign-in. In memory only, asked for once in ten minutes at most.</summary>
@@ -119,7 +140,7 @@ public static class SteamAccount
         return fresh;
     }
     /// <summary>Asks Steam with the sign-in; refused, once more with the tokens of its shop and its community. null = no answer.</summary>
-    private static async Task<JsonNode?> Asked(string method, params (string, string)[] items)
+    internal static async Task<JsonNode?> Asked(string method, params (string, string)[] items)
     {
         if (await Token().ConfigureAwait(false) is not { } first) return null;
         async Task<(JsonNode? Body, bool Refused)> With(string token) => await Web.Answer(Web.Query($"https://api.steampowered.com/{method}/v1/", [("access_token", token), .. items]), 40).ConfigureAwait(false);
@@ -147,9 +168,9 @@ public static class SteamAccount
     /// <summary>Every game of the account; null = no answer.</summary>
     public static async Task<List<Game>?> Owned()
     {
-        if (await Token().ConfigureAwait(false) is not { } t || User is not { } id) return null;
-        return ParseOwned(await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/", ("access_token", t), ("steamid", id),
-            ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json"))).ConfigureAwait(false));
+        if (User is not { } id) return null;
+        return ParseOwned(await Asked("IPlayerService/GetOwnedGames", ("steamid", id),
+            ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json")).ConfigureAwait(false));
     }
     public static List<Game>? ParseOwned(JsonNode? root) => root.At("response", "games") is not JsonArray list ? null
         : [.. list.List().Where(g => g.At("appid").Int() > 0 && g.At("name").Str() is { Length: > 0 }).Select(g => new Game
@@ -194,13 +215,12 @@ public static class SteamAccount
     public static async Task<List<Friend>?> Friends()
     {
         var who = User;
-        if (await Token().ConfigureAwait(false) is not { } t) return null;
-        var root = await Web.Json(Web.Query("https://api.steampowered.com/IFriendsListService/GetFriendsList/v1/", ("access_token", t))).ConfigureAwait(false);
+        var root = await Asked("IFriendsListService/GetFriendsList").ConfigureAwait(false);
         if (root is null) return null;
         var all = new List<Friend>();
         // Relationship 3 is a friend; the others are requests, ignored and blocked people.
         foreach (var part in root.At("response", "friendslist", "friends").List().Where(f => f.At("efriendrelationship").Int() == 3).Select(f => f.At("ulfriendid").Str()).OfType<string>().Chunk(50))
-            all.AddRange(ParseFriends(await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetPlayerLinkDetails/v1/", [("access_token", t), .. part.Select((id, n) => ($"steamids[{n}]", id))])).ConfigureAwait(false)));
+            all.AddRange(ParseFriends(await Asked("IPlayerService/GetPlayerLinkDetails", [.. part.Select((id, n) => ($"steamids[{n}]", id))]).ConfigureAwait(false)));
         if (!SignedIn || User != who) return null;   // signed out or another account while Steam was answering
         return [.. all.OrderBy(f => f.State).ThenByDescending(f => f.State == 3 ? f.Seen : 0).ThenBy(f => f.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
@@ -224,9 +244,8 @@ public static class SteamAccount
     public static async Task<Profile?> ProfileOf(string id)
     {
         var who = User;
-        if (await Token().ConfigureAwait(false) is not { } t) return null;
-        var level = Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetSteamLevel/v1/", ("access_token", t), ("steamid", id)));
-        var games = await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/", ("access_token", t), ("steamid", id), ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json"))).ConfigureAwait(false);
+        var level = Asked("IPlayerService/GetSteamLevel", ("steamid", id));
+        var games = await Asked("IPlayerService/GetOwnedGames", ("steamid", id), ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json")).ConfigureAwait(false);
         var up = await level.ConfigureAwait(false);
         return games is null || !SignedIn || User != who ? null : new((int?)up.At("response", "player_level").Int(), ParseGames(games));
     }
@@ -243,8 +262,8 @@ public static class SteamAccount
     /// <summary>The wish list in the user's own order.</summary>
     public static async Task<int[]?> Wishes()
     {
-        if (await Token().ConfigureAwait(false) is not { } t || User is not { } id) return null;
-        var root = await Web.Json(Web.Query("https://api.steampowered.com/IWishlistService/GetWishlist/v1/", ("access_token", t), ("steamid", id))).ConfigureAwait(false);
+        if (User is not { } id) return null;
+        var root = await Asked("IWishlistService/GetWishlist", ("steamid", id)).ConfigureAwait(false);
         return root is null || !SignedIn || User != id ? null : [.. root.At("response", "items").List().OrderBy(i => i.At("priority").Int() is > 0 and var p ? p : long.MaxValue).Select(i => (int)(i.At("appid").Int() ?? 0)).Where(i => i > 0)];
     }
 }

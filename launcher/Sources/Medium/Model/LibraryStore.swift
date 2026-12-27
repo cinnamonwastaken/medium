@@ -51,6 +51,10 @@ final class LibraryStore {
     var lastError: String?
 
     // Steam
+    /// Own covers of Steam games that are not installed, so not among `games`; one that joins them takes its cover along.
+    var steamCovers = (UserDefaults.standard.dictionary(forKey: "steamCovers") as? [String: String] ?? [:]) {
+        didSet { if steamCovers != oldValue { UserDefaults.standard.set(steamCovers, forKey: "steamCovers"); updateCatalog() } }
+    }
     /// Lent by the Steam family; not part of `steamOwned`, so that numbers and comparisons stay one's own.
     var steamFamily: [SteamApp] = [] { didSet { if steamFamily != oldValue { updateCatalog() } } }
     var steamOwned: [SteamApp] = [] { didSet { if steamOwned != oldValue { updateCatalog() } } }
@@ -136,6 +140,9 @@ final class LibraryStore {
     var steamError: String?
     /// Signed in once, but Steam no longer accepts it: offer the QR code again.
     var steamSignInExpired = false
+    /// What Steam last said about a family.
+    enum FamilyState { case asking, silent, none, member }
+    var familyState = FamilyState.asking
     var busy: Set<String> = []
     /// Games during which the Mac reached a serious thermal state (hint only, nothing changes).
     var ranHot: Set<Game.ID> = []

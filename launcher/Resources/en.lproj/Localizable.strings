@@ -405,7 +405,6 @@
 "Steuerkreuz rechts" = "D-pad right";
 "Steuerkreuz unten" = "D-pad down";
 "Tastenbelegung" = "Button layout";
-"Titelbild zurücksetzen" = "Reset Cover";
 "Umbenennen …" = "Rename…";
 "Ungespielt" = "Unplayed";
 "Verbunden" = "Connected";
@@ -1657,7 +1656,7 @@
 "Gebraucht" = "Worn";
 "Themes" = "Themes";
 "Hüllen und Discs" = "Cases and discs";
-"Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Mehr“." = "You design the case of a single game on its page, under “More”.";
+"Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Gestalten“." = "You design the case of a single game on its page, under “Customize”.";
 "Gestalten …" = "Design…";
 "Eigene Hüllen: %lld" = "Cases of their own: %lld";
 "Alle zurücksetzen …" = "Reset All…";
@@ -1768,7 +1767,7 @@
 "Die Pfeiltasten schieben ihn. Enter lässt ihn los." = "The arrow keys move it. Enter lets go.";
 "Zieh ihn, wohin du willst." = "Drag it wherever you like.";
 "Gestalten" = "Customize";
-"Sticker, Hülle und Titelbild" = "Stickers, case and cover";
+"Titelbild, Sticker und Hülle" = "Cover, stickers and case";
 "Funken" = "Sparkles";
 "Herzen" = "Hearts";
 "Karos" = "Checks";
@@ -1918,3 +1917,15 @@
 "Mathieu Triay (Schrift), Phosphor Icons, Jesús Lastra" = "Mathieu Triay (typeface), Phosphor Icons, Jesús Lastra";
 "Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose" = "Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose";
 "Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko" = "Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko";
+"Front" = "Front";
+"Titelbild" = "Cover";
+"Bild auswählen …" = "Choose Picture…";
+"Anderes Bild auswählen …" = "Choose Another Picture…";
+"Du kannst ein Bild auch einfach hierher ziehen. Hochkant passt es am besten." = "You can also just drag a picture here. Upright ones fit best.";
+"Steam-Familie" = "Steam family";
+"1 Spiel geliehen" = "1 game lent to you";
+"%lld Spiele geliehen" = "%lld games lent to you";
+"Medium fragt Steam noch." = "Medium is still asking Steam.";
+"Steam hat nicht geantwortet. Lade die Spieleliste neu, dann fragt Medium noch einmal." = "Steam didn’t answer. Reload the game list and Medium asks once more.";
+"Dieses Konto ist in keiner Steam-Familie." = "This account is in no Steam family.";
+"Deine Familie verleiht gerade keine Spiele." = "Your family lends no games right now.";

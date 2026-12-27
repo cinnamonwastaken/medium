@@ -191,3 +191,13 @@ private func dict(_ s: String) -> [String: Any] { (try? JSONSerialization.jsonOb
     let g = SteamWebAPI.parseFamilyGames(dict(#"{"response":{"apps":[{"appid":620,"owner_steamids":["2"],"name":"Portal 2","app_type":1,"rt_playtime":99},{"appid":5,"owner_steamids":["2"],"name":"No","exclude_reason":3},{"appid":6,"owner_steamids":["1","2"],"name":"Mine"},{"appid":7,"owner_steamids":["2"],"name":"Tool","app_type":4}],"owner_steamid":"1"}}"#), me: "1")
     #expect(g.map(\.appID) == [620] && g[0].isShared == true && g[0].playtimeMinutes == 0)
 }
+
+@Test func ticketsOnlyGoToSteam() {
+    let r = SteamAuth.webTicket(refreshed: dict(#"{"success":true,"login_url":"https://store.steampowered.com/login/settoken","steamID":"7","nonce":"n","auth":"a","x":"y"}"#))
+    #expect(r?.url.host() == "store.steampowered.com" && r?.fields == ["steamID": "7", "nonce": "n", "auth": "a"])
+    #expect(SteamAuth.webTicket(refreshed: dict(#"{"success":true,"login_url":"https://steampowered.com.evil.example/x"}"#)) == nil)
+    #expect(SteamAuth.webTicket(refreshed: dict(#"{"success":false,"error":15}"#)) == nil)
+    let all = dict(#"{"steamID":"7","transfer_info":[{"url":"https://evil.example/x","params":{"nonce":"e"}},{"url":"https://steamcommunity.com/login/settoken","params":{"nonce":"c","auth":"c"}},{"url":"https://store.steampowered.com/login/settoken","params":{"nonce":"s","auth":"t"}}]}"#)
+    #expect(SteamAuth.webTicket(signedIn: all, site: "https://store.steampowered.com/")?.fields == ["steamID": "7", "nonce": "s", "auth": "t"])
+    #expect(SteamAuth.webTicket(signedIn: all, site: "https://steamcommunity.com/")?.fields["nonce"] == "c")
+}

@@ -1,6 +1,67 @@
 {
  "versions": [
   {
+   "version": "1.10.0",
+   "date": "2026-12-27",
+   "items": [
+    {
+     "icon": "person.2",
+     "en": [
+      "Your Steam account stays connected",
+      "About a day after signing in, Steam stopped answering Medium without a word: friends, wishlist, family games and new games no longer appeared. Medium now renews its sign-in properly and tells you when Steam doesn’t answer."
+     ],
+     "de": [
+      "Dein Steam-Konto bleibt verbunden",
+      "Etwa einen Tag nach dem Anmelden antwortete Steam Medium nicht mehr, ohne dass man es merkte: Freunde, Wunschliste, Familienspiele und neue Spiele fehlten. Medium erneuert die Anmeldung jetzt richtig und sagt Bescheid, wenn Steam nicht antwortet."
+     ]
+    },
+    {
+     "icon": "photo",
+     "en": [
+      "Your own picture on the front",
+      "Customize now starts with the front of the case: choose a picture, or just drag it there, and switch back to the game’s own whenever you like. On the Mac this also works for games that aren’t installed."
+     ],
+     "de": [
+      "Dein eigenes Bild auf der Vorderseite",
+      "„Gestalten“ beginnt jetzt mit der Vorderseite der Hülle: Bild auswählen oder einfach hineinziehen, und jederzeit zurück zum Bild des Spiels. Auf dem Mac geht das jetzt auch bei Spielen, die nicht installiert sind."
+     ]
+    },
+    {
+     "icon": "heart",
+     "en": [
+      "Told about sales on Windows too",
+      "Switch it on in your wishlist, and Windows tells you when something on it gets cheaper while Medium is open."
+     ],
+     "de": [
+      "Angebote jetzt auch auf Windows",
+      "Schalte es auf der Wunschliste ein, dann meldet sich Windows, wenn etwas davon günstiger wird, solange Medium offen ist."
+     ]
+    },
+    {
+     "icon": "play.fill",
+     "en": [
+      "Calmer after the opening and on the way back",
+      "Medium does its preparations while the opening still stands, so the covers come in without a hitch. On the Mac, going back from a game to Home takes less work."
+     ],
+     "de": [
+      "Ruhiger nach dem Start und beim Zurückgehen",
+      "Medium bereitet sich vor, solange der Start noch zu sehen ist, damit die Hüllen ohne Ruckeln hereinkommen. Auf dem Mac braucht der Weg von einem Spiel zurück zur Startseite weniger Arbeit."
+     ]
+    },
+    {
+     "icon": "macwindow",
+     "en": [
+      "Names stay readable",
+      "The disc no longer covers the name of games without a picture of their own, and long names fit on every page."
+     ],
+     "de": [
+      "Namen bleiben lesbar",
+      "Die Disc verdeckt den Namen von Spielen ohne eigenes Bild nicht mehr, und lange Namen passen auf jede Seite."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.9.0",
    "date": "2026-12-27",
    "items": [

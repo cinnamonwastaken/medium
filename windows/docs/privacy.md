@@ -33,6 +33,7 @@ flowchart LR
 | IP address | every store asked | unavoidable with any request |
 
 - The Shop and the wishlist are loaded shortly after the start, so that they open without waiting.
+- With "Tell me about sales" on (off at first), Medium asks Steam for the prices of your wishes every three hours while it is open and no game runs. The message comes from Windows on this PC, not from a server.
 - The look for updates can be switched off: Settings → General.
 - Every kind of report is off until you say yes, and can be switched off again there.
 - All requests are encrypted (https). Cookies are neither kept nor sent, except the token Steam itself asks for when renewing the sign-in.

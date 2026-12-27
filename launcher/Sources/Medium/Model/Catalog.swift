@@ -14,7 +14,7 @@ extension LibraryStore {
         var e = CatalogEntry(a, detail: a.playtimeMinutes > 0 ? L("\(playtimeText(a.playtimeMinutes)) gespielt") : a.isShared == true ? L("Aus deiner Steam-Familie") : L("Noch nicht gespielt"),
                              installed: steamInstalled[a.appID] != nil)
         // A game of the library keeps its own page and cover.
-        if let g = mine { e.gameID = g.id; e.cover = g.coverURL }
+        if let g = mine { e.gameID = g.id; e.cover = g.coverURL } else { e.cover = steamCovers["\(a.appID)"].map(CoverStore.url) }
         return e
     }
 

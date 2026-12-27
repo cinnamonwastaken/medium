@@ -29,7 +29,8 @@ struct SteamAchievement: Identifiable, Hashable, Codable, Sendable {
 }
 
 extension SteamWebAPI {
-    static func call(_ method: String, _ cred: Credential?, _ query: [String: String]) async throws -> [String: Any] {
+    static func call(_ method: String, _ cred: Credential?, _ query: [String: String],
+                     sites: [String] = ["https://store.steampowered.com/", "https://steamcommunity.com/"]) async throws -> [String: Any] {
         guard var c = URLComponents(string: "https://api.steampowered.com/\(method)/") else { throw SteamError.http(0) }
         var items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
         switch cred {
@@ -44,8 +45,11 @@ extension SteamWebAPI {
         if cred != nil { req.cachePolicy = .reloadIgnoringLocalCacheData }
         let (data, resp) = try await (cred == nil ? session : privateSession).data(for: req)
         let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
-        if [401, 403].contains(status), case .accessToken(let t)? = cred, let other = await SteamAuth.communityToken(), other != t {
-            return try await call(method, .accessToken(other), query)
+        // Refused: once more with the tokens of Steam's shop and its community.
+        if [401, 403].contains(status), case .accessToken(let t)? = cred, let site = sites.first {
+            let rest = Array(sites.dropFirst())
+            if let other = await SteamAuth.siteToken(site), other != t { return try await call(method, .accessToken(other), query, sites: rest) }
+            return try await call(method, cred, query, sites: rest)
         }
         guard status == 200 else { throw SteamError.http(status) }
         return try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
@@ -61,11 +65,11 @@ extension SteamWebAPI {
     // MARK: Family
 
     /// What others of the user's Steam family own and lend them; empty without a family.
-    static func familyGames(_ cred: Credential, steamID: String) async throws -> [SteamApp] {
-        guard let group = parseFamily(try await call("IFamilyGroupsService/GetFamilyGroupForUser/v1", cred, ["steamid": steamID])) else { return [] }
-        return parseFamilyGames(try await call("IFamilyGroupsService/GetSharedLibraryApps/v1", cred,
+    static func familyGames(_ cred: Credential, steamID: String) async throws -> (inFamily: Bool, games: [SteamApp]) {
+        guard let group = parseFamily(try await call("IFamilyGroupsService/GetFamilyGroupForUser/v1", cred, ["steamid": steamID])) else { return (false, []) }
+        return (true, parseFamilyGames(try await call("IFamilyGroupsService/GetSharedLibraryApps/v1", cred,
                                                ["family_groupid": group, "steamid": steamID, "include_own": "false", "include_excluded": "false", "include_non_games": "false",
-                                                "language": Preferences.steamLanguage]), me: steamID)
+                                                "language": Preferences.steamLanguage]), me: steamID))
     }
     static func parseFamily(_ root: [String: Any]) -> String? {
         ((root["response"] as? [String: Any])?["family_groupid"] as? String).flatMap(UInt64.init).flatMap { $0 > 0 ? String($0) : nil }

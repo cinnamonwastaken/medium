@@ -7,11 +7,12 @@ struct CatalogView: View {
     @Environment(Navigation.self) private var nav
     var item: Place
     @State private var state = CatalogState()
+    @State private var last = LastShown()
 
     var body: some View {
         @Bindable var state = state
         ZStack {
-            if nav.showsPage, let e = openEntry {
+            if let e = shown {
                 GameDestination(entry: e)
                     .id(e.id)
                     .transition(.opacity)
@@ -35,6 +36,14 @@ struct CatalogView: View {
             Text("Die Spieldateien bleiben auf deinem Mac.")
         }
     }
+
+    /// On its way out the page stays what it was: Navigation has moved on by then, and the whole catalogue
+    /// was built behind the page that only had to fade.
+    private var shown: CatalogEntry? {
+        if nav.item == item { last.entry = nav.showsPage ? openEntry : nil }
+        return last.entry
+    }
+    private final class LastShown { var entry: CatalogEntry? }
 
     /// The game whose page is open, also when a filter hides it from the catalogue.
     private var openEntry: CatalogEntry? {
@@ -348,7 +357,7 @@ private struct CatalogGames: View {
 
     /// Above a list that shows but may be old or incomplete.
     @ViewBuilder private var notice: some View {
-        if !connected {
+        if !connected || (item == .allGames && store.steamSignInExpired) {
             note(store.steamSignInExpired ? L("Die Anmeldung ist abgelaufen.") : L("Melde dich an, um alle deine Spiele zu sehen."),
                  warns: false, L("Anmelden"), connect)
         }

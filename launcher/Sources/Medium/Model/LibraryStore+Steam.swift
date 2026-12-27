@@ -67,7 +67,11 @@ extension LibraryStore {
 
     /// Without an answer the last list stays. Steam tells about a family only with the sign-in, not with a developer key.
     private func refreshFamily(_ cred: SteamWebAPI.Credential, _ began: String) async {
-        guard case .accessToken = cred, let found = try? await SteamWebAPI.familyGames(cred, steamID: steamID), began == steamStamp else { return }
+        guard case .accessToken = cred else { return }
+        let found = try? await SteamWebAPI.familyGames(cred, steamID: steamID)
+        guard began == steamStamp else { return }
+        familyState = found == nil ? .silent : found?.inFamily == true ? .member : .none
+        guard let found = found?.games else { return }
         steamFamily = found
         try? JSONEncoder().encode(found).write(to: Self.familyFile, options: .atomic)
     }
@@ -164,7 +168,9 @@ extension LibraryStore {
         Preferences.applyDefaults(to: &g.profile)
         g.trackpad = .standard
         g.analysis = analysis
+        g.cover = steamCovers["\(app.appID)"]
         games.append(g)
+        steamCovers["\(app.appID)"] = nil
         save()
         settleMarks()
         return g.id

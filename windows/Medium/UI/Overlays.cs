@@ -460,14 +460,13 @@ public static class Pick
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MainWindow.Now.Say(L("Das hat nicht geklappt", "That did not work"), e.Message); }
     }
-    public static async void Cover(Game g)
+    /// <summary>The cover becomes Medium's own copy; the picture itself may move or go.</summary>
+    public static void Cover(Game g, string? path)
     {
-        if (await File(L("Bild für die Hülle", "Picture for the case"), L("Bilder", "Pictures"), "*.png", "*.jpg", "*.jpeg", "*.webp") is not { } path) return;
         try
         {
-            Directory.CreateDirectory(Paths.Covers);
-            var copy = Path.Combine(Paths.Covers, Guid.NewGuid().ToString("N") + Path.GetExtension(path));
-            System.IO.File.Copy(path, copy);
+            var copy = path is null ? null : Path.Combine(Paths.Covers, Guid.NewGuid().ToString("N") + Path.GetExtension(path));
+            if (copy is not null) { Directory.CreateDirectory(Paths.Covers); System.IO.File.Copy(path!, copy); }
             Library.Now.SetCover(g, copy);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MainWindow.Now.Say(L("Das hat nicht geklappt", "That did not work"), e.Message); }

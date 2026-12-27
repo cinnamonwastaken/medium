@@ -76,7 +76,13 @@ struct ContentView: View {
         }
         .overlay {
             if curtain {
-                OpeningView(reduceMotion: reduceMotion) { build() } done: {
+                OpeningView(reduceMotion: reduceMotion) {
+                    build()
+                    Task {   // after Home's shelves, before the word goes
+                        try? await Task.sleep(for: .milliseconds(750))
+                        if opening, !welcomes { Rehearsal.now(store, nav) }
+                    }
+                } done: {
                     build()
                     if !welcomes, nav.isHome { CoverStageView.comeIn() }
                     opening = false
@@ -125,8 +131,9 @@ struct ContentView: View {
         .task { if !Opening.plays { Calm.isOpen() } }
         .task { if await Calm.after(4) { await store.checkForRuntime() } }
         .task { if await Calm.after(4) { await FriendWatch.shared.run(store) } }
-        .task(id: store.steamID) { if !store.steamID.isEmpty { try? await Task.sleep(for: .seconds(3)); await store.shop.refreshWishes(store, force: store.shop.fromSteam.isEmpty) } }
+        .task(id: store.steamID) { if !store.steamID.isEmpty, await Calm.after(5) { await store.shop.refreshWishes(store, force: store.shop.fromSteam.isEmpty) } }
         .task { if await Calm.after(1.5) { await store.refreshSteamIfNeeded() } }
+        .task { await SteamPicks.shared.restore(store) }
         .task { await store.loadSessions() }
         .task { await Rehearsal.run(store, nav) }
         .task { if await Calm.after(3) { await store.free.watch(store) } }

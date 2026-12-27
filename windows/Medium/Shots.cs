@@ -144,6 +144,9 @@ public static class Shots
                 case "problem": w.Show(new ProblemDialog(rest == "medium" ? null : w.Page?.Subject)); break;
                 case "trouble": w.Show(new TroubleOffer(new Draft("A game ended right away", w.Page?.Subject, new() { ["kind"] = "problem", ["app"] = w.Page?.Subject?.Name ?? "", ["store"] = "Steam", ["code"] = "0xC0000005", ["gpu"] = "NVIDIA GeForce RTX 3060 Ti", ["driver"] = "32.0.15.7283", ["cpu"] = "AMD Ryzen 5 5600X" }, [], []).Full())); break;
                 case "reports": w.Show(new ReportQuestion()); break;
+                case "face": w.Show(new Designer(Library.Now[rest]!, side: Designer.Side.Front)); break;
+                case "notice": Console.WriteLine($"notice: {Notice.Tell([.. (await SteamShop.Items([.. rest.Split(' ').Select(int.Parse)]) ?? [])])}"); break;
+                case "wear": (w.Front as Designer)?.Wear(rest); break;
                 case "gift": w.Show(new Designer(Library.Now[rest]!, true)); break;
                 case "launch": w.ShowLaunch(w.Page!.Subject!); break;
                 case "big": w.KeepWindow = true; w.SetBigPicture(true); w.WindowState = WindowState.Normal; break;

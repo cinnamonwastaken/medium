@@ -2,6 +2,14 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.10.0 (2026-12-27)
+
+- **Your Steam account stays connected**: About a day after signing in, Steam stopped answering Medium without a word: friends, wishlist, family games and new games no longer appeared. Medium now renews its sign-in properly and tells you when Steam doesn’t answer.
+- **Your own picture on the front**: Customize now starts with the front of the case: choose a picture, or just drag it there, and switch back to the game’s own whenever you like. On the Mac this also works for games that aren’t installed.
+- **Told about sales on Windows too**: Switch it on in your wishlist, and Windows tells you when something on it gets cheaper while Medium is open.
+- **Calmer after the opening and on the way back**: Medium does its preparations while the opening still stands, so the covers come in without a hitch. On the Mac, going back from a game to Home takes less work.
+- **Names stay readable**: The disc no longer covers the name of games without a picture of their own, and long names fit on every page.
+
 ## 1.9.0 (2026-12-27)
 
 - **Report a problem**: Something looks wrong or doesn’t work? The flag at the top sends it straight to the developer. Medium is still a beta, and this is how it gets better.

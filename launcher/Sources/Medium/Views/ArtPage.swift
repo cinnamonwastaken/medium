@@ -654,6 +654,7 @@ private struct GameCase: View {
     private var design: CaseDesign { Designs.shared.of(CatalogEntry(art: art, name: name)) }
     private var pixels: Int { min(Int((height / 120).rounded(.up)) * 120, 480) }
     private var width: CGFloat { height * 2 / 3 }
+    private var hasDisc: Bool { design.style.hasDisc && Designs.shared.shelf.showsDisc }
 
     var body: some View {
         let from = here ? nil : start?.frame, still = here || reduceMotion || start != nil
@@ -667,7 +668,7 @@ private struct GameCase: View {
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { spot.frame = $0; offer() }
             .onDisappear { DiscHandover.withdraw(art) }
-            .padding(.trailing, art.isEmpty ? 0 : width * 0.36)   // the disc's room, also before it is there
+            .padding(.trailing, hasDisc ? width * 0.36 : 0)   // the disc's room, also before it is there; a game without art has one too
             .scaleEffect(still ? 1 : 0.94)
             .opacity(spot.gone ? 0 : here || start != nil ? 1 : 0)
             .zIndex(1)   // over the name on its way
@@ -707,7 +708,7 @@ private struct GameCase: View {
         await CoverPictures.shared.load(entry, pixels)
         guard !Task.isCancelled else { return }
         picture = CoverPictures.shared[CoverPictures.key(entry, pixels)]
-        guard design.style.hasDisc, Designs.shared.shelf.showsDisc else { print = nil; offer(); return }
+        guard hasDisc else { print = nil; offer(); return }
         if let print, worn == design.disc, wornColor == design.color { _ = print; return }
         // The same picture the Cover Flow prints on its disc.
         guard let printed = await DiscPrints.shared.print(entry), !Task.isCancelled else { return }

@@ -13,7 +13,9 @@ public sealed class GamePage : Page
 {
     private Game game;
     public CaseView? Case { get; }
-    private readonly StackPanel buttons = Kit.Row(11), body = Kit.Col(38);
+    private readonly StackPanel body = Kit.Col(38);
+    /// <summary>In a narrow window the last ones go on in a second line instead of running out of it.</summary>
+    private readonly WrapPanel buttons = new() { ItemSpacing = 11, LineSpacing = 10 };
     private readonly TextBlock line = Kit.T("", 14, FontWeight.Medium, 0.78);
     private readonly TextBlock name;
     private readonly Image logo = new() { MaxHeight = 118, MaxWidth = 420, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
@@ -28,17 +30,50 @@ public sealed class GamePage : Page
     public GamePage(Game g, Handover? from)
     {
         game = g;
-        Case = new CaseView(g, 316, from) { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
-        name = Kit.Title(g.Name, 40).With(t => { t.TextWrapping = TextWrapping.Wrap; t.MaxLines = 3; if (g.Name.Length > 30) t.FontSize = 30 * Settings.Now.TextSize; });
+        Case = new CaseView(g, CaseHeight, from) { VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left };
+        name = Kit.Title(g.Name, 40).With(t => { t.TextWrapping = TextWrapping.Wrap; t.MaxLines = 3; });
         RenderOptions.SetBitmapInterpolationMode(logo, BitmapInterpolationMode.HighQuality);
-        var words = Kit.Col(14, new Panel { Children = { name, logo }, MinHeight = 60 }, line, buttons.Margin(0, 6, 0, 0));
-        words.VerticalAlignment = VerticalAlignment.Bottom; words.Margin = new(330, 0, 0, 14);
-        var head = new Panel { Height = 316, Children = { words, Case }, ClipToBounds = false };
+        var words = Kit.Col(14, new Panel { Children = { name, logo }, MinHeight = 60 }, line, buttons.Margin(0, 6));
+        words.VerticalAlignment = VerticalAlignment.Bottom; words.Margin = new(WordsAt, 0, 0, 14);
+        var head = new Panel { Height = CaseHeight, Children = { words, Case }, ClipToBounds = false };
         var col = Kit.Col(66, head, body);
-        col.MaxWidth = 1060; col.Margin = new(56, 104, 56, 70);
+        col.MaxWidth = Widest; col.Margin = new(Side, 104, Side, 70);
         Children.Add(new Scroller(col));
         Paint();
         _ = Load();
+    }
+    /// <summary>Where the name and the buttons begin. Every game has a disc, also one without pictures: it lies beside the case and swings out
+    /// further on its way (`Sheet.Reaches`), and nothing of it may ever cover a letter.</summary>
+    internal const double CaseHeight = 316, WordsAt = 342;
+    private const double Widest = 1060, Side = 56;
+    protected override Size MeasureOverride(Size size)
+    {
+        if (!double.IsInfinity(size.Width))
+        {
+            var room = Math.Min(Widest, size.Width - 2 * Side) - WordsAt;
+            buttons.ItemSpacing = room < 520 ? 6 : 11;
+            var fits = TitleSize(game.Name, room - 2, Settings.Now.TextSize, (s, at) => { using var l = new Avalonia.Media.TextFormatting.TextLayout(s, new Typeface(name.FontFamily, FontStyle.Normal, name.FontWeight), at, null); return l.WidthIncludingTrailingWhitespace; });
+            if (Math.Abs(name.FontSize - fits) > 0.1) name.FontSize = fits;
+        }
+        return base.MeasureOverride(size);
+    }
+    /// <summary>The largest letters with which a name stands in three lines and no word breaks in two. `wide`: how wide words are at a size.</summary>
+    internal static double TitleSize(string name, double room, double scale, Func<string, double, double> wide)
+    {
+        var size = (name.Length > 30 ? 30 : 40) * scale;
+        while (size > 18 && !Fits()) size = Math.Max(18, size * 0.94);
+        return size;
+        bool Fits()
+        {
+            var lines = 1; var line = "";
+            foreach (var word in name.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (wide(word, size) > room) return false;
+                var longer = line == "" ? word : line + " " + word;
+                if (wide(longer, size) <= room) line = longer; else { lines++; line = word; }
+            }
+            return lines <= 3;
+        }
     }
     public override Page Fresh() => new GamePage(game, null);
     private bool here, been;
@@ -114,11 +149,10 @@ public sealed class GamePage : Page
     {
         var all = new List<(string, string, Action)>
         {
-            ("sticker", L("Sticker aufkleben …", "Add Stickers…"), () => Window.Show(new Designer(game, sticks: true))),
-            ("wand.and.stars", L("Hülle gestalten …", "Design Case…"), () => Window.Show(new Designer(game))),
-            ("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Pick.Cover(game))
+            ("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Window.Show(new Designer(game, side: Designer.Side.Front))),
+            ("sticker", L("Sticker aufkleben …", "Add Stickers…"), () => Window.Show(new Designer(game, side: Designer.Side.Stickers))),
+            ("wand.and.stars", L("Hülle gestalten …", "Design Case…"), () => Window.Show(new Designer(game)))
         };
-        if (game.Cover is not null) all.Add(("arrow.counterclockwise", L("Titelbild zurücksetzen", "Reset Cover"), () => Library.Now.SetCover(game, null)));
         Window.Show(Dialog.Menu(L("Gestalten", "Customize"), all));
     }
     /// <summary>For a friend: the game itself, or a case made for them.</summary>

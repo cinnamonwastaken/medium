@@ -94,7 +94,7 @@ final class Navigation {
         cameBack = true
         if searching { closeSearch(); return }
         turn {
-            guard let s = trail.popLast() else { showsPage = false; settingsPage = nil; item = .home; return }
+            guard let s = trail.popLast() else { item = .home; showsPage = false; settingsPage = nil; return }
             item = s.item; gameID = s.gameID; steamAppID = s.steamAppID
             showsPage = s.showsPage; settingsPage = s.settingsPage
         }
@@ -124,6 +124,8 @@ final class Navigation {
 
     func go(_ item: Place) {
         move {
+            // Home first: drawn in the middle of the change, a game's page would otherwise build its whole catalogue on its way out.
+            if item == .home { self.item = item }
             showsPage = false
             settingsPage = nil
             self.item = item

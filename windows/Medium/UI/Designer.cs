@@ -93,7 +93,12 @@ public sealed class Designer : Dialog
 {
     private const double High = 560, Wide = High * 2 / 3;
     private readonly Game? game;
-    private readonly Game shown;
+    private Game shown;
+    /// <summary>The picture on the front: null is the game's own art. `mine`: the last own one, so that one can go back and forth.</summary>
+    private string? cover, mine;
+    private readonly StackPanel front = Kit.Col(20);
+    public enum Side { Front, Case, Stickers }
+    private Side side;
     private readonly LookTheme? look;
     private readonly StackPanel parts = Kit.Col(17), own = Kit.Row(6), tray = Kit.Col(20), below = Kit.Row(10);
     private readonly Panel sides = new();
@@ -105,13 +110,15 @@ public sealed class Designer : Dialog
     /// <summary>hadOwn: these cases have stickers of their own already, not only what the design brings along.</summary>
     private readonly bool gift, hadOwn;
     private CaseDesign draft;
-    private bool sticks;
+    private bool sticks => side == Side.Stickers;
+    /// <summary>Games in the library can wear a picture of the user's.</summary>
+    private bool HasFront => game is { Owned: true } && !gift && Library.Now[game.Id] is not null;
     private int drawn;
 
-    /// <summary>gift: it is made for a friend, nothing changes on this shelf. look: a saved look that is worked on. sticks: the stickers come first.</summary>
-    public Designer(Game? game, bool gift = false, LookTheme? look = null, bool sticks = false) : base(null, new Panel())
+    /// <summary>gift: it is made for a friend, nothing changes on this shelf. look: a saved look that is worked on. side: what comes first.</summary>
+    public Designer(Game? game, bool gift = false, LookTheme? look = null, Side side = Side.Case) : base(null, new Panel())
     {
-        this.game = game; this.look = look; this.gift = gift; this.sticks = sticks; shown = game ?? MainWindow.Now.Home.Flow.Current ?? new Game { Id = "none", Name = "Medium" };
+        this.game = game; this.look = look; this.gift = gift; cover = mine = game?.Cover; this.side = side == Side.Front && !HasFront ? Side.Case : side; shown = game ?? MainWindow.Now.Home.Flow.Current ?? new Game { Id = "none", Name = "Medium" };
         draft = first = game is null ? CaseDesign.Common : CaseDesign.Of(game);
         var on = game is not null ? Sticker.On(game) : Settings.Now.CommonStickers is { } all ? Sticker.Read(all) : null;
         hadOwn = gift || (game is null ? on is not null : Sticker.Of(game) is not null); begin = [.. on ?? (Sticker.From(draft.Sticker) is { } s ? [s] : [])];
@@ -125,8 +132,8 @@ public sealed class Designer : Dialog
         stage.PointerPressed += (_, e) => { board.Choose(null); e.Handled = true; };
         board.HorizontalAlignment = HorizontalAlignment.Left; board.VerticalAlignment = VerticalAlignment.Top;
         var case_ = new Viewbox { Stretch = Stretch.Uniform, Child = new Panel { Width = Wide * 1.44, Height = High + 90, Children = { stage, board } }, MaxHeight = 860 };
-        var choice = Kit.Choice<bool>([(false, L("Hülle", "Case")), (true, L("Sticker", "Stickers"))], sticks, Turn); choice.HorizontalAlignment = HorizontalAlignment.Left;
-        sides.Children.Add(parts); sides.Children.Add(tray);
+        var choice = Kit.Choice<Side>([.. HasFront ? new[] { (Side.Front, "Front") } : [], (Side.Case, L("Hülle", "Case")), (Side.Stickers, L("Sticker", "Stickers"))], this.side, Turn); turns = choice; choice.HorizontalAlignment = HorizontalAlignment.Left;
+        sides.Children.Add(front); sides.Children.Add(parts); sides.Children.Add(tray);
         var scroll = new Scroller(new Border { Padding = new(14, 4, 14, 14), Child = sides }) { Margin = new(-14, 18, -14, 0) };
         var right = new Grid { RowDefinitions = new("Auto,*"), MaxHeight = 560, Children = { choice, scroll } }; Grid.SetRow(scroll, 1);
         var middle = new Grid { ColumnDefinitions = new("*,40,480"), Children = { case_, right } }; Grid.SetColumn(right, 2);
@@ -149,27 +156,28 @@ public sealed class Designer : Dialog
             if (gift) MainWindow.Now.Show(new SendDialog(new(ParcelKind.Gift) { Games = [Parcel.Of(shown)], Design = draft, Stickers = board.Stickers }, Leave)); else Keep(draft, hadOwn || !board.Stickers.SequenceEqual(begin) ? board.Stickers : null);
         }, 13).With(t => t.Height = 38); end.Children.Add(done); SetFirst(done);
 
-        Loses = () => draft == first && board.Stickers.SequenceEqual(begin) ? null : (L("Änderungen verwerfen?", "Discard your changes?"), L("Deine Hülle bleibt dann, wie sie war.", "Your case then stays the way it was."));
-        board.Changed += Say; board.Set(begin, false); board.Wheel(this); FillOwn(); Turn(sticks);
+        Loses = () => draft == first && cover == game?.Cover && board.Stickers.SequenceEqual(begin) ? null : (L("Änderungen verwerfen?", "Discard your changes?"), L("Deine Hülle bleibt dann, wie sie war.", "Your case then stays the way it was."));
+        board.Changed += Say; board.Set(begin, false); board.Wheel(this); FillOwn(); Turn(this.side);
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, (_, e) => { e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None; e.Handled = true; });
-        AddHandler(DragDrop.DropEvent, (_, e) => { e.Handled = true; foreach (var f in (e.DataTransfer.TryGetFiles() ?? []).Take(6)) if (f.TryGetLocalPath() is { } path) Take(path); });
+        AddHandler(DragDrop.DropEvent, (_, e) => { e.Handled = true; foreach (var f in (e.DataTransfer.TryGetFiles() ?? []).Take(6)) if (f.TryGetLocalPath() is { } path) { if (this.side == Side.Front) { Wear(path); break; } Take(path); } });
     }
+    private readonly Border turns;
     /// <summary>It covers the window: there is nothing beside it.</summary>
     protected override void Beside() { }
     private static Tap Small(string name, string? icon, Action act) => Kit.Button(name, icon, Look.Soft, act, 13).With(t => t.Height = 38);
 
     /// <summary>From the case to its stickers and back.</summary>
-    private void Turn(bool to)
+    private void Turn(Side to)
     {
-        sticks = to; parts.IsVisible = !to; tray.IsVisible = to; board.IsVisible = to; stage.Still = to; note.Text = ""; board.Choose(null);
-        Foot(); if (!to) Fill(); _ = Draw();
+        side = to; front.IsVisible = to == Side.Front; parts.IsVisible = to == Side.Case; tray.IsVisible = board.IsVisible = stage.Still = sticks; note.Text = ""; board.Choose(null);
+        Foot(); if (to == Side.Front) Fronts(); if (to == Side.Case) Fill(); _ = Draw();
     }
     private void Foot()
     {
         below.Children.Clear();
         if (sticks) { if (board.Stickers.Count > 0) below.Children.Add(Small(L("Alle abziehen", "Peel All Off"), null, board.Clear)); }
-        else
+        else if (side == Side.Case)
         {
             below.Children.Add(Small(L("Überrasch mich", "Surprise Me"), "dice", () => Bring(draft.Surprise())));
             below.Children.Add(Small(L("Code kopieren", "Copy Code"), null, async () => { if (TopLevel.GetTopLevel(this)?.Clipboard is { } c) { await c.SetTextAsync(draft.Code); note.Text = L("Kopiert. Schick ihn jemandem mit Medium.", "Copied. Send it to someone with Medium."); } }));
@@ -195,9 +203,9 @@ public sealed class Designer : Dialog
     {
         Leave();
         if (game is null) { Settings.Now.CommonStickers = on is null ? null : Sticker.Text(on); CaseDesign.Set(null, d); }
-        else { Sticker.Set(game, on); if (d != first) CaseDesign.Set(game, d); }
+        else { Sticker.Set(game, on); if (d != first) CaseDesign.Set(game, d); if (cover != game.Cover) Pick.Cover(game, cover); }
         look?.Change();
-        if (game is not null) (MainWindow.Now.Page as GamePage)?.Case?.Show(game);
+        if (game is not null) (MainWindow.Now.Page as GamePage)?.Case?.Show(Library.Now[game.Id] ?? game);
     }
     private void Change(CaseDesign d) { draft = d; note.Text = ""; Fill(); _ = Draw(); }
     /// <summary>A design brings one sticker along: it only goes on where nothing sticks yet.</summary>
@@ -207,16 +215,47 @@ public sealed class Designer : Dialog
         Change(d with { Sticker = first.Sticker });
     }
 
+    // Its front
+
+    private void Fronts()
+    {
+        front.Children.Clear();
+        const double high = 216;
+        Tap One(string name, bool on, Game? g, Action act)
+        {
+            Control what = g is null
+                ? new Border { Width = high * 2 / 3, Height = high, CornerRadius = new(12), Background = Kit.White(0.1), Child = Kit.Col(10, new Icon("plus", 26) { HorizontalAlignment = HorizontalAlignment.Center }, Kit.T(L("Bild wählen", "Choose"), 14, FontWeight.Medium).With(t => t.HorizontalAlignment = HorizontalAlignment.Center)).With(c => c.VerticalAlignment = VerticalAlignment.Center) }
+                : new Preview(g, draft, high);
+            what.Opacity = on || g is null ? 1 : 0.6; what.HorizontalAlignment = HorizontalAlignment.Center;
+            var t = new Tap(Kit.Col(10, what, Kit.T(name, 14, on ? FontWeight.SemiBold : FontWeight.Normal, on ? 1 : 0.62).With(x => x.HorizontalAlignment = HorizontalAlignment.Center)), Look.Bare, act) { Corner = 12, Inset = new(10), KeepsColors = true };
+            Avalonia.Automation.AutomationProperties.SetName(t, name);
+            return t;
+        }
+        async void Choose() { if (await Pick.File(L("Bild für die Hülle", "Picture for the case"), L("Bilder", "Pictures"), "*.png", "*.jpg", "*.jpeg", "*.webp") is { } path) Wear(path); }
+        void Take(string? path) { cover = path; shown = shown with { Cover = path }; note.Text = ""; Fronts(); _ = Draw(); }
+        front.Children.Add(Kit.Row(8, One(L("Vom Spiel", "From the game"), cover is null, shown with { Cover = null }, () => Take(null)),
+            One(L("Eigenes Bild", "Your own picture"), cover is not null, mine is null ? null : shown with { Cover = mine }, () => { if (mine is null) Choose(); else Take(mine); })).Margin(-10, 0, 0, 0));
+        front.Children.Add(Kit.Button(mine is null ? L("Bild auswählen …", "Choose Picture…") : L("Anderes Bild auswählen …", "Choose Another Picture…"), "photo", Look.Soft, Choose, 13.5).With(b => b.HorizontalAlignment = HorizontalAlignment.Left));
+        front.Children.Add(Kit.T(L("Du kannst ein Bild auch einfach hierher ziehen. Hochkant passt es am besten.", "You can also just drag a picture here. Upright ones fit best."), 14, FontWeight.Normal, 0.62, true));
+    }
+    internal async void Wear(string path)
+    {
+        if (!HasFront) return;
+        bool fits; try { fits = await Task.Run(() => { using var c = SKCodec.Create(path); return c is not null; }); } catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { fits = false; }
+        if (!fits) { note.Text = L("Das Bild konnte nicht gelesen werden.", "The picture could not be read."); return; }
+        cover = mine = path; shown = shown with { Cover = path }; note.Text = ""; Fronts(); _ = Draw();
+    }
+
     private async Task Draw()
     {
-        var mine = ++drawn; var d = draft; var disc = d.HasDisc && Settings.Now.ShelfDisc; var on = sticks ? [] : board.Stickers;
+        var turn = ++drawn; var d = draft; var disc = d.HasDisc && Settings.Now.ShelfDisc; var on = sticks ? [] : board.Stickers;
         var (a, b) = await Task.Run(async () =>
         {
             var found = await Pictures.First(await Pictures.Portrait(shown), 900); using var art = found?.Picture;
             var wide = disc ? await Pictures.First(await Pictures.Hero(shown), 700) : null; using var face = wide?.Picture;
             return (Cases.Draw(art, false, shown.Name, 960, d, on), disc ? Cases.Printed(face, face is not null && face.Width > face.Height * 2.2, d.Disc, d.Color) : null);
         });
-        if (mine == drawn) stage.Show(a, b, d);
+        if (turn == drawn) stage.Show(a, b, d);
     }
 
     private void Fill()
@@ -282,7 +321,7 @@ public sealed class Designer : Dialog
     }
     private async void Take(string path)
     {
-        try { var kind = await Task.Run(() => StickerBook.Add(path)); FillOwn(); Turn(true); Stick(kind); }
+        try { var kind = await Task.Run(() => StickerBook.Add(path)); FillOwn(); if (!sticks) { Turn(Side.Stickers); foreach (var t in ((Panel)turns.Child!).Children.OfType<Tap>()) t.On = t == ((Panel)turns.Child!).Children[^1]; } Stick(kind); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { note.Text = L("Das Bild konnte nicht gelesen werden.", "The picture could not be read."); }
     }
 }
