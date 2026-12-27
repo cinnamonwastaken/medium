@@ -111,12 +111,15 @@ enum Trail: String {
     }
 
     enum Topic: String, CaseIterable, Identifiable {
-        case look, engine, stuck, start, stutter, picture, sound, controls, other
+        case idea, good, look, engine, stuck, start, stutter, picture, sound, controls, other
         /// About Medium itself, and about one game.
-        static let medium: [Topic] = [.look, .engine, .stuck, .controls, .other], game: [Topic] = [.start, .stutter, .picture, .sound, .controls, .other]
+        static let medium: [Topic] = [.idea, .good, .look, .engine, .stuck, .controls, .other], game: [Topic] = [.start, .stutter, .picture, .sound, .controls, .other]
         var id: Self { self }
+        /// No problem: the Mac and Medium's last steps say nothing about it, so they stay here.
+        var isOpinion: Bool { self == .idea || self == .good }
         var title: String {
             switch self {
+            case .idea: L("Ich habe eine Idee"); case .good: L("Mir gefällt etwas")
             case .look: L("Etwas sieht falsch aus"); case .engine: L("Spiele laufen nicht richtig"); case .stuck: L("Medium hängt oder stürzt ab")
             case .start: L("Startet nicht"); case .stutter: L("Ruckelt"); case .picture: L("Das Bild stimmt nicht"); case .sound: L("Der Ton stimmt nicht")
             case .controls: L("Die Steuerung klappt nicht"); case .other: L("Etwas anderes stimmt nicht")
@@ -127,9 +130,9 @@ enum Trail: String {
     /// Sent by the user's own press, so the game's name is in it: the sheet says so.
     static func byHand(_ topic: Topic, words: String, game: Game?, session: PlaySession?, log: String) {
         CrashReports.byHand {
-            var tags = about(game, named: true, full: true)
+            var tags = topic.isOpinion ? [:] : about(game, named: true, full: true)
             tags["kind"] = "byhand"; tags["about"] = topic.rawValue
-            var more: [String: any Sendable] = ["settings": settings, "steps": Trail.steps]
+            var more: [String: any Sendable] = topic.isOpinion ? [:] : ["settings": settings, "steps": Trail.steps]
             let said = CrashReports.clean(words.trimmingCharacters(in: .whitespacesAndNewlines), most: 1000) ?? ""
             if !said.isEmpty { more["words"] = said }
             if let s = session {
@@ -139,14 +142,14 @@ enum Trail: String {
             let lines = errors(in: log)
             if !lines.isEmpty { more["log"] = lines }
             // One entry per report: in a common one, only the first person's words would ever be seen.
-            send(ReportDraft(title: "", message: heading(topic, game: tags["app"], words: said), level: .warning, tags: tags, more: more, group: ["byhand", UUID().uuidString], key: ""))
+            send(ReportDraft(title: "", message: heading(topic, game: tags["app"], words: said), level: topic.isOpinion ? .info : .warning, tags: tags, more: more, group: ["byhand", UUID().uuidString], key: ""))
         }
     }
     /// What Sentry shows as the title: what it is about, the game, and the words. Long ones follow in full below.
     /// The same on Windows (`Reports.Heading`).
     nonisolated static func heading(_ topic: Topic, game: String?, words: String) -> String {
         let about = switch topic {
-        case .look: "Looks wrong"; case .engine: "Engine"; case .stuck: "Hangs or crashes"; case .start: "Doesn't start"; case .stutter: "Stutters"; case .picture: "Picture"; case .sound: "Sound"; case .controls: "Controls"; case .other: ""
+        case .idea: "Idea"; case .good: "Likes something"; case .look: "Looks wrong"; case .engine: "Engine"; case .stuck: "Hangs or crashes"; case .start: "Doesn't start"; case .stutter: "Stutters"; case .picture: "Picture"; case .sound: "Sound"; case .controls: "Controls"; case .other: ""
         }
         let name = [about, game ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
         let said = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")

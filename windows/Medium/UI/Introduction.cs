@@ -14,7 +14,7 @@ namespace Medium;
 /// </summary>
 public sealed class Introduction : Dialog
 {
-    private enum Step { Hello, Genres, Tags, Company, Pace, Mood, Steam, Speed, Reports, Picks }
+    private enum Step { Hello, Letter, Genres, Tags, Company, Pace, Mood, Steam, Speed, Reports, Picks }
     private static readonly int count = Enum.GetValues<Step>().Length;
     private static readonly Color[] lights = [Color.FromRgb(74, 62, 150), Color.FromRgb(118, 52, 142), Color.FromRgb(158, 48, 104), Color.FromRgb(160, 86, 34), Color.FromRgb(24, 112, 118), Color.FromRgb(34, 84, 160)];
     private Step step;
@@ -71,6 +71,8 @@ public sealed class Introduction : Dialog
     private void Ask()
     {
         if (over || asking) return;
+        // How Medium is made is the one page nobody passes over unseen.
+        if (step == Step.Hello && !Settings.Now.LetterRead) { Turn(1); return; }
         asking = true;
         MainWindow.Now.Show(new SkipQuestion(Finish) { Closed = () => { asking = false; if (!over && step == Step.Hello && !MainWindow.Now.PadUsed) name?.Focus(); } });
     }
@@ -192,6 +194,7 @@ public sealed class Introduction : Dialog
     private Control Make() => step switch
     {
         Step.Hello => Hello(),
+        Step.Letter => Question(Letter.Title, "", Letter.Page()),
         Step.Genres => Question(T.Name == "" ? L("Was spielst du gern?", "What do you like to play?") : L($"Was spielst du gern, {T.Name}?", $"What do you like to play, {T.Name}?"), L("Wähle so viel, wie du magst.", "Pick as many as you like."),
             Pills(Enum.GetValues<Genre>().Select(g => (g, g.Title())), T.Genres, 15.5)),
         Step.Tags => Question(L("Und was genau?", "And what exactly?"), L("Tipp alles an, was dich anspricht. Je mehr, desto besser die Vorschläge.", "Pick everything that appeals to you. The more, the better the suggestions."),

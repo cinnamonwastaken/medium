@@ -18,7 +18,10 @@ import java.net.URL
 import java.security.MessageDigest
 
 /** What a release says about the Android app. */
-data class Release(val version: String, val code: Long, val size: Long, val sha256: String, val en: String, val de: String)
+data class Release(val version: String, val code: Long, val size: Long, val sha256: String, val en: String, val de: String, val news: List<Point> = emptyList()) {
+    /** What is new as a list: an icon and, in each language, a title and a sentence. Older releases only have the text. */
+    data class Point(val icon: String, val en: Pair<String, String>, val de: Pair<String, String>)
+}
 
 /** The parts that need no phone: reading the release's file, the rules, and fetching the package. */
 object Updates {
@@ -28,6 +31,7 @@ object Updates {
     const val Most = 64 * 1024
     const val Largest = 1L shl 30
     const val Day = 24 * 3600_000L
+    const val Hour = 3600_000L
 
     fun allowed(u: URL) = u.protocol == "https" && u.userInfo == null && (u.port == -1 || u.port == 443) && u.host.lowercase().let { it == "github.com" || it.endsWith(".githubusercontent.com") }
 
@@ -40,12 +44,20 @@ object Updates {
         val size = a["size"] as Long; require(size in 1..Largest)
         val sum = (a["sha256"] as String).lowercase(); require(Regex("[0-9a-f]{64}").matches(sum))
         val notes = all["notes"] as? Map<*, *>
-        Release(version, code, size, sum, (notes?.get("en") as? String).orEmpty().take(1500), (notes?.get("de") as? String).orEmpty().take(1500))
+        Release(version, code, size, sum, (notes?.get("en") as? String).orEmpty().take(1500), (notes?.get("de") as? String).orEmpty().take(1500),
+            (all["news"] as? List<*>).orEmpty().mapNotNull { i ->
+                i as? Map<*, *> ?: return@mapNotNull null
+                if ((i["in"] as? List<*>)?.contains("android") == false) return@mapNotNull null
+                fun words(l: String) = (i[l] as? List<*>)?.takeIf { it.size == 2 }?.let { w -> ((w[0] as? String) ?: return@let null).take(80) to ((w[1] as? String) ?: return@let null).take(300) }
+                Release.Point((i["icon"] as? String).orEmpty().takeIf { Regex("[a-z0-9.]{1,60}").matches(it) } ?: "sparkles", words("en") ?: return@mapNotNull null, words("de") ?: return@mapNotNull null)
+            }.take(8))
     }.getOrNull()
 
     fun newer(r: Release, own: Long) = r.code > own
-    /** Once a day at most. A clock that was set back does not stop it for good. */
-    fun due(now: Long, last: Long) = now - last >= Day || now < last
+    /** So much time has passed, a day where nothing else is said. A clock that was set back does not stop it for good. */
+    fun due(now: Long, last: Long, every: Long = Day) = now - last >= every || now < last
+    /** The pop-up may come on its own: not skipped, and not put off within the last day. A newer version asks at once. */
+    fun asks(code: Long, skipped: Long, later: Long, until: Long, now: Long) = code != skipped && (code != later || now >= until)
 
     fun file(dir: File, r: Release) = File(dir, "Medium-${r.code}-${r.sha256.take(8)}.apk")
     /** Away with packages that are not newer than the app in use, and with anything that is not the wanted release's. */
@@ -125,7 +137,7 @@ object Updates {
     }
 }
 
-/** Updates inside Medium: looks once a day, asks, and hands the package to Android. Nothing installs without a press. */
+/** Updates inside Medium: looks at every start and every hour, asks, and hands the package to Android. Nothing installs without a press. */
 object Update {
     enum class Phase { Idle, Allow, Loading, Waiting }
     var found by mutableStateOf<Release?>(null); private set
@@ -148,6 +160,7 @@ object Update {
     private var session = -1
     private var question: Intent? = null   // Android's own question, waiting for the app to be in front
     private var sent = false
+    private var starts = true
 
     private class Run { @Volatile var stop = false; @Volatile var line: HttpURLConnection? = null }
     private var run: Run? = null
@@ -172,11 +185,11 @@ object Update {
     /** The look by itself, now and then while Medium is in front. */
     fun tick() {
         if (debug || !on || !front || phase != Phase.Idle || playing()) return
-        if (Updates.due(System.currentTimeMillis(), p.getLong("update.looked", 0))) ask(false) else offer()
+        if (starts || Updates.due(System.currentTimeMillis(), p.getLong("update.looked", 0), Updates.Hour)) { starts = false; ask(false) } else offer()
     }
     private fun offer() {
         val r = found ?: return
-        if (r.code != p.getLong("update.skip", 0) && System.currentTimeMillis() >= p.getLong("update.after", 0)) show = true
+        if (Updates.asks(r.code, p.getLong("update.skip", 0), p.getLong("update.later", 0), p.getLong("update.after", 0), System.currentTimeMillis())) show = true
     }
 
     fun ask(byHand: Boolean) {
@@ -197,7 +210,7 @@ object Update {
                 looking = false
                 if (answered) p.edit().putLong("update.looked", System.currentTimeMillis()).apply()
                 when {
-                    r == null -> if (byHand) say = t("Medium could not look for updates right now.", "Medium konnte gerade nicht nach Updates sehen.")
+                    r == null -> if (byHand) say = t("Medium could not look for updates right now.", "Medium konnte gerade nicht nach Updates sehen.") else if (on) offer()   // one that is known already
                     !Updates.newer(r.first, own) -> { found = null; p.edit().remove("update.found").apply(); if (byHand) say = t("Medium is up to date.", "Medium ist auf dem neuesten Stand.") }
                     else -> { found = r.first; p.edit().putString("update.found", r.second).apply(); if (byHand) show = true else if (on) offer() }
                 }
@@ -222,7 +235,7 @@ object Update {
     }
 
     fun open() { say = null; show = true }
-    fun later() { show = false; if (phase == Phase.Idle) p.edit().putLong("update.after", System.currentTimeMillis() + Updates.Day).apply() }
+    fun later() { show = false; if (phase == Phase.Idle) p.edit().putLong("update.after", System.currentTimeMillis() + Updates.Day).putLong("update.later", found?.code ?: 0).apply() }
     fun skip() { show = false; found?.let { p.edit().putLong("update.skip", it.code).apply() } }
 
     /** The press on "Update". */
@@ -343,6 +356,7 @@ object Update {
         if (!here) return
         pass()
         if (phase == Phase.Allow && sent && App.now.packageManager.canRequestPackageInstalls()) start()
+        if (!starts) tick()   // back in Medium after a while
     }
 }
 

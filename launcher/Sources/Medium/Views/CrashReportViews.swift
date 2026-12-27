@@ -153,6 +153,7 @@ struct ReportPage: View {
 
 /// Settings → Privacy: what Medium stands for, in its developer's own words, and what may be sent. The same words stand in windows/Medium/Pages/SettingsPage.cs.
 struct PrivacySettings: View {
+    @State private var reads = false
     var body: some View {
         VStack(alignment: .leading, spacing: 34) {
             VStack(alignment: .leading, spacing: 14) {
@@ -164,6 +165,8 @@ struct PrivacySettings: View {
             }
             .font(.ui(16)).lineSpacing(4).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
             SettingsCard {
+                SettingsRow(title: L("Wie Medium entsteht"), text: L("Mit KI, als Hobby und dank vieler anderer.")) { Button("Lesen") { reads = true }.buttonStyle(SoftButtonStyle()) }
+                    .sheet(isPresented: $reads) { LetterSheet() }
                 CrashReportSettings()
                 SettingsRow(title: L("Alles im Einzelnen"), text: L("Was Medium speichert und womit es sich verbindet.")) {
                     Button("Ansehen") { NSWorkspace.shared.open(URL(string: "https://github.com/cinnamonwastaken/medium/blob/main/PRIVACY.md")!) }.buttonStyle(SoftButtonStyle())
@@ -225,8 +228,8 @@ struct CrashReportSettings: View {
             }
             SettingsToggle(title: L("Fragen, wenn etwas schiefgeht"), text: L("Nach einem Absturz oder gescheiterten Start, wenn solche Berichte aus sind. Du siehst den Bericht vorher."),
                            isOn: Binding { asks } set: { asks = $0; ReportOffer.isOn = $0 })
-            SettingsRow(title: L("Problem melden"), text: L("Sag, was nicht klappt. Geht auch, wenn Berichte aus sind.")) {
-                Button("Melden …") { telling = true }.buttonStyle(SoftButtonStyle())
+            SettingsRow(title: L("Feedback und Probleme"), text: L("Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Geht auch, wenn Berichte aus sind.")) {
+                Button("Schreiben …") { telling = true }.buttonStyle(SoftButtonStyle())
             }
         }
         .sheet(isPresented: $choosing, onDismiss: { on = ReportKind.allCases.filter(\.isOn); number = ReportNumber.now }) { CrashReportSheet(changes: true) }
@@ -276,15 +279,15 @@ struct ProblemSheet: View {
     @State private var sent = false
 
     var body: some View {
-        SheetFrame(L("Problem melden"), subtitle: sent ? nil : game?.name ?? L("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, sag es hier. Ich sehe es mir so bald wie möglich an."), width: 560) {
+        SheetFrame(game == nil ? L("Feedback und Probleme") : L("Problem melden"), subtitle: sent ? nil : game?.name ?? L("Medium ist noch eine Beta. Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Ich sehe es mir so bald wie möglich an."), width: 560) {
             if sent {
-                Text("Danke, dein Bericht ist unterwegs.").font(.ui(17, .semibold)).frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
+                Text(opinion ? "Danke für dein Feedback." : "Danke, dein Bericht ist unterwegs.").font(.ui(17, .semibold)).frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
             } else {
                 VStack(alignment: .leading, spacing: 18) {
                     Choices(options: game == nil ? Reports.Topic.medium : Reports.Topic.game, arrangement: .list, single: true, title: \.title) { topic == $0 } pick: { t, _ in topic = t }
                         .padding(.leading, -18)
-                    PlainTextField(title: L("Was ist passiert?"), prompt: L("Was ist passiert? (freiwillig)"), text: $words)
-                    Text(game?.steamAppID != nil
+                    PlainTextField(title: asks, prompt: opinion ? asks : L("Was ist passiert? (freiwillig)"), text: $words)
+                    Text(opinion ? L("Mit dabei: nur deine Worte, Mediums Version und die von macOS.\nSchreib keine Namen oder Passwörter dazu.") : game?.steamAppID != nil
                          ? L("Mit dabei: der Name des Spiels, seine Einstellungen und letzten Messwerte, Fehlerzeilen aus seinem Protokoll, Mediums letzte Schritte und Einstellungen, welcher Mac es ist, freier Speicherplatz und die Version von Wine.\nSchreib keine Namen oder Passwörter dazu.")
                          : L("Mit dabei: Einstellungen, letzte Messwerte, Fehlerzeilen aus dem Protokoll, Mediums letzte Schritte, welcher Mac es ist, freier Speicherplatz und die Version von Wine.\nSchreib keine Namen oder Passwörter dazu."))
                         .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
@@ -293,9 +296,17 @@ struct ProblemSheet: View {
             }
         } footer: {
             if sent { Button("Fertig") { dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()) }
-            else { Button("Bericht senden", action: send).buttonStyle(PrimaryCapsuleButtonStyle()).disabled(topic == nil) }
+            else {
+                // One way only: whoever wants an answer writes in public.
+                if game == nil { Button("Auf GitHub schreiben") { NSWorkspace.shared.open(URL(string: "https://github.com/cinnamonwastaken/medium/issues")!) }.buttonStyle(SoftButtonStyle()).help("Dort kann ich dir antworten. Dafür brauchst du ein Konto bei GitHub.") }
+                Button(opinion ? "Feedback senden" : "Bericht senden", action: send).buttonStyle(PrimaryCapsuleButtonStyle())
+                    .disabled(topic == nil || opinion && words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
     }
+
+    private var opinion: Bool { topic?.isOpinion == true }
+    private var asks: String { switch topic { case .idea: L("Was wünschst du dir?"); case .good: L("Was gefällt dir?"); default: L("Was ist passiert?") } }
 
     private func send() {
         guard let topic, !sent else { return }

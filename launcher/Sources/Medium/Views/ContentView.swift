@@ -131,6 +131,7 @@ struct ContentView: View {
         .task { if !Opening.plays { Calm.isOpen() } }
         .task { if await Calm.after(4) { await store.checkForRuntime() } }
         .task { if await Calm.after(4) { await FriendWatch.shared.run(store) } }
+        .task { DiscordStatus.shared.follow(store) }
         .task(id: store.steamID) { if !store.steamID.isEmpty, await Calm.after(5) { await store.shop.refreshWishes(store, force: store.shop.fromSteam.isEmpty) } }
         .task { if await Calm.after(1.5) { await store.refreshSteamIfNeeded() } }
         .task { await SteamPicks.shared.restore(store) }
@@ -141,7 +142,7 @@ struct ContentView: View {
         .task { MacPrograms.add(to: store); await store.adoptRunningGames() }
         .task { await store.loadJunior() }
         .task {
-            guard await Calm.after(6) else { return }
+            guard await Calm.after(2) else { return }
             await updater.watch(calm: { !store.anyGameRunning && store.launching.isEmpty }, free: { isFree })
         }
         .onChange(of: store.family.ages) { store.refreshJunior() }

@@ -102,6 +102,7 @@ import Sentry
     #expect(Reports.heading(.other, game: nil, words: " page not\n big enough ") == "Report: page not big enough")
     #expect(Reports.heading(.stutter, game: "Hades", words: "after an hour") == "Report (Stutters, Hades): after an hour")
     #expect(Reports.heading(.look, game: nil, words: "blurry") == "Report (Looks wrong): blurry")
+    #expect(Reports.heading(.idea, game: nil, words: "a bigger shelf") == "Report (Idea): a bigger shelf")
     #expect(Reports.heading(.sound, game: nil, words: "") == "Report (Sound): nothing written")
     let words = Array(repeating: "word", count: 40).joined(separator: " "), s = Reports.heading(.other, game: nil, words: words)
     let first = s.split(separator: "\n").first ?? ""

@@ -129,21 +129,23 @@ public static partial class Reports
         return new(Draft.Crash, null, new() { ["kind"] = "crash" }, new() { ["error"] = $"{c.Kind}: {c.Text}", ["places"] = c.Places, ["version"] = c.Version }, ["crash", c.Kind, c.Places.FirstOrDefault() ?? ""]);
     }
 
+    /// <summary>An idea or praise is no problem: the words, the version and the system go along, nothing about the PC and nothing that ties it to other reports.</summary>
+    internal static bool Opinion(string? topic) => topic is "idea" or "good";
     /// <summary>What the user sends by hand goes out also when everything else is off. The pop-up says that the game's name is in it.</summary>
     public static void ByHand(string topic, string words, Game? game)
     {
-        var tags = About(game, true, null); tags["kind"] = "byhand"; tags["about"] = topic;
+        var opinion = Opinion(topic);
+        var tags = opinion ? [] : About(game, true, null); tags["kind"] = "byhand"; tags["about"] = topic;
         var more = new Dictionary<string, object>();
         if (Clean(words.Trim(), 1000, Environment.UserName, Environment.MachineName) is { Length: > 0 } said) more["words"] = said;
-        foreach (var (k, v) in Pc.Tags.Concat(Pc.Moment)) tags[k] = v;
-        more["settings"] = Pc.Settings; more["steps"] = Trail.Steps;
+        if (!opinion) { foreach (var (k, v) in Pc.Tags.Concat(Pc.Moment)) tags[k] = v; more["settings"] = Pc.Settings; more["steps"] = Trail.Steps; }
         // One entry per report: in a common one, only the first person's words would ever be seen.
-        Once(() => Send(Heading(topic, tags.GetValueOrDefault("app"), more.GetValueOrDefault("words") as string), SentryLevel.Warning, tags, more, ["byhand", Guid.NewGuid().ToString()]));
+        Once(() => Send(Heading(topic, tags.GetValueOrDefault("app"), more.GetValueOrDefault("words") as string), opinion ? SentryLevel.Info : SentryLevel.Warning, tags, more, ["byhand", Guid.NewGuid().ToString()]));
     }
     /// <summary>What Sentry shows as the title: what it is about, the game, and the words. Long ones follow in full below. The same on the Mac (`Reports.heading`).</summary>
     internal static string Heading(string topic, string? game, string? words)
     {
-        var about = topic switch { "look" => "Looks wrong", "engine" => "Engine", "stuck" => "Hangs or crashes", "start" => "Doesn't start", "stutter" => "Stutters", "picture" => "Picture", "sound" => "Sound", "controls" => "Controls", _ => "" };
+        var about = topic switch { "idea" => "Idea", "good" => "Likes something", "look" => "Looks wrong", "engine" => "Engine", "stuck" => "Hangs or crashes", "start" => "Doesn't start", "stutter" => "Stutters", "picture" => "Picture", "sound" => "Sound", "controls" => "Controls", _ => "" };
         var name = string.Join(", ", new[] { about, game ?? "" }.Where(s => s != ""));
         var said = Regex.Replace(words ?? "", @"\s+", " ").Trim();
         var line = (name == "" ? "Report: " : $"Report ({name}): ") + (said == "" ? "nothing written" : said.Length > 90 ? said[..90].TrimEnd() + "…" : said);
@@ -198,6 +200,7 @@ public static partial class Reports
     /// <summary>What goes along since 1.7.0, only with a yes to it.</summary>
     internal static SentryEvent Add(SentryEvent e, string? number, bool more)
     {
+        if (e.Tags.GetValueOrDefault("kind") == "byhand" && Opinion(e.Tags.GetValueOrDefault("about"))) return e;
         if (number is not null) e.User = new SentryUser { Id = number };
         if (!more) return e;
         foreach (var (k, v) in e.Tags.GetValueOrDefault("kind") == "problem" ? Pc.Tags.Concat(Pc.Moment) : Pc.Tags) if (!e.Tags.ContainsKey(k)) e.SetTag(k, v);

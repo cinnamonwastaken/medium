@@ -22,6 +22,12 @@ class UpdateTest {
         assertEquals(Release("0.5.0", 6, 5, sum, "New \"things\"\nMore", "Neues über"), r)
     }
 
+    @Test fun readsTheNewsAsAList() {
+        val r = Updates.parse(text().dropLast(1) + ""","news":[{"icon":"flag","en":["A","One."],"de":["B","Eins."],"in":["mac","windows","android"]},{"icon":"star","en":["Mac","x"],"de":["Mac","x"],"in":["mac"]},{"icon":"../x","en":["C","y"],"de":["D","z"]},{"icon":"bolt","en":["only one"],"de":["E","z"]}]}""")!!
+        assertEquals(listOf(Release.Point("flag", "A" to "One.", "B" to "Eins."), Release.Point("sparkles", "C" to "y", "D" to "z")), r.news)
+        assertEquals(emptyList<Release.Point>(), Updates.parse(text())!!.news)
+    }
+
     @Test fun refusesBadFiles() {
         for (bad in listOf("", "{", "[]", "nonsense", text().dropLast(3), text() + "x", text(format = 2), text(file = "Other.apk"), text(file = "https://evil.example/Medium-Android.apk"),
             text(size = "0"), text(size = "-1"), text(size = "${(1L shl 30) + 1}"), text(size = "\"5\""), text(sha = "abc"), text(code = "0"), text(code = "6.5"), text(version = "soon"),
@@ -41,6 +47,8 @@ class UpdateTest {
     @Test fun looksOnceADay() {
         val now = 10 * Updates.Day
         assertTrue(Updates.due(now, 0)); assertFalse(Updates.due(now, now - 1000)); assertTrue(Updates.due(now, now - Updates.Day)); assertTrue(Updates.due(now, now + 5000))
+        assertTrue(Updates.due(now, now - Updates.Hour, Updates.Hour)); assertFalse(Updates.due(now, now - 1000, Updates.Hour))
+        assertTrue(Updates.asks(11, 0, 0, 0, now)); assertFalse(Updates.asks(11, 11, 0, 0, now)); assertFalse(Updates.asks(11, 0, 11, now + 1, now)); assertTrue(Updates.asks(11, 0, 11, now, now)); assertTrue(Updates.asks(12, 0, 11, now + 1, now))
     }
 
     private fun whole(from: Long, partial: Boolean = true) = if (partial && from > 0) Updates.Answer(206, from, data.inputStream(from.toInt(), data.size - from.toInt())) else Updates.Answer(200, -1, data.inputStream())

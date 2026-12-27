@@ -157,6 +157,8 @@ enum CrashReports {
         if let os = e.context?["os"] { kept["os"] = os }
         if let device = e.context?["device"] { kept["device"] = device.filter { ["model", "family", "arch"].contains($0.key) } }
         if let more = e.context?["medium"] { kept["medium"] = more }
+        // An idea or praise: the words, the version and the system, nothing that ties it to other reports.
+        if e.tags?["kind"] == "byhand", e.tags?["about"].flatMap(Reports.Topic.init)?.isOpinion == true { e.user = nil; e.breadcrumbs = nil; e.tags = e.tags?.filter { ["kind", "about"].contains($0.key) }; kept["device"] = nil; kept["medium"]?["settings"] = nil; kept["medium"]?["steps"] = nil }
         e.context = kept
         for x in e.exceptions ?? [] { x.value = clean(x.value); x.mechanism?.data = nil; x.mechanism?.desc = nil; strip(x.stacktrace) }
         if e.tags?["kind"] == "byhand" { e.threads = nil; e.stacktrace = nil }   // where Medium stood says nothing here and hides the words

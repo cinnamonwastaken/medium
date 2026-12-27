@@ -129,7 +129,7 @@ The numbers above are only an example of the form. Each app takes its own part a
 
 ```mermaid
 flowchart LR
-    L["once a day:<br/>ask GitHub"] --> N{"newer?"}
+    L["at every start<br/>and every hour:<br/>ask GitHub"] --> N{"newer?"}
     N -- yes --> O["offer"] -- "Update" --> D["download"] --> C{"size, SHA-256,<br/>version right?"}
     C -- yes --> S["put in place,<br/>start anew"]
     C -- no --> X["throw away"]

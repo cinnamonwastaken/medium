@@ -38,6 +38,8 @@ public sealed class Settings
     public string OwnBackdrop { get; set; } = "";
     /// <summary>The version whose news have been shown.</summary>
     public string SeenNews { get; set; } = "";
+    /// <summary>How Medium is made (`Letter`) was shown.</summary>
+    public bool LetterRead { get; set; }
     public bool Motion { get; set; } = true;
     public OpeningStyle Opening { get; set; }
     /// <summary>The one seen last, so the next start brings another.</summary>
@@ -45,6 +47,8 @@ public sealed class Settings
     public bool OpeningSound { get; set; } = true;
     public double TextSize { get; set; } = 1;
     public bool Minimize { get; set; } = true;
+    /// <summary>Discord may show the running game.</summary>
+    public bool DiscordStatus { get; set; }
     public bool BigPictureOnPad { get; set; } = true;
     /// <summary>The introduction has been seen or put away.</summary>
     public bool Introduced { get; set; }
@@ -66,6 +70,9 @@ public sealed class Settings
     public DateTime? LookedForUpdates { get; set; }
     /// <summary>A version the user does not want to be asked about.</summary>
     public string SkippedUpdate { get; set; } = "";
+    /// <summary>The version the pop-up last came for, and when.</summary>
+    public string OfferedUpdate { get; set; } = "";
+    public DateTime? OfferedAt { get; set; }
     /// <summary>Whether crash reports may be sent; null: not asked yet.</summary>
     public bool? CrashReports { get; set; }
     /// <summary>Starts that fail, updates that break off; with ReportNames also which game of Steam it was.</summary>

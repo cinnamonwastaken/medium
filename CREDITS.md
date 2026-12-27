@@ -6,7 +6,7 @@ downloads, what it is built with, and whose research it learned from. Licences w
 
 Missing, or credited the wrong way? Please [open an issue](https://github.com/cinnamonwastaken/medium/issues); it gets fixed.
 
-Medium's own code is under the MIT license ([`LICENSE`](LICENSE)).
+Medium's own code is under the MIT license ([`LICENSE`](LICENSE)). It is written with [Claude](https://claude.com), an AI by Anthropic; Medium is not affiliated with or endorsed by Anthropic.
 
 ## In both editions and the Android app
 

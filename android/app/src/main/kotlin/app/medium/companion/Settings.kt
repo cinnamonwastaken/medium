@@ -23,6 +23,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
@@ -76,22 +78,33 @@ import org.json.JSONObject
         Say(if (Nav.taste.empty) t("Tell Medium what you like to play, and the shop starts with games picked for you.", "Sag Medium, was du gern spielst, dann beginnt der Shop mit Spielen für dich.") else (Nav.taste.genres.map { TasteWords.title(it) }).take(4).joinToString(", ").ifEmpty { t("Your answers count.", "Deine Antworten zählen.") })
         Second(t("Your taste", "Dein Geschmack"), "heart") { Nav.tasting = true }
     }
-    Part("Medium") {
+    Part("Updates") {
         val taps = remember { Taps() }
-        Words("Version " + remember { Update.version }, 15.sp, color = Quiet, modifier = Modifier.pointerInput(Unit) { detectTapGestures { if (taps.tap(android.os.SystemClock.uptimeMillis())) Nav.disc = true } }.padding(vertical = 4.dp))
-        Update.found?.let { r ->
-            Say(t("Medium ${r.version} is here.", "Medium ${r.version} ist da."))
-            Main(t("Update", "Aktualisieren"), null) { Update.open() }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).pointerInput(Unit) { detectTapGestures { if (taps.tap(android.os.SystemClock.uptimeMillis())) Nav.disc = true } }, Arrangement.spacedBy(2.dp)) {
+                Words("Medium " + remember { Update.version }, 16.sp, 600)
+                Words(Update.say ?: Update.found?.let { t("Version ${it.version} is ready.", "Version ${it.version} ist bereit.") } ?: t("Installed on this phone", "Auf diesem Handy installiert"), 13.sp, color = Quiet)
+            }
+            if (Update.found == null) Second(if (Update.looking) t("Looking …", "Sehe nach …") else t("Look now", "Jetzt suchen")) { Update.ask(true) }
+            else Main(t("Update", "Aktualisieren"), null) { Update.open() }
         }
-        Second(if (Update.looking) t("Looking …", "Sehe nach …") else t("Look now", "Jetzt nachsehen")) { Update.ask(true) }
-        Update.say?.let { Say(it) }
-        Words(t("Look for updates", "Nach Updates suchen"), 15.sp, 600)
-        Choice(listOf(true to t("On", "An"), false to t("Off", "Aus")), Update.on, size = 15.sp) { Update.looks(it) }
-        Words(t("Reports to the developer", "Berichte an den Entwickler"), 15.sp, 600)
-        Say(if (Reports.said.kinds.isEmpty()) t("Off. Medium sends nothing.", "Aus. Medium schickt nichts.") else Reports.said.kinds.sorted().joinToString(", ") { it.title() })
+        val auto = t("Tell me about updates", "Bei Updates Bescheid sagen")
+        Row(Modifier.fillMaxWidth().tap(auto) { Update.looks(!Update.on) }.semantics { stateDescription = if (Update.on) t("On", "An") else t("Off", "Aus") }.padding(vertical = 4.dp), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Words(auto, 16.sp, 600); Words(t("Medium looks when you open it. You decide whether to install.", "Medium sieht beim Öffnen nach. Ob du installierst, entscheidest du."), 13.sp, color = Quiet) }
+            Switch(Update.on)
+        }
+    }
+    Part("Feedback") {
+        Say(t("Tell me what’s missing, what you like or what doesn’t work.", "Sag mir, was fehlt, was dir gefällt oder was nicht klappt."))
+        Second(t("Write to the developer", "Dem Entwickler schreiben"), "flag") { Nav.telling = true }
+    }
+    Part(t("Privacy", "Datenschutz")) {
+        Say(t("Reports to the developer: ", "Berichte an den Entwickler: ") + if (Reports.said.kinds.isEmpty()) t("off. Medium sends nothing.", "aus. Medium schickt nichts.") else Reports.said.kinds.sorted().joinToString(", ") { it.title() })
         Second(t("Choose …", "Auswählen …")) { Nav.reports = true }
-        Second(t("Report a problem", "Problem melden"), "flag") { Nav.telling = true }
-        Second(t("Thanks and licences", "Dank und Lizenzen")) { Nav.licences = true }
+    }
+    Part(t("About Medium", "Über Medium")) {
+        Second(t("How Medium is made", "Wie Medium entsteht"), "sparkles") { Nav.letter = true }
+        Second(t("Thanks and licences", "Dank und Lizenzen"), "heart") { Nav.licences = true }
     }
 }
 
@@ -187,7 +200,13 @@ import org.json.JSONObject
     Sheet(Update::later) {
         Words(t("Medium ${r.version} is here", "Medium ${r.version} ist da"), 23.sp, 700)
         val notes = t(r.en, r.de.ifEmpty { r.en })
-        if (notes.isNotEmpty()) Words(notes, 15.sp, color = Quiet, lines = 12)
+        if (r.news.isNotEmpty()) Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(vertical = 6.dp), Arrangement.spacedBy(16.dp)) {
+            for (n in r.news) Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Icon(if (known(n.icon)) n.icon else "sparkles", 24.dp)
+                val title = t(n.en.first, n.de.first); val text = t(n.en.second, n.de.second)
+                Column(Modifier.weight(1f), Arrangement.spacedBy(3.dp)) { Words(title, 16.sp, 700); Words(text, 14.5.sp, color = Quiet) }
+            }
+        } else if (notes.isNotEmpty()) Words(notes, 15.sp, color = Quiet, lines = 12)
         Words(Here.size(r.size) + if (paid) t(" · This phone is on mobile data right now.", " · Dieses Handy nutzt gerade mobile Daten.") else "", 13.sp, color = Quiet)
         Update.say?.let { Words(it, 15.sp) }
         when (Update.phase) {

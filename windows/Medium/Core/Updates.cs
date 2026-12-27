@@ -10,6 +10,8 @@ namespace Medium;
 /// <summary>What the release says about Medium for Windows.</summary>
 public sealed record Release(string Version, long Size, string Sha256, string NotesEn, string NotesDe)
 {
+    /// <summary>The same as a list; older releases only have the text.</summary>
+    public IReadOnlyList<(string Icon, string Title, string Text)> News { get; init; } = [];
     public string Notes => Text.German && NotesDe != "" || NotesEn == "" ? NotesDe : NotesEn;
 }
 
@@ -27,7 +29,7 @@ public static class Updates
 
     public static string Current => typeof(Updates).Assembly.GetName().Version?.ToString(3) ?? "0";
 
-    // MARK: Versions and the once-a-day rule
+    // MARK: Versions, and when to look and ask
 
     private static int[]? Numbers(string? version)
     {
@@ -41,8 +43,10 @@ public static class Updates
     /// <summary>Compared as numbers, 1.0.10 comes after 1.0.9. What is no version is never newer.</summary>
     public static bool Newer(string? offered, string than) => Numbers(offered) is { } a && Numbers(than) is { } b && a.AsSpan().SequenceCompareTo(b) > 0;
     public static bool Same(string? one, string? other) => Numbers(one) is { } a && Numbers(other) is { } b && a.AsSpan().SequenceEqual(b);
-    /// <summary>Once a day at most. A clock that was set far back does not stop it for good.</summary>
-    public static bool Due(DateTime? last, DateTime now) => last is not { } l || (now - l).Duration() >= TimeSpan.FromDays(1);
+    /// <summary>So much time has passed, a day where nothing else is said. A clock that was set far back does not stop it for good.</summary>
+    public static bool Due(DateTime? last, DateTime now, double hours = 24) => last is not { } l || (now - l).Duration() >= TimeSpan.FromHours(hours);
+    /// <summary>The pop-up may come on its own: this version was not skipped, and not put off within the last day. A newer version asks at once.</summary>
+    public static bool Asks(string version, string skipped, string offered, DateTime? at, DateTime now) => version != skipped && (version != offered || Due(at, now));
 
     // MARK: The release file
 
@@ -57,10 +61,22 @@ public static class Updates
             var version = w.At("version").Str(); var sha = w.At("sha256").Str(); var size = w.At("size").Int() ?? 0;
             if (Numbers(version) is null || w.At("file").Str() != Package || size <= 0 || size > PackageLimit || sha is not { Length: 64 } || !sha.All(char.IsAsciiHexDigit)) return null;
             static string Words(string? s) => s is null ? "" : s.Length > 1500 ? s[..1500] + "…" : s.Trim();
-            return new Release(version!, size, sha.ToLowerInvariant(), Words(root.At("notes", "en").Str()), Words(root.At("notes", "de").Str()));
+            return new Release(version!, size, sha.ToLowerInvariant(), Words(root.At("notes", "en").Str()), Words(root.At("notes", "de").Str())) { News = Points(root.At("news")) };
         }
         // ArgumentException: the same name twice in one block.
         catch (Exception e) when (e is JsonException or ArgumentException or InvalidOperationException) { return null; }
+    }
+
+    private static List<(string, string, string)> Points(JsonNode? list)
+    {
+        var all = new List<(string, string, string)>();
+        foreach (var i in list as JsonArray ?? [])
+        {
+            if (all.Count == 8) break;
+            if (i.At("in") is JsonArray where && !where.Any(w => w.Str() == "windows") || i.At(Text.German ? "de" : "en") is not JsonArray { Count: 2 } words || words[0].Str() is not { Length: > 0 } title || words[1].Str() is not { } text) continue;
+            all.Add((i.At("icon").Str() ?? "", title[..Math.Min(title.Length, 80)], text[..Math.Min(text.Length, 300)]));
+        }
+        return all;
     }
 
     // MARK: The network

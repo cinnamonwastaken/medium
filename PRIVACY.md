@@ -11,7 +11,7 @@ Medium has no server, no account of its own, no statistics, and sends [reports t
 | Your Steam sign-in | only Steam | library, friends, wishlist, achievements, downloads |
 | The Steam number of a game | CheapShark | lowest price so far; its offer link opens only on your click |
 | Nothing but the request itself | European Central Bank | exchange rates, at most twice a day; the country chosen under Settings → General goes only to Steam |
-| Nothing but the request itself (the program calls itself "Medium") | GitHub | at most once a day (and when you press "Look now"), for `medium-update.json`; the new version only when you press "Update". No version number and no id go along. From 1.0.4 on |
+| Nothing but the request itself (the program calls itself "Medium") | GitHub | when Medium opens and once an hour while it is open (and when you press "Look now"); up to 1.10.0 (Android 0.8.0) at most once a day, for `medium-update.json`; the new version only when you press "Update". No version number and no id go along. From 1.0.4 on |
 | A report to the developer | Sentry (EU) | only the kinds you said yes to, when one of them happens, or when you send one yourself |
 | Invitations you send | Steam | only when you press the button |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
@@ -43,6 +43,7 @@ And other reports to the developer. All of them are off until you say yes. Mediu
 
 - **Asked when it happens:** after a crash of Medium, a start or an installation that failed, Medium asks whether one report may go, if the kinds above do not cover it already. The question shows everything in the report; without a press on "Send" nothing leaves. On the phone the question stands on the screen a failed game leaves behind. After a crash the Mac edition reads the kind of error and the places in the code from the file macOS wrote about it; the Windows edition keeps the same in a file of its own until the next start. The question can be switched off in it or in Settings.
 - **A problem you report yourself** goes out when you press "Send Report", also when everything else is off. You choose what it is about (something looks wrong, a game doesn't run right, Medium hangs, something else). It holds what you chose and wrote, the name of a Steam game, its settings, last measurements and error lines, and the details about the device from the table.
+- **Feedback** (an idea, or something you like; from 1.11.0 on, Android from 0.9.0 on) goes out when you press "Send". It holds only your words, that it is an idea or praise, and the versions of Medium and your system: no game, no settings, no last steps, and never the random number.
 - **Never:** your name, your Steam account, passwords, folders, files, pictures of the screen. Quoted texts, paths, links, addresses and long numbers are taken out of messages before anything leaves.
 - **Where:** [Sentry](https://sentry.io), a service that collects error reports for developers, on servers in the EU. [Sentry keeps](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) errors for at most 90 days and measurements for 30.
 - **Who:** the developer of Medium. As with every request the server sees your IP address; it is not part of the report, and the projects are set not to keep it.
@@ -56,7 +57,7 @@ The app talks to four places: your own Medium in the local network, Steam, Cheap
   games, play times, wishlist, achievements and friends' names from there, but never your Steam sign-in.
 - **Steam and CheapShark** see numbers of games, search text, language, country and your IP address when you use the shop. With "Sale alerts" on, the
   phone asks Steam for the prices of your wishes about twice a day.
-- **GitHub** gets one request a day at most by itself (and when you press "Look now") for `medium-update.json`, while the app is in front, and the new app only when you press "Update". The app calls
+- **GitHub** gets one request each time you open Medium and one an hour while it is open (and when you press "Look now"); up to 0.8.0 one a day at most, for `medium-update.json`, while the app is in front, and the new app only when you press "Update". The app calls
   itself "Medium"; no version and no id go along. Android itself asks you to confirm the installation. Switch it off in Settings. From 0.5.0 on.
 - **Steam on the phone** (only if you sign in there). You type your account name and password in Medium; the password is encrypted with Steam's key, goes to Steam only and is not kept. You then confirm in Steam's app or with a code. Medium then talks to Steam's
   servers directly, names itself with the phone's model ("Medium (A024)"), and gets your library, wish list, friends, achievements and the games you download.

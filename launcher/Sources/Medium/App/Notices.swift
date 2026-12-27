@@ -83,7 +83,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         await MainActor.run { if let g = Notices.Goal(s) { Notices.follow(g) } }
     }
 
-    func applicationWillTerminate(_ n: Notification) { Updater.shared.leaving(); Notices.store?.care.letGo(); Notices.store?.playLog.count(next: nil); Notices.store?.playLog.save() }
+    func applicationWillTerminate(_ n: Notification) { Updater.shared.leaving(); DiscordStatus.shared.end(); Notices.store?.care.letGo(); Notices.store?.playLog.count(next: nil); Notices.store?.playLog.save() }
 
     /// With its icon in the menu bar Medium stays when the window closes. Said outright: SwiftUI decided it differently from time to time.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

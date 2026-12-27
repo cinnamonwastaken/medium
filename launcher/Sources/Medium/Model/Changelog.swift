@@ -7,6 +7,9 @@ struct Changelog: Decodable, Sendable {
         var icon: String
         private var en: [String], de: [String]
         fileprivate var only: String?
+        /// Somebody's report led to it.
+        private var reported: Bool?
+        var isThanks: Bool { reported == true }
         private var words: [String] { Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? de : en }
         var title: String { words.first ?? "" }
         var text: String { words.last ?? "" }

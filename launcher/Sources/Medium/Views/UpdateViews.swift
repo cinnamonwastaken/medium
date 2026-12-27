@@ -9,7 +9,9 @@ struct UpdateSheet: View {
         let release = updater.found
         SheetFrame(L("Medium \(release?.version ?? "") ist da"), subtitle: release?.size.formatted(.byteCount(style: .file)), width: 500) {
             VStack(alignment: .leading, spacing: 16) {
-                if let text = release?.text, !text.isEmpty {
+                if let news = release?.news, !news.isEmpty {
+                    if news.count > 5 { ScrollView { points(news) }.scrollIndicators(.never).keyScrolls().frame(height: 330) } else { points(news) }
+                } else if let text = release?.text, !text.isEmpty {
                     // Long notes scroll: the sheet is as tall as its content.
                     if text.count > 500 || text.filter(\.isNewline).count > 9 {
                         ScrollView { notes(text) }.keyScrolls().frame(height: 220)
@@ -44,6 +46,22 @@ struct UpdateSheet: View {
                 if updater.wantsToOffer() { updater.later() }   // not after "Later" or "Skip": they have answered
             }
         }
+    }
+
+    private func points(_ news: [UpdateRelease.Point]) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(news, id: \.self) { n in
+                HStack(alignment: .top, spacing: 14) {
+                    Icon(Icons.image(n.icon) == nil ? "sparkles" : n.icon).font(.system(size: 18, weight: .medium)).frame(width: 26)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(n.title).font(.ui(15.5, .semibold))
+                        Text(n.text).font(.ui(13.5)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func notes(_ text: String) -> some View {
@@ -82,7 +100,7 @@ struct UpdateSettings: View {
     @State private var turns = 0
 
     var body: some View {
-        SettingsToggle(title: L("Nach Updates suchen"), text: L("Höchstens einmal am Tag. Installiert wird erst, wenn du es willst."), isOn: $looks)
+        SettingsToggle(title: L("Nach Updates suchen"), text: L("Bei jedem Öffnen und jede Stunde. Installiert wird erst, wenn du es willst."), isOn: $looks)
         SettingsRow(title: L("Version \(updater.current)"), text: status, tapped: { turns += Eggs.shared.tapVersion() }, beside: AnyView(SmallDisc(turns: turns))) {
             HStack(spacing: 10) {
                 if updater.found != nil {
@@ -118,6 +136,9 @@ struct ChangelogList: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(i.title).font(.ui(16, .semibold))
                                 Text(i.text).font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                                if i.isThanks {
+                                    Label("Danke an alle, die das gemeldet haben.", icon: "heart").font(.ui(13.5, .semibold)).foregroundStyle(.white).padding(.top, 6)
+                                }
                             }
                         }
                         .accessibilityElement(children: .combine)

@@ -10,6 +10,12 @@ struct UpdateRelease: Codable, Equatable, Sendable {
     var minimum: String?
     /// Language code to text.
     var notes: [String: String]
+    /// The same as a list; older releases only have the text.
+    var news: [Point] = []
+
+    struct Point: Codable, Equatable, Sendable, Hashable {
+        var icon: String, title: String, text: String
+    }
 
     var text: String {
         let code = Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true ? "de" : "en"
@@ -51,17 +57,28 @@ enum UpdateSource {
     /// nil: damaged, too large, another format, another file name or nothing for the Mac.
     static func decode(_ data: Data) -> UpdateRelease? {
         struct Manifest: Decodable {
+            struct Item: Decodable { var icon: String; var en: [String]; var de: [String]; var `in`: [String]? }
             struct Mac: Decodable { var version: String; var file: String; var size: Int64; var sha256: String; var minimum: String? }
             var format: Int
             var notes: [String: String]?
+            var news: [Item]?
             var mac: Mac
         }
         guard data.count <= manifestLimit, let m = try? JSONDecoder().decode(Manifest.self, from: data), m.format == 1,
               m.mac.file == file, m.mac.size > 0, m.mac.size <= packageLimit,
               m.mac.sha256.count == 64, m.mac.sha256.allSatisfy(\.isHexDigit),
               numbers(m.mac.version) != nil, m.mac.minimum.map({ numbers($0) != nil }) ?? true else { return nil }
-        return UpdateRelease(version: m.mac.version, size: m.mac.size, sha256: m.mac.sha256.lowercased(), minimum: m.mac.minimum, notes: m.notes ?? [:])
+        return UpdateRelease(version: m.mac.version, size: m.mac.size, sha256: m.mac.sha256.lowercased(), minimum: m.mac.minimum, notes: m.notes ?? [:],
+                             news: (m.news ?? []).filter { $0.in?.contains("mac") ?? true }.prefix(8).compactMap { i in
+                                 let words = german ? i.de : i.en
+                                 guard words.count == 2, !words[0].isEmpty else { return nil }
+                                 // It becomes a file's name: letters and dots only.
+                                 let plain = i.icon.count <= 60 && i.icon.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == ".") }
+                                 return .init(icon: plain ? i.icon : "sparkles", title: String(words[0].prefix(80)), text: String(words[1].prefix(300)))
+                             })
     }
+
+    private static var german: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("de") == true }
 
     static func numbers(_ version: String) -> [Int]? {
         let parts = version.split(separator: ".", omittingEmptySubsequences: false)
@@ -79,10 +96,10 @@ enum UpdateSource {
     }
 
     /// Once a day. A time in the future (the clock was changed) does not block it.
-    static func isDue(_ last: Date?, now: Date = .now) -> Bool {
+    static func isDue(_ last: Date?, every: TimeInterval = 86_400, now: Date = .now) -> Bool {
         guard let last else { return true }
         let since = now.timeIntervalSince(last)
-        return since >= 86_400 || since < -3600
+        return since >= every || since < -3600
     }
 }
 
@@ -325,6 +342,7 @@ extension Preferences.Key {
     static let lookForUpdates = "lookForUpdates"
     static let updateChecked = "updateLastCheck"
     static let updateLater = "updateLater"
+        static let updateLaterFor = "updateLaterFor"
     static let updateSkipped = "updateSkippedVersion"
     static let updateFound = "updateFound"
     /// The app a swap set aside, and the version that has to start before it goes.
@@ -370,10 +388,12 @@ final class Updater {
     /// The pop-up may come on its own: not skipped, and "Later" was at least a day ago.
     func wantsToOffer(now: Date = .now) -> Bool {
         guard let found, found.runsHere, looksByItself, phase == .idle, found.version != defaults.string(forKey: Preferences.Key.updateSkipped) else { return false }
+        // "Later" was about one version: a newer one asks at once.
+        if found.version != defaults.string(forKey: Preferences.Key.updateLaterFor) { return true }
         return UpdateSource.isDue(defaults.object(forKey: Preferences.Key.updateLater) as? Date, now: now)
     }
 
-    func later() { defaults.set(Date.now, forKey: Preferences.Key.updateLater); offering = false }
+    func later() { defaults.set(Date.now, forKey: Preferences.Key.updateLater); defaults.set(found?.version, forKey: Preferences.Key.updateLaterFor); offering = false }
     func skip() { defaults.set(found?.version, forKey: Preferences.Key.updateSkipped); offering = false }
 
     /// The newest release, if it is newer than this Medium.
@@ -398,16 +418,17 @@ final class Updater {
         else if found == nil { answer = L("Du hast die neueste Version.") }
     }
 
-    /// Runs as long as the window does: looks once a day, and offers when nothing is in the way.
+    /// Runs as long as the window does: looks at every start and every hour, and offers when nothing is in the way.
     /// `calm`: no game runs or starts. `free`: and no other pop-up, introduction or Big Picture.
     func watch(calm: @escaping () -> Bool, free: @escaping () -> Bool) async {
         // Test copies never look by themselves.
         guard ProcessInfo.processInfo.environment["MEDIUM_QUIET"] == nil, Bundle.main.bundleIdentifier == UpdateInstall.identifier else { return }
         do {
-            try await Task.sleep(for: .seconds(8))
+            var starts = true
+            try await Task.sleep(for: .seconds(1))
             tidy()
             while true {
-                if looksByItself, calm(), UpdateSource.isDue(defaults.object(forKey: Preferences.Key.updateChecked) as? Date) { await look(byHand: false) }
+                if looksByItself, calm(), starts || UpdateSource.isDue(defaults.object(forKey: Preferences.Key.updateChecked) as? Date, every: 3600) { starts = false; await look(byHand: false) }
                 if !offering, calm(), free(), wantsToOffer() { offering = true }
                 try await Task.sleep(for: .seconds(wantsToOffer() && !offering ? 5 : 600), tolerance: .seconds(2))
             }

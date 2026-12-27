@@ -335,22 +335,31 @@ public sealed class NewsDialog : Dialog
         var col = Kit.Col(30);
         foreach (var n in all)
         {
-            var one = Kit.Col(16, all.Count > 1 ? Kit.T($"Medium {n.Version}", 18, FontWeight.Bold) : null);
-            foreach (var (icon, name, text) in n.Items)
-            {
-                var row = new Grid { ColumnDefinitions = new("40,*") };
-                row.Children.Add(new Icon(icon, 22) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 0, 0) });
-                var words = Kit.Col(2, Kit.T(name, 15.5, FontWeight.SemiBold), Kit.T(text, 13.5, FontWeight.Normal, 0.68, true)); Grid.SetColumn(words, 1); row.Children.Add(words);
-                one.Children.Add(row);
-            }
+            var one = Rows(n.Items, 16); if (all.Count > 1) one.Children.Insert(0, Kit.T($"Medium {n.Version}", 18, FontWeight.Bold));
             col.Children.Add(one);
         }
         return col;
+    }
+    /// <summary>An icon, a title and its words, one below the other.</summary>
+    internal static StackPanel Rows(IEnumerable<(string Icon, string Title, string Text, bool Reported)> items, double gap)
+    {
+        var one = Kit.Col(gap);
+        foreach (var (icon, name, text, thanks) in items)
+        {
+            var row = new Grid { ColumnDefinitions = new("40,*") };
+            row.Children.Add(new Icon(icon, 22) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 2, 0, 0) });
+            var words = Kit.Col(2, Kit.T(name, 15.5, FontWeight.SemiBold), Kit.T(text, 13.5, FontWeight.Normal, 0.68, true)); if (thanks) words.Children.Add(Kit.Row(8, new Icon("heart", 15), Kit.T(L("Danke an alle, die das gemeldet haben.", "Thanks to everyone who reported this."), 13, FontWeight.SemiBold)).Margin(0, 5, 0, 0));
+            Grid.SetColumn(words, 1); row.Children.Add(words);
+            one.Children.Add(row);
+        }
+        return one;
     }
     /// <summary>Once, when a newer version runs than the one last read about.</summary>
     public static void Come()
     {
         var s = Settings.Now; var all = News.All;
+        // Who had Medium before the letter was in it reads that first.
+        if (!s.LetterRead && all.Count > 0 && s.SeenNews != all[0].Version) { s.LetterRead = true; MainWindow.Now.Show(new LetterDialog(Come)); return; }
         if (all.Count == 0 || s.SeenNews == all[0].Version) return;
         var fresh = News.Since(all, s.SeenNews); s.SeenNews = all[0].Version; Settings.Save(false);
         if (fresh.Count > 0) MainWindow.Now.Show(new NewsDialog(L($"Neu in Medium {fresh[0].Version}", $"New in Medium {fresh[0].Version}"), fresh));

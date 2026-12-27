@@ -67,6 +67,8 @@ object Nav {
     var licences by mutableStateOf(false)
     var reports by mutableStateOf(false)
     var telling by mutableStateOf(false)
+    /** How Medium is made (`LetterSheet`): once by itself, and from the settings. */
+    var letter by mutableStateOf(false)
     /** The game that is put into collections, the collection being changed, what fits today, and the taste. */
     var shelving by mutableStateOf<Game?>(null)
     var sorting by mutableStateOf<String?>(null)
@@ -163,17 +165,19 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         if (Nav.tonight) TonightSheet()
         MainActivity.asked?.let { PairQuestion(it) }
         // Medium's own update waits until no other sheet is up.
-        if (Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) UpdateSheet()
+        if (Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Nav.letter) UpdateSheet()
         var settled by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(20_000); settled = true }
-        if (settled && Reports.ask && !Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) ReportSheet {}
+        if (settled && Reports.ask && !Update.show && !Nav.letter && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) ReportSheet {}
+        if (Nav.letter && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) LetterSheet { Nav.letter = false }
         if (Nav.telling) ProblemSheet { Nav.telling = false }
         else if (Nav.reports) ReportSheet(true) { Nav.reports = false }
         else Reports.offer?.let { d -> if (!Nav.playing && !Nav.signing && !Update.show) OfferSheet(d) { Reports.offer = null } }
         Note()
         if (Nav.disc) DiscEgg()
         }
-        // Some seconds after the start; Update itself keeps it to once a day.
-        LaunchedEffect(Unit) { delay(6000); while (true) { Update.tick(); delay(600_000) } }
+        LaunchedEffect(Unit) { delay(1200); if (!App.now.getSharedPreferences("medium", android.content.Context.MODE_PRIVATE).getBoolean("letter", false)) Nav.letter = true }
+        // At every start, then once an hour.
+        LaunchedEffect(Unit) { delay(2000); while (true) { Update.tick(); delay(600_000) } }
     }
 }
 

@@ -148,8 +148,11 @@ object Reports {
         if (offer == null && System.currentTimeMillis() - p.getLong(key, 0) > 86_400_000) { p.edit().putLong(key, System.currentTimeMillis()).apply(); offer = d }
     }
     /** What the user writes by hand. One entry per report: in a common one, only the first person's words would ever be seen. The same title as on the Mac and Windows. */
+    /** An idea or praise is no problem: only the words, the version and the system go along. */
+    fun opinion(about: String?) = about == "Idea" || about == "Likes something"
     fun byHand(about: String, words: String): Draft {
         val said = words.trim().replace(Regex("\\s+"), " "); val short = if (said.length > 90) said.take(90).trimEnd() + "…" else said.ifEmpty { "nothing written" }
+        if (opinion(about)) return Draft("Report ($about): $short", mapOf("kind" to "byhand"), mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }), listOf("byhand", UUID.randomUUID().toString()))
         return Draft((if (about.isEmpty()) "Report: " else "Report ($about): ") + short, phone() + power() + ("kind" to "byhand"),
             mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }, "steps" to Step.last(), "settings" to settings()), listOf("byhand", UUID.randomUUID().toString()))
     }

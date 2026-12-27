@@ -90,12 +90,12 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
         val n = ready.ifEmpty { games.indices.filter { it != i && !games[it].locked } }.randomOrNull() ?: return
         rolls++; jump.value = n
     }
-    OnShake({ Nav.resumed && Nav.tab == Tab.Home && Nav.layers.isEmpty() && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Update.show && !Nav.disc && !Nav.tonight && !Nav.telling && !Nav.reports }) { roll() }
+    OnShake({ Nav.resumed && Nav.tab == Tab.Home && Nav.layers.isEmpty() && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Update.show && !Nav.disc && !Nav.tonight && !Nav.telling && !Nav.letter && !Nav.reports }) { roll() }
     Column(Modifier.fillMaxSize().padding(bottom = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Head("Medium", { Reach() }) {
             Round("magnifyingglass", t("Search your games", "In deinen Spielen suchen"), ground = Dark) { Nav.tab = Tab.Library }
             Spacer(Modifier.width(10.dp))
-            Round("flag", t("Report a problem", "Problem melden"), ground = Dark) { Nav.telling = true }
+            Round("flag", t("Feedback and problems", "Feedback und Probleme"), ground = Dark) { Nav.telling = true }
             Spacer(Modifier.width(10.dp))
             Gear(Dark) { Nav.settings = true }
         }

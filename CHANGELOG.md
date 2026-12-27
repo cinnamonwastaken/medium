@@ -2,9 +2,16 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.11.0 (2026-12-28)
+
+- **How Medium is made**: Medium is a hobby project made with AI, and it stands on the work of many others. A short letter now says so before you start. You can read it again in Settings → Privacy.
+- **Send feedback**: Have an idea, or like something? Tell the developer in the settings or with the flag at the top. Only your words and the versions of Medium and your system go along.
+- **Updates speak up**: A new version now comes with a pop-up that shows what is new at a glance. Medium looks every time you open it and once an hour; until now it was once a day.
+- **Your reports count**: What’s New now shows what got fixed because somebody reported it.
+
 ## 1.10.0 (2026-12-27)
 
-- **Your Steam account stays connected**: About a day after signing in, Steam stopped answering Medium without a word: friends, wishlist, family games and new games no longer appeared. Medium now renews its sign-in properly and tells you when Steam doesn’t answer.
+- **Your Steam account stays connected**: About a day after signing in, Steam stopped answering Medium without a word: friends, wishlist, family games and new games no longer appeared. Medium now renews its sign-in properly and tells you when Steam doesn’t answer. _Thanks to everyone who reported this._
 - **Your own picture on the front**: Customize now starts with the front of the case: choose a picture, or just drag it there, and switch back to the game’s own whenever you like. On the Mac this also works for games that aren’t installed.
 - **Told about sales on Windows too**: Switch it on in your wishlist, and Windows tells you when something on it gets cheaper while Medium is open.
 - **Calmer after the opening and on the way back**: Medium does its preparations while the opening still stands, so the covers come in without a hitch. On the Mac, going back from a game to Home takes less work.
@@ -23,7 +30,7 @@ Written by `ci/changelog.py` from `changelog.json`. The Android app counts its v
 
 - **Riot and many more launchers**: On Windows, League of Legends, VALORANT and games from Battle.net, Ubisoft Connect, the EA app, Rockstar, Xbox, Amazon, Roblox and Wargaming join your library by themselves.
 - **Your Steam family’s games**: Games your Steam family lends you now also show up when you own none yourself. On Windows, Settings, Stores says what Steam answered.
-- **No more dead end at “Access denied”**: When Windows refuses to start a program you added, Medium offers to start it as administrator. Games from the Microsoft Store start the right way at once.
+- **No more dead end at “Access denied”**: When Windows refuses to start a program you added, Medium offers to start it as administrator. Games from the Microsoft Store start the right way at once. _Thanks to everyone who reported this._
 - **More Mac games found**: League of Legends, Roblox, osu! and Blizzard’s Mac games are added by themselves when they are installed.
 - **Your words come first**: What you write under “Report a problem” now stands at the top of the report, so nothing gets overlooked.
 

@@ -219,6 +219,7 @@ public sealed class SettingsPage : Page
     {
         Add(Kit.Title(L("Spielen", "Playing")),
             Kit.Line(L("Beim Spielen minimieren", "Minimize while playing"), L("Medium kommt zurück, wenn das Spiel endet.", "Medium comes back when the game ends."), Kit.Switch(S.Minimize, on => { S.Minimize = on; Settings.Save(false); })),
+            Discord.App == "" ? null : Kit.Line(L("Auf Discord zeigen, was du spielst", "Show what you play on Discord"), L("Name, Bild und Spielzeit, solange das Spiel läuft und Discord offen ist.", "Its name, picture and play time, while it runs and Discord is open."), Kit.Switch(S.DiscordStatus, on => { S.DiscordStatus = on; Settings.Save(false); Discord.Look(); })),
             Kit.Line(L("Big Picture mit Controller", "Big Picture with a controller"), L("Öffnet sich, sobald du einen Controller verbindest.", "Opens as soon as you connect a controller."), Kit.Switch(S.BigPictureOnPad, on => { S.BigPictureOnPad = on; Settings.Save(false); })),
             Kit.Line("Controller", Window.Pad.Connected ? L("Verbunden", "Connected") : L("Keiner verbunden. Xbox-Controller gehen sofort, andere über Steam.", "None connected. Xbox controllers work right away, others through Steam."), new Panel()),
             Kit.Line(L("Handy", "Phone"), L("Mit der Medium-App für Android: Spiele starten, stöbern und das Handy als Controller benutzen.", "With the Medium app for Android: start games, browse, and use the phone as a controller."), Kit.Button(L("Verbinden", "Connect"), "qrcode", Look.Soft, () => Window.Show(new PhonePairing()), 13)));
@@ -249,6 +250,7 @@ public sealed class SettingsPage : Page
             Kit.LineOf(L("Spielbilder", "Game art"), used, Kit.Button(L("Löschen", "Delete"), "trash", Look.Soft, async () => { used.Text = L("Wird gelöscht …", "Deleting…"); await Pictures.Empty(); Backdrop.Forget(); Count(); }, 13)),
             Kit.Line(L("Daten von Medium", "Medium’s data"), Paths.Home, Kit.Button(L("Öffnen", "Open"), "folder", Look.Soft, () => Opener.Folder(Paths.Home), 13)));
         Versions();
+        Add(Kit.Line(L("Feedback an den Entwickler", "Feedback for the developer"), L("Eine Idee, ein Lob oder etwas, das nicht klappt.", "An idea, praise or something that doesn’t work."), Kit.Button(L("Schreiben", "Write"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
     }
 
     /// <summary>The answer of the last press on "Look Now".</summary>
@@ -257,7 +259,7 @@ public sealed class SettingsPage : Page
     private void Versions()
     {
         var state = Kit.T(looked, 12.5, FontWeight.Normal, 0.62, true);
-        Add(Kit.Line(L("Nach Updates suchen", "Look for updates"), L("Einmal am Tag fragt Medium bei GitHub nach. Über dich oder diesen PC geht nichts mit.", "Once a day Medium asks GitHub. Nothing about you or this PC goes along."), Kit.Switch(S.LookForUpdates, on => { S.LookForUpdates = on; Settings.Save(false); })),
+        Add(Kit.Line(L("Nach Updates suchen", "Look for updates"), L("Bei jedem Öffnen und jede Stunde. Installiert wird erst, wenn du es willst.", "Every time you open Medium, and every hour. Nothing installs until you say so."), Kit.Switch(S.LookForUpdates, on => { S.LookForUpdates = on; Settings.Save(false); })),
             Kit.LineOf($"Version {Updates.Current}", state, Kit.Button(L("Jetzt suchen", "Look Now"), "arrow.clockwise", Look.Soft, async () =>
             {
                 if (looking) return;
@@ -288,28 +290,14 @@ public sealed class SettingsPage : Page
         Add(Kit.Col(14, Kit.Title(L("Deine Daten gehören dir.", "Your data is yours."), 32), Words(L("Ich halte nichts davon, Daten über Menschen zu sammeln. Daten sind wichtig, und sie gehören dem, um den es geht. Deshalb hat Medium keine Werbung, kein Tracking, kein eigenes Konto und keinen Server, der etwas über dich erfahren könnte.", "I don’t believe in collecting data about people. Data matters, and it belongs to the person it is about. That’s why Medium has no ads, no tracking, no account of its own and no server that could learn anything about you.")),
             Words(L("Ich will dir nichts verkaufen, und ich verkaufe nichts über dich. Ich möchte Produkte machen, die wirklich helfen und die Menschen gern benutzen.", "I don’t want to sell you anything, and I don’t sell anything about you. I want to make products that actually help and that people enjoy using.")),
             Words(L("Wenn etwas kaputtgeht, hilft mir ein Bericht, es zu reparieren. Er geht nur mit deinem Ja raus, und du entscheidest hier, was drinstehen darf.", "When something breaks, a report helps me fix it. It only goes out with your yes, and you decide here what may be in it.")), by).With(c => { c.MaxWidth = 600; c.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; c.Margin = new(0, 0, 0, 16); }));
+        Add(Kit.Line(L("Wie Medium entsteht", "How Medium is made"), L("Mit KI, als Hobby und dank vieler anderer.", "With AI, as a hobby, and thanks to many others."), Kit.Button(L("Lesen", "Read"), null, Look.Soft, () => Window.Show(new LetterDialog()), 13)));
         Add(Kit.Line(L("Berichte an den Entwickler", "Reports to the developer"), ReportChoice.Summary, Kit.Button(L("Auswählen", "Choose"), null, Look.Soft, () => Window.Show(new ReportSettings(new(), () => { if (Topic == "privacy") Show(false); })), 13)));
         if (Settings.Now is { ReportNumbered: true, ReportNumber: { Length: > 0 } number })
             Add(Kit.Line(L("Zufällige Nummer", "Random number"), number, Kit.Button(L("Neu erzeugen", "Renew"), null, Look.Soft, () => { Settings.Now.ReportNumber = Reports.Roll(); Settings.Save(false); if (Topic == "privacy") Show(false); }, 13)));
         Add(Kit.Line(L("Fragen, wenn etwas schiefgeht", "Ask when something goes wrong"), L("Nach einem Absturz oder gescheiterten Start, wenn solche Berichte aus sind. Du siehst den Bericht vorher.", "After a crash or failed start, while such reports are off. You see the report first."), Kit.Switch(Settings.Now.AskAfterTrouble, on => { Settings.Now.AskAfterTrouble = on; Settings.Save(false); })));
-        Add(Kit.Line(L("Problem melden", "Report a problem"), L("Sag, was nicht klappt. Geht auch, wenn Berichte aus sind.", "Say what doesn’t work. Also possible while reports are off."), Kit.Button(L("Melden", "Report"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
+        Add(Kit.Line(L("Feedback und Probleme", "Feedback and problems"), L("Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Geht auch, wenn Berichte aus sind.", "Tell me what’s missing, what you like or what doesn’t work. Also possible while reports are off."), Kit.Button(L("Schreiben", "Write"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
         Add(Kit.Line(L("Alles im Einzelnen", "Everything in detail"), L("Was Medium speichert und womit es sich verbindet.", "What Medium stores and what it connects to."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Opener.Open(Project + "/blob/main/windows/docs/privacy.md"), 13)));
-        // The people behind the parts Medium stands on; the same names as in the Mac's SpecialThanks, everything in full in CREDITS.md.
-        var thanks = Kit.Col(11);
-        foreach (var (what, who) in new[] {
-                (L("Windows-Spiele", "Windows games"), L("Wine und seine Autoren, Wine Staging, Ken Thomases, Gcenx", "Wine and its authors, Wine Staging, Ken Thomases, Gcenx")),
-                (L("Grafik", "Graphics"), L("Feifan He (DXMT), Philip Rebohle, Joshua Ashton und Robin Kertels (DXVK), Hans-Kristian Arntzen (vkd3d-proton), Erik Faye-Lund und Mike Blumenkrantz (Zink)", "Feifan He (DXMT), Philip Rebohle, Joshua Ashton and Robin Kertels (DXVK), Hans-Kristian Arntzen (vkd3d-proton), Erik Faye-Lund and Mike Blumenkrantz (Zink)")),
-                (L("Prozessor", "Processor"), L("Ryan Houdek und alle, die an FEX-Emu mitwirken", "Ryan Houdek and the FEX-Emu contributors")),
-                (L("Aussehen und Ton", "Look and sound"), L("Mathieu Triay (Schrift), Phosphor Icons, Jesús Lastra", "Mathieu Triay (typeface), Phosphor Icons, Jesús Lastra")),
-                (L("Werkzeuge", "Tools"), L("Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose", "Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose")),
-                (L("Forschung", "Research"), L("Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko", "Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko")) })
-        {
-            var row = new Grid { ColumnDefinitions = new("164,*") }; var names = Kit.T(who, 14.5, FontWeight.Normal, 0.92, true); Grid.SetColumn(names, 1);
-            var kind = Kit.T(what, 14.5, FontWeight.Normal, 0.62); kind.VerticalAlignment = VerticalAlignment.Top; kind.Margin = new(0, 3, 0, 0); row.Children.Add(kind); row.Children.Add(names); thanks.Children.Add(row);
-        }
-        Add(Kit.Col(16, Kit.Title(L("Besonderer Dank", "Special thanks"), 24), Words(L("Medium steht auf der Arbeit von Menschen, die ihre verschenken. Ohne sie gäbe es Medium nicht.", "Medium stands on the work of people who give theirs away. Without them, there would be no Medium.")), thanks,
-            Kit.T(L("Und alle, die mit ihnen an diesen Projekten gearbeitet haben.", "And everyone who worked on these projects with them."), 14.5, FontWeight.Normal, 0.62, true),
-            Kit.Row(10, Kit.Button(L("Mitwirkende und Lizenzen", "Credits and Licenses"), null, Look.Soft, () => Opener.Open(Project + "/blob/main/CREDITS.md"), 13))).With(c => { c.MaxWidth = 600; c.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; c.Margin = new(0, 20, 0, 0); }));
+        Add(Letter.Thanks().With(c => { c.MaxWidth = 600; c.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; c.Margin = new(0, 20, 0, 0); }));
     }
 
     private void About()

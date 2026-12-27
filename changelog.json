@@ -1,6 +1,57 @@
 {
  "versions": [
   {
+   "version": "1.11.0",
+   "date": "2026-12-28",
+   "items": [
+    {
+     "icon": "heart",
+     "en": [
+      "How Medium is made",
+      "Medium is a hobby project made with AI, and it stands on the work of many others. A short letter now says so before you start. You can read it again in Settings → Privacy."
+     ],
+     "de": [
+      "Wie Medium entsteht",
+      "Medium ist ein Hobbyprojekt, das mit KI entsteht und auf der Arbeit vieler anderer steht. Das sagt jetzt ein kurzer Brief, bevor du anfängst. Du findest ihn auch unter Einstellungen → Datenschutz."
+     ]
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "Send feedback",
+      "Have an idea, or like something? Tell the developer in the settings or with the flag at the top. Only your words and the versions of Medium and your system go along."
+     ],
+     "de": [
+      "Feedback geben",
+      "Du hast eine Idee, oder dir gefällt etwas? Sag es dem Entwickler in den Einstellungen oder über die Flagge oben. Mit dabei sind nur deine Worte und die Versionen von Medium und deinem System."
+     ]
+    },
+    {
+     "icon": "arrow.clockwise",
+     "en": [
+      "Updates speak up",
+      "A new version now comes with a pop-up that shows what is new at a glance. Medium looks every time you open it and once an hour; until now it was once a day."
+     ],
+     "de": [
+      "Updates melden sich",
+      "Eine neue Version meldet sich jetzt mit einem Fenster und zeigt auf einen Blick, was neu ist. Medium sucht bei jedem Öffnen und einmal in der Stunde, bisher war es einmal am Tag."
+     ]
+    },
+    {
+     "icon": "checkmark",
+     "en": [
+      "Your reports count",
+      "What’s New now shows what got fixed because somebody reported it."
+     ],
+     "de": [
+      "Deine Meldungen zählen",
+      "In den Neuigkeiten steht jetzt, was repariert wurde, weil es jemand gemeldet hat."
+     ],
+     "phone": false
+    }
+   ]
+  },
+  {
    "version": "1.10.0",
    "date": "2026-12-27",
    "items": [
@@ -13,7 +64,8 @@
      "de": [
       "Dein Steam-Konto bleibt verbunden",
       "Etwa einen Tag nach dem Anmelden antwortete Steam Medium nicht mehr, ohne dass man es merkte: Freunde, Wunschliste, Familienspiele und neue Spiele fehlten. Medium erneuert die Anmeldung jetzt richtig und sagt Bescheid, wenn Steam nicht antwortet."
-     ]
+     ],
+     "reported": true
     },
     {
      "icon": "photo",
@@ -168,7 +220,8 @@
      "de": [
       "Keine Sackgasse mehr bei „Zugriff verweigert“",
       "Weigert sich Windows, ein hinzugefügtes Programm zu starten, bietet Medium den Start als Administrator an. Spiele aus dem Microsoft Store starten gleich richtig."
-     ]
+     ],
+     "reported": true
     },
     {
      "icon": "square.stack.3d.up",

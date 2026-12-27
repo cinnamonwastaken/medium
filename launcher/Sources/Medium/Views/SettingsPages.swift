@@ -837,8 +837,10 @@ private struct DustyGames: View {
 struct GeneralSettings: View {
     @AppStorage("didOnboard") private var didOnboard = false
     @AppStorage(Preferences.Key.menuBar) private var menuBar = true
+    @AppStorage(Discord.key) private var discord = false
     @State private var language = Preferences.language
     @AppStorage(PriceRegion.key) private var priceCountry = ""
+    @State private var writes = false
     @Environment(LibraryStore.self) private var store
     /// The language this run of Medium started with; macOS reads the setting only then.
     private static let atLaunch = Preferences.language
@@ -853,7 +855,15 @@ struct GeneralSettings: View {
                            choices: [("", L("Wie macOS (\(PriceRegion.name(PriceRegion.home)))"))] + PriceRegion.choices.map { ($0, PriceRegion.name($0)) })
             }
             SettingsToggle(title: L("Medium in der Menüleiste"), text: L("Spiele starten, ohne Medium vorher zu öffnen."), isOn: $menuBar)
+            if !Discord.app.isEmpty, !store.family.isOn {
+                SettingsToggle(title: L("Auf Discord zeigen, was du spielst"), text: L("Name, Bild und Spielzeit, solange das Spiel läuft und Discord offen ist."), isOn: $discord)
+                    .onChange(of: discord) { DiscordStatus.shared.changed() }
+            }
             UpdateSettings()
+            if !store.family.isOn {
+                SettingsRow(title: L("Feedback an den Entwickler"), text: L("Eine Idee, ein Lob oder etwas, das nicht klappt.")) { Button("Schreiben …") { writes = true }.buttonStyle(SoftButtonStyle()) }
+                    .sheet(isPresented: $writes) { ProblemSheet(topic: .idea) }
+            }
             SettingsRow(title: L("Willkommensbildschirm")) {
                 Button("Zeigen") { didOnboard = false }.buttonStyle(SoftButtonStyle())
             }

@@ -51,6 +51,13 @@ private final class Stub: URLProtocol, @unchecked Sendable {
         #expect(!UpdateSource.isNewer("", than: "1.0"))
     }
 
+    @Test func newsComeAsAList() {
+        let r = UpdateSource.decode(manifest(extra: #","news":[{"icon":"flag","en":["A","One."],"de":["B","Eins."],"in":["mac","windows","android"]},{"icon":"star","en":["Mac","x"],"de":["Mac","x"],"in":["mac"]},{"icon":"../x","en":["C","y"],"de":["D","z"]},{"icon":"bolt","en":["only one"],"de":["E","z"]}]"#))
+        #expect(r?.news.count == 3 && r?.news.first?.icon == "flag" && r?.news.last?.icon == "sparkles")
+        #expect(UpdateSource.decode(manifest())?.news == [])
+        #expect(UpdateSource.decode(manifest(extra: #","news":[{"icon":"flag","en":["A","B"],"de":["A","B"],"in":["windows"]}]"#))?.news == [])
+    }
+
     @Test func manifestIsReadStrictly() {
         let r = UpdateSource.decode(manifest(extra: #","windows":{"anything":1}"#))
         #expect(r?.version == "1.0.4" && r?.size == 100 && r?.sha256 == hex && r?.minimum == "27.0")
@@ -107,6 +114,7 @@ private final class Stub: URLProtocol, @unchecked Sendable {
         #expect(UpdateSource.isDue(nil, now: now))
         #expect(!UpdateSource.isDue(now.addingTimeInterval(-3600), now: now))
         #expect(UpdateSource.isDue(now.addingTimeInterval(-86_401), now: now))
+        #expect(UpdateSource.isDue(now.addingTimeInterval(-3601), every: 3600, now: now) && !UpdateSource.isDue(now.addingTimeInterval(-3000), every: 3600, now: now))
         #expect(UpdateSource.isDue(now.addingTimeInterval(90_000), now: now))
         let name = "upd-\(UUID().uuidString)"
         await MainActor.run {
@@ -121,6 +129,10 @@ private final class Stub: URLProtocol, @unchecked Sendable {
             #expect(Updater(defaults: d, current: "1.0.4").found == nil)
             u.later()
             #expect(!u.wantsToOffer() && u.wantsToOffer(now: now.addingTimeInterval(90_000)))
+            var next = release; next.version = "1.0.9"
+            u.take(next)
+            #expect(u.wantsToOffer())   // "Later" was about the other one
+            u.take(release)
             d.removeObject(forKey: Preferences.Key.updateLater)
             u.skip()
             #expect(!u.wantsToOffer() && u.found != nil)

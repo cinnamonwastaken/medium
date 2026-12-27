@@ -96,8 +96,11 @@ struct WelcomeView: View {
     /// Asked for all of it again: then the first page is the one with the name.
     @State private var all = false
     private var short: Bool { renewed && !all }
+    /// Who had Medium before the letter was in it reads that first, then what is new.
+    @State private var tells = !Letter.isRead
+    private var letterFirst: Bool { short && tells && !store.family.isOn }
     var close: () -> Void = {}
-    private enum Step: Int, CaseIterable { case hello, who, genres, tags, company, pace, mood, input, steam, runtime, reports, picks }
+    private enum Step: Int, CaseIterable { case hello, letter, who, genres, tags, company, pace, mood, input, steam, runtime, reports, picks }
 
     @Environment(LibraryStore.self) private var store
     @Environment(Navigation.self) private var nav
@@ -201,6 +204,8 @@ struct WelcomeView: View {
     /// Esc, a controller's B and "Skip everything". With nothing left to lose nobody is asked.
     private func ask() {
         guard ready.shownAt != nil, !NextGuard.press.held else { return }
+        // How Medium is made is the one page nobody passes over unseen.
+        if step == .hello, !Letter.isRead, !short, !store.family.isOn { go(1); return }
         if short || step == .picks { if meant { finish() } } else { asksToSkip = true }
     }
 
@@ -241,8 +246,12 @@ struct WelcomeView: View {
             if step == .runtime, needsInstall {
                 Button("Später") { if meant { go(1) } }.buttonStyle(SoftButtonStyle())
             } else if short, step == .hello {
+                if letterFirst {
+                    Button("Weiter") { if meant { Haptics.snap(); withAnimation(.smooth(duration: 0.4)) { tells = false }; settled = false; arrived() } }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+                } else {
                 Button("Einrichtung noch einmal ansehen") { Haptics.snap(); withAnimation(.smooth(duration: 0.4)) { all = true }; greeted = 0; ready.shows(at: nil); settled = false; Task { await greet() } }.buttonStyle(SoftButtonStyle())
                 Button("Los geht’s") { if meant { finish() } }.buttonStyle(PrimaryCapsuleButtonStyle()).keyboardShortcut(.defaultAction)
+                }
             } else {
                 Button(nextTitle) { if meant { step == .picks ? finish() : go(1) } }
                     .buttonStyle(PrimaryCapsuleButtonStyle())
@@ -314,7 +323,8 @@ struct WelcomeView: View {
     @ViewBuilder private var page: some View {
         @Bindable var store = store
         switch step {
-        case .hello: if short { news } else { hello }
+        case .hello: if letterFirst { letter } else if short { news } else { hello }
+        case .letter: letter
         case .who:
             Question(title: L("Wer spielt hier?"), text: store.family.isOn ? L("Medium Mini ist an. Ändern können das die Eltern in den Einstellungen.") : L("Für Kinder sortiert Medium anders und passt auf, was sie spielen.")) {
                 Choices(options: Who.allCases, arrangement: .list, single: true, takesFocus: true, title: \.title, detail: \.detail) {
@@ -401,6 +411,13 @@ struct WelcomeView: View {
             }
             .padding(.leading, -18)
         }
+    }
+
+    private var letter: some View {
+        ScrollView {
+            Question(title: Letter.title) { Letter() }.padding(.horizontal, 14).padding(.bottom, 24)
+        }
+        .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).fadesOutBelow().padding(.horizontal, -14)
     }
 
     /// What is new since the version read about last. Asked for by hand: the newest.

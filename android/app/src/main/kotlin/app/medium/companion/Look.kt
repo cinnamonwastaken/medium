@@ -99,6 +99,8 @@ private fun shape(name: String) = shapes.getOrPut(name) {
         for (r in box.findAll(svg)) { val (x, y, w, h, c) = r.destructured; addRoundRect(androidx.compose.ui.geometry.RoundRect(x.toFloat(), y.toFloat(), x.toFloat() + w.toFloat(), y.toFloat() + h.toFloat(), androidx.compose.ui.geometry.CornerRadius(c.toFloat()))) }
     }
 }
+/** Whether Medium has this icon: a newer release may name one that came later. */
+fun known(name: String) = runCatching { shape(name) }.isSuccess
 @Composable fun Icon(name: String, size: Dp = 22.dp, color: Color = Color.White, modifier: Modifier = Modifier) {
     val p = remember(name) { shape(name) }
     Canvas(modifier.size(size)) { scale(this.size.width / 256f, Offset.Zero) { drawPath(p, color, style = lines[name]?.let { androidx.compose.ui.graphics.drawscope.Stroke(it, cap = androidx.compose.ui.graphics.StrokeCap.Round) } ?: androidx.compose.ui.graphics.drawscope.Fill) } }

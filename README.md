@@ -2,6 +2,16 @@
 
 # Medium
 
+> [!NOTE]
+> **Made with AI.** I couldn't have written all this code on my own. [Claude](https://claude.com), an AI by Anthropic, writes it. I bring the ideas, test what comes out and decide what ends up in Medium.
+> People see AI differently, and that's okay. If you don't want to use AI-written code, you're welcome not to use Medium. I just want you to know before you start.
+>
+> **Still a hobby.** Most games I wanted to play only ran on Windows. That's how it started. Medium is free and still a beta, and every bit of feedback makes it better.
+>
+> **Thank you** to everyone behind Wine, DXMT, DXVK, FEX and the many other open projects Medium is built on: [the people behind it](#special-thanks).
+>
+> Medium is not affiliated with or endorsed by Anthropic.
+
 A home for your games with covers, discs and a full-screen mode, in two editions:
 
 | | **Medium for the Mac** | **Medium for Windows** |
@@ -35,7 +45,7 @@ A click on the link shows the package and opens it in Medium. No account, no ser
 
 From Medium 1.0.4 on (Android app: 0.5.0 on), all three look for a new version by themselves.
 
-- **At most once a day** Medium asks GitHub for one small file, `medium-update.json`, from the newest release. It sends no version and no id.
+- **When it opens, and once an hour while it is open,** Medium asks GitHub for one small file, `medium-update.json`, from the newest release. It sends no version and no id.
 - If something newer is there, Medium tells you. **Nothing installs without your press.** You can also choose "later" or skip that version.
 - The download must have the size and SHA-256 that the release names, or it is thrown away. The list comes from the same release, so this catches damaged files, not a taken-over account.
 - **Switch it off:** Mac: Settings → General. Windows: Settings → General. Android: Settings.

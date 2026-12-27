@@ -37,29 +37,35 @@ public static class Updater
     internal static bool Playing => global::Medium.Launcher.Now.Running is not null || global::Medium.Launcher.Now.Starting || MainWindow.Now.Launching;
     private static bool Loading => Library.Now.Games.Any(g => g.Progress is > 0 and < 1);
 
-    /// <summary>Some seconds after the start, then whenever a day is over.</summary>
+    /// <summary>At every start, then every hour.</summary>
     public static async void Watch()
     {
         if (!OperatingSystem.IsWindows()) return;
         // The old version may still be closing, or a virus scanner looks at it.
         _ = Task.Run(async () => { for (var n = 0; n < 5 && !Updates.Tidy(Environment.ProcessPath, Downloads, DateTime.UtcNow); n++) await Task.Delay(3000); });
-        await Task.Delay(8000);
-        while (true)
+        await Task.Delay(3000);
+        for (var starts = true; ;)
         {
             try
             {
-                if (Settings.Now.LookForUpdates && !Playing && Updates.Due(Settings.Now.LookedForUpdates, DateTime.UtcNow) && await Look()
-                    && Found is { } r && r.Version != Settings.Now.SkippedUpdate) await Offer(r);
+                if (Settings.Now.LookForUpdates && !Playing)
+                {
+                    if (starts || Updates.Due(Settings.Now.LookedForUpdates, DateTime.UtcNow, 1)) { starts = false; await Look(); }
+                    if (Found is { } r && Asks(r)) await Offer(r);
+                }
             }
             catch (Exception e) { Log.Write("update", e.ToString()); }
             await Task.Delay(TimeSpan.FromMinutes(15));
         }
     }
+    private static bool Asks(Release r) => Updates.Asks(r.Version, Settings.Now.SkippedUpdate, Settings.Now.OfferedUpdate, Settings.Now.OfferedAt, DateTime.UtcNow);
     /// <summary>Waits for a quiet window: not over the introduction, Big Picture, a game or another pop-up.</summary>
     private static async Task Offer(Release r)
     {
         while (!MainWindow.Now.Quiet || Playing) await Task.Delay(2000);
-        if (Settings.Now.LookForUpdates && Found == r && r.Version != Settings.Now.SkippedUpdate) MainWindow.Now.Show(new UpdateOffer(r));
+        if (!Settings.Now.LookForUpdates || Found != r || !Asks(r)) return;
+        Settings.Now.OfferedUpdate = r.Version; Settings.Now.OfferedAt = DateTime.UtcNow; Settings.Save(false);
+        MainWindow.Now.Show(new UpdateOffer(r));
     }
 
     public static void Skip(Release r) { Settings.Now.SkippedUpdate = r.Version; Settings.Save(false); }
@@ -397,25 +403,44 @@ public sealed class TroubleOffer : Dialog
 /// <summary>The user says what is wrong. Goes out with the press, whatever else is switched off.</summary>
 public sealed class ProblemDialog : Dialog
 {
-    private sealed class Said { public string Topic = ""; public TextBox Words = Kit.Field(L("Was ist passiert? (freiwillig)", "What happened? (optional)"), 14); }
+    private sealed class Said { public string Topic = ""; public readonly TextBox Words = Kit.Field("", 14); public readonly TextBlock With = Kit.T("", 13.5, FontWeight.Normal, 0.62, true); }
     public ProblemDialog(Game? game) : this(game, new()) { }
-    private ProblemDialog(Game? game, Said s) : base(L("Problem melden", "Report a problem"), Inner(game, s), 540,
-        (L("Bericht senden", "Send Report"), () => { Reports.ByHand(s.Topic, s.Words.Text ?? "", game); MainWindow.Now.Say(L("Danke", "Thanks"), L("Dein Bericht ist unterwegs.", "Your report is on its way.")); }), (L("Abbrechen", "Cancel"), null)) { }
+    private ProblemDialog(Game? game, Said s) : base(game is null ? L("Feedback und Probleme", "Feedback and problems") : L("Problem melden", "Report a problem"), Inner(game, s), 560,
+        (L("Senden", "Send"), () => Send(game, s)), (L("Abbrechen", "Cancel"), null)) { }
+    private static void Send(Game? game, Said s)
+    {
+        var words = s.Words.Text ?? "";
+        // Nothing was written: an opinion without words says nothing.
+        if (Reports.Opinion(s.Topic) && words.Trim() == "") { MainWindow.Now.Show(new ProblemDialog(game, new Said { Topic = s.Topic })); return; }
+        Reports.ByHand(s.Topic, words, game);
+        MainWindow.Now.Say(L("Danke", "Thank you"), Reports.Opinion(s.Topic) ? L("Dein Feedback ist unterwegs.", "Your feedback is on its way.") : L("Dein Bericht ist unterwegs.", "Your report is on its way."));
+    }
     private static Control Inner(Game? game, Said s)
     {
-        s.Words.MaxLength = 1000; s.Topic = game is null ? "look" : "start";
-        return Kit.Col(16, game is not null ? null : Kit.T(L("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, sag es hier. Ich sehe es mir so bald wie möglich an.", "Medium is still a beta. If something looks wrong or doesn’t work, tell me here. I’ll look at it as soon as I can."), 15, FontWeight.Normal, 0.8, true),
-            game is null ? Kit.Choice<string>([("look", L("Sieht falsch aus", "Looks wrong")), ("engine", L("Spiele", "Games")), ("stuck", L("Hängt oder stürzt ab", "Hangs or crashes")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, t => s.Topic = t) :
-            Kit.Choice<string>([("start", L("Startet nicht", "Won’t start")), ("stutter", L("Ruckelt", "Stutters")), ("picture", L("Bild", "Picture")), ("sound", L("Ton", "Sound")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, t => s.Topic = t),
+        s.Words.MaxLength = 1000; if (s.Topic == "") s.Topic = game is null ? "idea" : "start";
+        void Turn(string topic)
+        {
+            s.Topic = topic;
+            s.Words.Watermark = topic switch { "idea" => L("Was wünschst du dir?", "What would you like?"), "good" => L("Was gefällt dir?", "What do you like?"), _ => L("Was ist passiert? (freiwillig)", "What happened? (optional)") };
+            s.With.Text = Reports.Opinion(topic) ? L("Mit dabei: nur deine Worte, Mediums Version und die von Windows.\nSchreib keine Namen oder Passwörter dazu.", "Included: only your words, Medium’s version and the version of Windows.\nDon’t add names or passwords.")
+                : game is { Store: Store.Steam } ? L("Mit dabei: der Name des Spiels, Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: the game’s name, Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords.")
+                : L("Mit dabei: Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords.");
+        }
+        Turn(s.Topic);
+        return Kit.Col(16, game is not null ? null : Kit.T(L("Medium ist noch eine Beta. Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Ich sehe es mir so bald wie möglich an.", "Medium is still a beta. Tell me what’s missing, what you like or what doesn’t work. I’ll look at it as soon as I can."), 15, FontWeight.Normal, 0.8, true),
+            game is null ? Kit.Choice<string>([("idea", L("Idee", "Idea")), ("good", L("Lob", "Praise")), ("look", L("Sieht falsch aus", "Looks wrong")), ("engine", L("Spiele", "Games")), ("stuck", L("Hängt oder stürzt ab", "Hangs or crashes")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, Turn) :
+            Kit.Choice<string>([("start", L("Startet nicht", "Won’t start")), ("stutter", L("Ruckelt", "Stutters")), ("picture", L("Bild", "Picture")), ("sound", L("Ton", "Sound")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, Turn),
             new Border { Background = Kit.White(0.08), CornerRadius = new(10), Padding = new(14, 6), Child = s.Words },
-            Kit.T(game is { Store: Store.Steam } ? L("Mit dabei: der Name des Spiels, Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: the game’s name, Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords.")
-                : L("Mit dabei: Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords."), 13.5, FontWeight.Normal, 0.62, true));
+            s.With,
+            // One way only: whoever wants an answer writes in public.
+            game is not null ? null : Kit.Row(10, Kit.Button(L("Auf GitHub schreiben", "Write on GitHub"), "globe", Look.Soft, () => Opener.Open("https://github.com/cinnamonwastaken/medium/issues"), 13)),
+            game is not null ? null : Kit.T(L("Dort kann ich dir antworten. Dafür brauchst du ein Konto bei GitHub.", "I can answer you there. You need a GitHub account for that."), 13.5, FontWeight.Normal, 0.62, true));
     }
 }
 
 /// <summary>A new version is there.</summary>
 public sealed class UpdateOffer(Release r) : Dialog(L($"Medium {r.Version} ist da", $"Medium {r.Version} is here"),
-    Kit.Col(12, r.Notes == "" ? null : Kit.T(r.Notes, 14, FontWeight.Normal, 0.85, true), Kit.T(Text.Size(r.Size), 12.5, FontWeight.Medium, 0.6)),
+    Kit.Col(12, r.News.Count > 0 ? NewsDialog.Rows(r.News.Select(n => (global::Medium.Icon.Exists(n.Icon) ? n.Icon : "sparkles", n.Title, n.Text, false)), 18).Margin(0, 0, 0, 8) : r.Notes == "" ? null : Kit.T(r.Notes, 14, FontWeight.Normal, 0.85, true), Kit.T(Text.Size(r.Size), 12.5, FontWeight.Medium, 0.6)),
     (L("Aktualisieren", "Update"), () => Updater.Install(r)), (L("Später", "Later"), null), (L("Version überspringen", "Skip This Version"), () => Updater.Skip(r)));
 
 /// <summary>The download, with its way out. Closing it in any way cancels.</summary>

@@ -976,6 +976,9 @@ public class UpdateTests : InFolder
         Assert.True(Updates.Due(null, now));
         Assert.False(Updates.Due(now.AddHours(-23), now));
         Assert.True(Updates.Due(now.AddHours(-24), now));
+        Assert.True(Updates.Due(now.AddHours(-1), now, 1)); Assert.False(Updates.Due(now.AddMinutes(-50), now, 1));
+        Assert.True(Updates.Asks("1.2.0", "", "", null, now)); Assert.False(Updates.Asks("1.2.0", "1.2.0", "", null, now));
+        Assert.False(Updates.Asks("1.2.0", "", "1.2.0", now.AddHours(-2), now)); Assert.True(Updates.Asks("1.2.0", "", "1.2.0", now.AddHours(-25), now)); Assert.True(Updates.Asks("1.3.0", "", "1.2.0", now, now));
         Assert.False(Updates.Due(now.AddHours(2), now));   // the clock was set back a little
         Assert.True(Updates.Due(now.AddDays(40), now));    // and far: not stopped for good
     }
@@ -1239,11 +1242,54 @@ public class NewTogetherTests
         Assert.Equal("Report: page not big enough", Reports.Heading("other", null, " page not\n big enough "));
         Assert.Equal("Report (Stutters, Hades): after an hour", Reports.Heading("stutter", "Hades", "after an hour"));
         Assert.Equal("Report (Looks wrong): blurry", Reports.Heading("look", null, "blurry"));
+        Assert.Equal("Report (Idea): a bigger shelf", Reports.Heading("idea", null, "a bigger shelf")); Assert.True(Reports.Opinion("good")); Assert.False(Reports.Opinion("look"));
         Assert.Equal("Report (Sound): nothing written", Reports.Heading("sound", null, ""));
         var words = string.Join(" ", Enumerable.Repeat("word", 40)); var s = Reports.Heading("other", null, words);
         Assert.True(s.Split('\n')[0] is { Length: < 110 } first && first.EndsWith('…')); Assert.EndsWith("\n\n" + words, s);
         var e = new SentryEvent { Message = "Report: x", SentryThreads = [new SentryThread { Id = 1 }] }; e.SetTag("kind", "byhand");
         var sent = Reports.Strip(e)!; Assert.Empty(sent.SentryThreads ?? []); Assert.Equal("Report: x", sent.Message?.Message);
         var other = new SentryEvent { SentryThreads = [new SentryThread { Id = 1 }] }; other.SetTag("kind", "problem"); Assert.Single(Reports.Strip(other)!.SentryThreads!);
+    }
+}
+
+public class DiscordStatusTests
+{
+    private static async Task<(Discord.Code Code, JsonNode? Body)?> Next(Stream s)
+    {
+        using var stop = new CancellationTokenSource(5000);
+        try { return await Discord.Read(s, stop.Token) is { } m ? (m.Code, JsonNode.Parse(m.Body)) : null; } catch (Exception e) when (e is IOException or OperationCanceledException) { return null; }
+    }
+    private static Task Say(Stream s, Discord.Code c, string text) => s.WriteAsync(Discord.Pack(c, Encoding.UTF8.GetBytes(text))).AsTask();
+
+    [Fact] public async Task Messages_keep_their_form()
+    {
+        Assert.Equal(new byte[] { 1, 0, 0, 0, 2, 0, 0, 0, 0x7B, 0x7D }, Discord.Pack(Discord.Code.Frame, "{}"u8.ToArray()));
+        Assert.Null(await Discord.Read(new MemoryStream([9, 0, 0, 0, 0, 0, 0, 0]), default)); Assert.Null(await Discord.Read(new MemoryStream([1, 0, 0, 0, 255, 255, 255, 127]), default));
+        Assert.Equal(128, Discord.Line(new string('a', 200)).Length); Assert.Equal(2, Discord.Line("N").Length); Assert.Equal("Celeste", Discord.Line("Celeste"));
+    }
+
+    [Fact] public async Task Shows_the_game_and_takes_it_away_again()
+    {
+        var name = "medium-" + Guid.NewGuid().ToString("N")[..8];
+        await using var s = new System.IO.Pipes.NamedPipeServerStream(name, System.IO.Pipes.PipeDirection.InOut, 1, System.IO.Pipes.PipeTransmissionMode.Byte, System.IO.Pipes.PipeOptions.Asynchronous | System.IO.Pipes.PipeOptions.CurrentUserOnly);
+        var line = new DiscordLine("42", n => name + (n == 0 ? "" : $"-{n}"), 200);
+        line.Show(new("Celeste", DateTimeOffset.FromUnixTimeSeconds(1_700_000_000), "https://example.com/a.jpg"));
+        await s.WaitForConnectionAsync(new CancellationTokenSource(5000).Token);
+        var hello = await Next(s); Assert.Equal(Discord.Code.Hello, hello?.Code); Assert.Equal("42", (string?)hello?.Body?["client_id"]);
+        await Say(s, Discord.Code.Frame, """{"cmd":"DISPATCH","evt":"READY"}""");
+        var m = (await Next(s))?.Body; var a = m?["args"]?["activity"];
+        Assert.Equal("SET_ACTIVITY", (string?)m?["cmd"]); Assert.Equal(Environment.ProcessId, (int?)m?["args"]?["pid"]);
+        Assert.Equal("Celeste", (string?)a?["details"]); Assert.Equal(1_700_000_000_000, (long?)a?["timestamps"]?["start"]); Assert.Equal("https://example.com/a.jpg", (string?)a?["assets"]?["large_image"]);
+        // Nothing else goes along.
+        Assert.Equal(new[] { "assets", "details", "instance", "status_display_type", "timestamps", "type" }, a!.AsObject().Select(k => k.Key).Order());
+        await Say(s, Discord.Code.Ping, "{}"); Assert.Equal(Discord.Code.Pong, (await Next(s))?.Code);
+        line.Show(new("Hades", DateTimeOffset.Now, null)); Assert.Equal("Hades", (string?)(await Next(s))?.Body?["args"]?["activity"]?["details"]);
+        line.Show(null); Assert.Null(await Next(s));   // the line is closed: Discord takes the status away
+    }
+
+    [Fact] public void News_come_as_a_list()
+    {
+        var r = Updates.Parse(Encoding.UTF8.GetBytes("""{"format":1,"news":[{"icon":"flag","en":["A","One."],"de":["B","Eins."],"in":["mac","windows","android"]},{"icon":"star","en":["Mac","x"],"de":["Mac","x"],"in":["mac"]},{"icon":"../x","en":["C","y"],"de":["D","z"]},{"icon":"bolt","en":["only one"],"de":["E","z"]}],"windows":{"version":"9.0.0","file":"Medium-Windows.zip","size":5,"sha256":"SUM"}}""".Replace("SUM", new string('a', 64))))!;
+        Assert.Equal(["flag", "../x"], r.News.Take(2).Select(n => n.Icon)); Assert.DoesNotContain(r.News, n => n.Title == "Mac");
     }
 }

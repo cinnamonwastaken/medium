@@ -102,22 +102,22 @@ import kotlin.math.sin
     val room = LocalConfiguration.current.screenHeightDp.dp
     if (sent) LaunchedEffect(Unit) { kotlinx.coroutines.delay(1800); close() }
     Sheet(close) {
-        if (sent) { Words(t("Thank you, your report is on its way.", "Danke, dein Bericht ist unterwegs."), 20.sp, 600, center = true, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp)); return@Sheet }
+        if (sent) { Words(if (Reports.opinion(about)) t("Thank you for your feedback.", "Danke für dein Feedback.") else t("Thank you, your report is on its way.", "Danke, dein Bericht ist unterwegs."), 20.sp, 600, center = true, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp)); return@Sheet }
         Column(Modifier.weight(1f, false).heightIn(max = room - 190.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
-            Words(t("Report a problem", "Problem melden"), 23.sp, 700, modifier = Modifier.semantics { heading() })
-            Words(t("Medium is still a beta. If something looks wrong or doesn’t work, tell me here. I’ll look at it as soon as I can.", "Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, sag es hier. Ich sehe es mir so bald wie möglich an."), 14.sp, color = Quiet)
-            for ((key, name) in listOf("Looks wrong" to t("Something looks wrong", "Etwas sieht falsch aus"), "Engine" to t("A game doesn’t run properly", "Ein Spiel läuft nicht richtig"), "Hangs or crashes" to t("Medium hangs or crashes", "Medium hängt oder stürzt ab"),
+            Words(t("Feedback and problems", "Feedback und Probleme"), 23.sp, 700, modifier = Modifier.semantics { heading() })
+            Words(t("Medium is still a beta. Tell me what’s missing, what you like or what doesn’t work. I’ll look at it as soon as I can.", "Medium ist noch eine Beta. Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Ich sehe es mir so bald wie möglich an."), 14.sp, color = Quiet)
+            for ((key, name) in listOf("Idea" to t("I have an idea", "Ich habe eine Idee"), "Likes something" to t("I like something", "Mir gefällt etwas"), "Looks wrong" to t("Something looks wrong", "Etwas sieht falsch aus"), "Engine" to t("A game doesn’t run properly", "Ein Spiel läuft nicht richtig"), "Hangs or crashes" to t("Medium hangs or crashes", "Medium hängt oder stürzt ab"),
                 "Controls" to t("The controls don’t work", "Die Steuerung klappt nicht"), "" to t("Something else", "Etwas anderes")))
                 Row(Modifier.fillMaxWidth().tap(name) { about = key }.padding(vertical = 5.dp).semantics { stateDescription = if (about == key) t("Chosen", "Gewählt") else "" }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
                     Words(name, 16.sp, 600, Color.White.copy(if (about == null || about == key) 1f else 0.55f)); if (about == key) Icon("checkmark", 18.dp)
                 }
             androidx.compose.foundation.text.BasicTextField(words, { words = it.take(1000) }, Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Soft).padding(18.dp, 15.dp), textStyle = type(16.sp),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), decorationBox = { f -> Box { if (words.isEmpty()) Words(t("What happened? (optional)", "Was ist passiert? (freiwillig)"), 16.sp, color = Quiet); f() } })
-            Words(t("Included: which phone, its graphics chip, power and heat, Medium’s version, last steps and settings.\nPlease write no names or passwords.", "Mit dabei: welches Handy, sein Grafikchip, Strom und Wärme, Mediums Version, letzte Schritte und Einstellungen.\nSchreib bitte keine Namen oder Passwörter dazu."), 13.sp, color = Quiet)
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), decorationBox = { f -> Box { if (words.isEmpty()) Words(when (about) { "Idea" -> t("What would you like?", "Was wünschst du dir?"); "Likes something" -> t("What do you like?", "Was gefällt dir?"); else -> t("What happened? (optional)", "Was ist passiert? (freiwillig)") }, 16.sp, color = Quiet); f() } })
+            Words(if (Reports.opinion(about)) t("Included: only your words, Medium’s version and the version of Android.\nPlease write no names or passwords.", "Mit dabei: nur deine Worte, Mediums Version und die von Android.\nSchreib bitte keine Namen oder Passwörter dazu.") else t("Included: which phone, its graphics chip, power and heat, Medium’s version, last steps and settings.\nPlease write no names or passwords.", "Mit dabei: welches Handy, sein Grafikchip, Strom und Wärme, Mediums Version, letzte Schritte und Einstellungen.\nSchreib bitte keine Namen oder Passwörter dazu."), 13.sp, color = Quiet)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Second(t("Cancel", "Abbrechen"), modifier = Modifier.weight(1f)) { close() }
-            about?.let { a -> Main(t("Send Report", "Bericht senden"), null, Modifier.weight(1f)) { sent = true; scope.launch(kotlinx.coroutines.Dispatchers.IO) { Reports.send(Reports.byHand(a, words), true) } } }
+            about?.takeUnless { Reports.opinion(it) && words.isBlank() }?.let { a -> Main(if (Reports.opinion(a)) t("Send", "Senden") else t("Send Report", "Bericht senden"), null, Modifier.weight(1f)) { sent = true; scope.launch(kotlinx.coroutines.Dispatchers.IO) { Reports.send(Reports.byHand(a, words), true) } } }
         }
     }
 }
