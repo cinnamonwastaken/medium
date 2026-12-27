@@ -12,6 +12,8 @@ flowchart LR
     EP["Epic Games<br/>ProgramData → Manifests/*.item"] --> SC
     GO["GOG<br/>registry: GOG.com/Games"] --> SC
     IT["itch.io<br/>apps/*/.itch/receipt.json.gz"] --> SC
+    MC["Minecraft<br/>Store package or old launcher"] --> SC
+    HY["HoYoPlay<br/>registry"] --> SC
     SC["StoreScan"] --> M{{"Merge"}}
     ON["Steam account<br/>owned games"] --> M
     OW["your own programs"] --> M
@@ -25,6 +27,8 @@ flowchart LR
 | Epic Games | installed games, no add-ons | counted by Medium | no |
 | GOG | installed games, no add-ons | counted by Medium | no |
 | itch.io | installed through the itch app, in its standard folder | counted by Medium | no |
+| Minecraft | the launcher from the Microsoft Store, or the older one | counted by Medium | no |
+| HoYoPlay | Genshin Impact, Honkai: Star Rail and others it installed | counted by Medium | no |
 | Own programs | the `.exe` you choose; a shortcut is followed to its `.exe` | counted by Medium | |
 
 One damaged file only costs that one game, one broken store never the others.
@@ -33,6 +37,7 @@ One damaged file only costs that one game, one broken store never the others.
 > - **itch.io:** if a download has several programs, Medium has to guess the game (name, folder depth, size). A wrong
 >   guess can be replaced by adding the right `.exe` yourself.
 > - **itch.io folders you moved** are not found; only the standard one is read.
+> - **Minecraft and HoYoPlay** were built from descriptions on the web and not tried with the real launchers.
 > - **Epic Games and GOG** change their files without notice. Then their games are missing until Medium is adapted.
 
 ## Starting a game
@@ -43,7 +48,9 @@ flowchart TB
     R -- Steam --> S["steam://rungameid/…"]
     R -- Epic --> E["com.epicgames.launcher://…"]
     R -- "GOG, itch.io, own" --> X["start the .exe<br/>in its folder"]
-    S & E & X --> A["launch animation"]
+    R -- Minecraft --> MM["its launcher"]
+    R -- HoYoPlay --> H["the game's own .exe<br/>(HoYoPlay cannot start<br/>a game directly)"]
+    S & E & X & MM & H --> A["launch animation"]
     A --> W{"does it run?<br/>looked at every 2 s"}
     W -- "not for 3 minutes" --> G["stop waiting"]
     W -- yes --> Y["Medium minimizes"]
@@ -56,6 +63,8 @@ How Medium notices that a game runs:
 
 - **Steam:** the number under `RunningAppID` in the registry.
 - **Epic, GOG, itch.io:** a program from the game's folder is running.
+- **Minecraft:** its launcher, then the Java program from the `.minecraft` folder.
+- **HoYoPlay:** as above. These games have anti-cheat, so the performance mode leaves them alone.
 - **Own programs:** exactly that program is running, because its folder may be Downloads.
 
 ## What Medium does for a running game

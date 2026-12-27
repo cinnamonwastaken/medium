@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-26, version 1.5.0
+← [Medium for Windows](../README.md) · as of 2026-12-27, version 1.6.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["180 automatic tests"]
+        A["203 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -62,7 +62,10 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.5.0 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.6.0 (below): tests and pictures on a Mac only
+- [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
+- [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
+- [ ] Games of a real Steam family
 - [ ] A friend's link and `.medium` file opening Medium on real Windows
 - [ ] The Friends page with a real account
 - [ ] Hiding Steam's "Launching…" window with the real Steam
@@ -109,6 +112,17 @@ One of the two runs was free of late pictures, the other had single ones (26 to 
 
 Changing pages in 1.0.3, on a Mac (M5, 60 Hz, debug build, one run), so not comparable with the table above: 14 changes, longest pause 36 ms,
 twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at 18 ms, where 16.7 is the least possible.
+
+## New in 1.6.0
+
+| What | Checked |
+|---|---|
+| `Medium-Setup.exe` installs Medium, with an icon on the desktop ([build.md](build.md#the-installer)) | in Wine: installing, a newer version over a running one, an old copy handing over; **not on real Windows, removing not at all** |
+| Minecraft and HoYoPlay's games ([stores-and-launching.md](stores-and-launching.md)) | tests with a made-up registry; **not with the real launchers** |
+| Games of the Steam family in the library | tests with made-up answers |
+| One question about reports to Sentry, each kind with a yes of its own ([privacy.md](privacy.md)); reporting a problem yourself | pictures on a Mac, tests of what is taken out |
+| Long names glide, controller commands work with the mouse | built; gliding seen in the Mac edition only |
+| Pop-ups never get wider than the window | pictures on a Mac |
 
 ## New in 1.5.0
 

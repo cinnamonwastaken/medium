@@ -10,8 +10,8 @@ ci/build-windows.sh
 
 ```mermaid
 flowchart LR
-    T["180 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
-    C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Windows.zip"]
+    T["203 tests"] --> P["dotnet publish<br/>Release, win-x64"] --> C{"checks"}
+    C -- "x86-64, no console,<br/>one file, no home folder<br/>or e-mail inside" --> Z["exe + read-me<br/>+ licences"] --> D["build/dist/<br/>Medium-Setup.exe,<br/>Medium-Windows.zip"]
     C -- anything wrong --> X["stops, nothing<br/>is packed"]
 ```
 
@@ -97,6 +97,15 @@ burst library 9 60
 - [ ] `ci/build-windows.sh`
 - [ ] Open the exe on a real Windows PC and go through the list in [status.md](status.md)
 - [ ] `ci/release-info.sh`, and attach `medium-update.json` to the release with all three packages (below)
+
+## The installer
+
+`Medium-Setup.exe` is `Medium.exe` under another name; `Core/Setup.cs` does the rest, without an administrator.
+
+- It puts Medium into `%LOCALAPPDATA%\Programs\Medium`, one shortcut on the desktop, one in the start menu, and an entry in Windows' list of apps.
+- There is one place only: updates swap the file there. A loose `Medium.exe` from 1.6.0 on hands over to an installed one that is newer, or replaces an older one.
+- 1.5.0 and older know nothing of it. Whoever used one runs the installer once and deletes the old file.
+- `Medium-Windows.zip` stays: older versions update from it.
 
 ## Updates
 

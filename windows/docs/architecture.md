@@ -43,7 +43,7 @@ flowchart TB
 |---|---|
 | `Program.cs` | start, only one Medium at a time, graphics mode, crash log |
 | `Core/Basics.cs` | texts in two languages, folders, saving, log, opening addresses, secrets |
-| `Core/Stores.cs` | what Steam, Epic, GOG and itch.io left on the PC |
+| `Core/Stores.cs` | what Steam, Epic, GOG, itch.io, Minecraft and HoYoPlay left on the PC |
 | `Core/Library.cs` | joins everything into one list; `Launcher` |
 | `Core/SteamAccount.cs` | sign-in, tokens, owned games |
 | `Core/Web.cs` | requests; Steam's shop, news, achievements, art |
@@ -53,6 +53,8 @@ flowchart TB
 | `Core/Taste.cs` | answers of the introduction, suggestions, lowest price, play time per day |
 | `Core/Region.cs` | the country prices are shown for, exchange rates |
 | `Core/Updates.cs`, `UI/UpdateViews.cs` | look, check, unpack, swap; the pop-up |
+| `Core/Setup.cs` | installing, removing, handing over to the installed copy |
+| `Core/Reports.cs` | reports to Sentry: what each kind may contain, what is taken out |
 | `Core/Phones.cs`, `UI/PhoneLink.cs` | talking to the Android app ([protocol](../../android/PROTOCOL.md)) |
 | `UI/Introduction.cs` | the introduction, "What fits today?", collections |
 | `UI/Kit.cs` | the building blocks: text, buttons, `Tap`, `KeyCursor`, `Shelf`, the clock of all animation |
