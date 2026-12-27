@@ -9,6 +9,7 @@
  * no file = nothing changes. It is read again when it changes, so edits count while a game runs.
  *
  * Build: rosetta/xinput/build.sh (llvm-mingw, x86-64 and i386)
+ * On the Android phone (build.sh --phone <folder>) it is all there is of XInput: see MEDIUM_PHONE.
  */
 #include <windows.h>
 #include <stdio.h>
@@ -121,6 +122,10 @@ static void remap(PAD *p) {
 }
 
 /* Wine's own DLL: lib/wine/<arch>-windows/<name>_wine.dll, found through the folder Wine's loader names. */
+#ifdef MEDIUM_PHONE
+/* On the phone nothing lies behind this file: Medium's controller, on the screen or a real one, is the only one there is. */
+static HMODULE load_real(void) { return NULL; }
+#else
 static HMODULE load_real(void) {
     WCHAR dir[MAX_PATH], me[MAX_PATH], path[2 * MAX_PATH], *p = dir, *name;
     HMODULE h = real;
@@ -138,6 +143,7 @@ static HMODULE load_real(void) {
     real = h;
     return h;
 }
+#endif
 
 static FARPROC fn(const char *name) { HMODULE h = load_real(); return h ? GetProcAddress(h, name) : NULL; }
 

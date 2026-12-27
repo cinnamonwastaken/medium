@@ -23,8 +23,8 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate(); now = this
         // Windows games run in a process of their own; the rest of the app is not needed there.
-        if (getProcessName().endsWith(":windows")) return
-        Reports.load(); Shelf.load(); Here.load(); Link.load(); Me.load()
+        if (getProcessName().endsWith(":windows")) { Reports.load(); return }
+        Reports.load(); Shelf.load(); Here.load(); Collections.load(); Link.load(); Me.load()
         Thread { Art.tidy(); Here.tidy() }.start()
     }
     companion object { lateinit var now: App; private set }

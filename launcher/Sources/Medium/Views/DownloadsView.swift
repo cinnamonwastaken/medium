@@ -262,6 +262,8 @@ struct PageHeader<Trailing: View>: View {
 
 /// Quiet capsule for everything that is not the main action.
 struct SoftButtonStyle: ButtonStyle {
+    /// As wide as there is room, higher for it.
+    var wide = false
     @Environment(\.isEnabled) private var isEnabled
     @State private var hovering = false
 
@@ -270,7 +272,7 @@ struct SoftButtonStyle: ButtonStyle {
             .font(.ui(13.5, .semibold))
             .lineLimit(1).fixedSize()
             .foregroundStyle(configuration.role == .destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
-            .padding(.horizontal, 16).frame(minHeight: 32)
+            .padding(.horizontal, 16).frame(maxWidth: wide ? .infinity : nil, minHeight: wide ? 40 : 32)
             .keyStop()
             .background(.white.opacity(configuration.isPressed ? 0.22 : hovering && isEnabled ? 0.16 : 0.1), in: Capsule())
             .contentShape(Capsule())

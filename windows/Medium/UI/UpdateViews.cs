@@ -187,65 +187,93 @@ public sealed class ReportChoice
 {
     public bool Crashes = Settings.Now.CrashReports == true, Problems = Settings.Now.ReportProblems, Names = Settings.Now.ReportNames, Number = Settings.Now.ReportNumbered;
     public bool None => !Crashes && !Problems && !Names && !Number;
-    /// <summary>What holds whatever is chosen. The same words stand in CrashReportViews.swift and PRIVACY.md.</summary>
-    private static (string Icon, string Title, string Text)[] Facts =>
+    /// <summary>What holds whatever is chosen. The same words stand in CrashReportViews.swift, android's ReportViews.kt and PRIVACY.md.</summary>
+    private static (string Icon, string Text)[] Facts =>
     [
-        ("lock.fill", L("Nie dabei", "Never included"), L("Dein Name, dein Steam-Konto, Passwörter, Ordner, Dateien, Bilder und andere Aktivitäten auf dem PC.", "Your name, your Steam account, passwords, folders, files, pictures and other activity on your PC.")),
-        ("globe", L("Wo es liegt", "Where it’s stored"), L("Auf Servern von Sentry in der EU, höchstens 90 Tage. Medium selbst hat keinen Server.", "On Sentry’s servers in the EU, for 90 days at most. Medium itself has no server.")),
-        ("person", L("Wer es sieht", "Who sees it"), L("Der Entwickler von Medium. Beim Senden sieht Sentry technisch bedingt die IP-Adresse. Sie ist nicht Teil des Berichts.", "Medium’s developer. For technical reasons, Sentry sees your IP address while sending. It is not part of the report.")),
-        ("arrow.counterclockwise", L("Du kannst es ändern", "You can change it"), L("Jederzeit unter Einstellungen → Datenschutz. Nach dem Ausschalten wird nichts mehr gesendet.", "At any time under Settings → Privacy. Once switched off, nothing more is sent.")),
+        ("lock.fill", L("Nie dein Name, Konto, Passwörter oder Dateien.", "Never your name, account, passwords or files.")),
+        ("globe", L("Liegt bei Sentry, einem eigenen Unternehmen, in der EU, höchstens 90 Tage. Nur der Entwickler von Medium liest es.", "Stored at Sentry, a separate company, in the EU for 90 days at most. Only Medium’s developer reads it.")),
+        ("arrow.counterclockwise", L("Du kannst es jederzeit unter Einstellungen → Datenschutz ändern.", "You can change it under Settings → Privacy at any time.")),
     ];
-    public const double Width = 980;
-    public static string Name => L("Darf Medium Daten an Sentry senden?", "May Medium send data to Sentry?");
-    public static string Sentry => L("Medium kann Berichte über Fehler an Sentry senden. Sentry ist ein eigenständiges Unternehmen, das sie für den Entwickler von Medium speichert. Sie dienen nur dazu, Probleme zu finden und zu beheben. Ohne deine Einwilligung wird nichts gesendet.", "Medium can send reports about errors to Sentry, a separate company that stores them for Medium’s developer. They are used only to find and fix problems. Nothing is sent without your consent.");
-    /// <summary>The whole pop-up: what Sentry is, the choice, and what becomes of it.</summary>
-    public Control Page(Action<bool?>? answer = null)
+    public const double Width = 640;
+    public static string Name => L("Darf Medium Fehlerberichte senden?", "May Medium send error reports?");
+    public static string Sentry => L("Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet.", "They help the developer fix what breaks.\nNothing is sent without your consent.");
+    private (bool, bool, bool, bool) Now => (Crashes, Problems, Names, Number);
+    private void Set(bool all) => Crashes = Problems = Names = Number = all;
+
+    /// <summary>The whole pop-up: the two answers for everything first, then each kind by itself, and on wish what a report looks like.</summary>
+    /// <param name="answer">true and false for everything, null for what was chosen by hand.</param>
+    public Control Page(Action<bool?> answer, bool changes = false)
     {
-        var title = Kit.Title(Name, 32); title.TextWrapping = TextWrapping.Wrap; title.TextAlignment = TextAlignment.Center; title.Margin = new(0, 20, 0, 0);
-        var words = Kit.T(Sentry, 15, FontWeight.Normal, 0.75, true); words.TextAlignment = TextAlignment.Center; words.MaxWidth = 800; words.Margin = new(0, 8, 0, 30);
-        var page = Kit.Col(0, new LinkPicture(92, true) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 8, 0, 0) }, title, words);
-        if (answer is null) { page.Children.Add(Choice()); return page; }
-        // Yes and no look the same: nobody is to be led to a yes. White comes only with a choice of one's own.
-        Tap Soft(string name, bool? all) { var b = Kit.Button(name, null, Look.Soft, () => answer(all), 14); b.Height = 40; return b; }
-        Tap no = Soft(L("Nicht erlauben", "Don’t Allow"), false), all = Soft(L("Alles erlauben", "Allow All"), true);
-        var some = Kit.Button(L("Auswahl erlauben", "Allow Selection"), null, Look.White, () => answer(null), 13.5); some.Height = 40;
-        void Paint() { all.IsVisible = None; some.IsVisible = !None; }
-        page.Children.Add(Choice(Paint, false)); Paint();
+        if (!changes) Set(false);
+        var before = Now;
+        var title = Kit.Title(Name, 30); title.TextWrapping = TextWrapping.Wrap; title.TextAlignment = TextAlignment.Center; title.Margin = new(0, 16, 0, 0);
+        var words = Kit.T(Sentry, 15, FontWeight.Normal, 0.75, true); words.TextAlignment = TextAlignment.Center; words.Margin = new(0, 6, 0, 16);
+        var page = Kit.Col(0, new LinkPicture(60, true) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 4, 0, 0) }, title, words);
+        var some = Kit.Button(L("Auswahl erlauben", "Allow Selection"), null, Look.White, () => answer(null), 13.5); some.Height = 40; some.HorizontalAlignment = HorizontalAlignment.Right;
+        var save = Kit.Button(L("Sichern", "Save"), null, Look.White, () => answer(null), 13.5); save.Height = 40; save.HorizontalAlignment = HorizontalAlignment.Right;
+        // Only once something was chosen by hand.
+        var last = new Grid { Children = { some, save }, Margin = new(0, 14, 0, 0) };
+        void Paint() { some.IsVisible = Now != before && !None; save.IsVisible = Now != before && None; last.IsVisible = Now != before; }
+        page.Children.Add(Choice(all => answer(all), Paint)); Paint();
         // The pop-up keeps a last row like this in sight.
-        var row = Kit.Row(10, no, all, some); row.HorizontalAlignment = HorizontalAlignment.Right;
-        var policy = Policy; policy.Height = 40; page.Children.Add(new Grid { Children = { policy, row }, Margin = new(0, 14, 0, 0) });
+        page.Children.Add(last);
         return page;
     }
-    /// <summary>The choice on the left, what holds for all of it on the right.</summary>
     private static Tap Policy { get { var b = Kit.Button(L("Datenschutz bei Sentry", "Sentry’s Privacy Policy"), null, Look.Soft, () => Opener.Open("https://sentry.io/privacy/"), 14); b.HorizontalAlignment = HorizontalAlignment.Left; return b; } }
-    public Control Choice(Action? changed = null, bool policy = true)
+    /// <summary>For the introduction and the pop-up. Without `answer` the two buttons only turn the switches.</summary>
+    public Control Choice(Action<bool>? answer = null, Action? changed = null)
     {
-        var both = new Grid { ColumnDefinitions = new("*,48,320") };
-        var rows = Rows(changed); rows.Spacing = 16; rows.Children.Insert(0, Kit.T(L("Was darf Medium schicken?", "What may Medium send?"), 17, FontWeight.SemiBold));
-        // Among the content: a button of the pop-up itself would close it without an answer.
-        if (policy) rows.Children.Add(Policy.Margin(0, 6, 0, 0));
-        both.Children.Add(rows);
-        var facts = Kit.Col(20, [.. Facts.Select(f => (Control)Kit.Col(5, Kit.Row(9, new Icon(f.Icon, 18), Kit.T(f.Title, 15, FontWeight.SemiBold)), Kit.T(f.Text, 13, FontWeight.Normal, 0.66, true)))]);
-        Grid.SetColumn(facts, 2); both.Children.Add(facts);
-        return both;
+        var col = Kit.Col(12); var rows = new Panel(); var example = new Panel { IsVisible = false }; Tap? shows = null;
+        void Turn(Action? then) { then?.Invoke(); if (example.IsVisible) Example(); }
+        void Fill() { rows.Children.Clear(); rows.Children.Add(Rows(() => Turn(changed)).With(r => r.Spacing = 7)); }
+        void Example()
+        {
+            example.Children.Clear();
+            var box = new Border { Background = new SolidColorBrush(Color.FromArgb(71, 0, 0, 0)), CornerRadius = new(18), Child = new ScrollViewer { MaxHeight = 260, Content = Lines(Medium.Reports.Example(Crashes, Problems, Names, Number)).Margin(18, 16, 18, 16) } };
+            example.Children.Add(Kit.Col(12, Kit.T(L("Das ist alles, was beim Entwickler ankommt, hier von deinem PC. Nur was passiert ist, ist ausgedacht.", "This is all the developer receives, here from your PC. Only what happened is made up."), 13.5, FontWeight.Normal, 0.7, true), box,
+                Kit.T(L("Beim Senden sieht Sentry technisch bedingt deine IP-Adresse. Sie steht nicht im Bericht.", "For technical reasons, Sentry sees your IP address while sending. It is not in the report."), 13.5, FontWeight.Normal, 0.7, true)));
+        }
+        // Yes and no look the same: nobody is to be led to a yes.
+        Tap Both(string name, bool all) { var b = Kit.Button(name, null, Look.Soft, () => { if (answer is not null) answer(all); else { Set(all); Fill(); Turn(changed); } }, 14); b.Height = 42; b.HorizontalAlignment = HorizontalAlignment.Stretch; return b; }
+        var yes = Both(L("Alles erlauben", "Allow All"), true); var no = Both(L("Nicht erlauben", "Don’t Allow"), false); Grid.SetColumn(no, 2);
+        col.Children.Add(new Grid { ColumnDefinitions = new("*,12,*"), Children = { yes, no } });
+        col.Children.Add(Kit.T(L("Oder wähle selbst", "Or choose yourself"), 17, FontWeight.SemiBold).Margin(0, 8, 0, 0));
+        Fill(); col.Children.Add(rows);
+        col.Children.Add(Kit.Col(10, [.. Facts.Select(f =>
+        {
+            var g = new Grid { ColumnDefinitions = new("30,*") }; var t = Kit.T(f.Text, 13.5, FontWeight.Normal, 0.7, true); Grid.SetColumn(t, 1);
+            g.Children.Add(new Icon(f.Icon, 18) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }); g.Children.Add(t); return (Control)g;
+        })]).Margin(0, 6, 0, 0));
+        var look = new Panel(); var policy = Policy; policy.Height = 40; col.Children.Add(Kit.Row(10, look, policy)); col.Children.Add(example);
+        void Name() { look.Children.Clear(); shows = Kit.Button(example.IsVisible ? L("Beispiel ausblenden", "Hide the Example") : L("So sieht ein Bericht aus", "What a Report Looks Like"), null, Look.Soft, () => { example.IsVisible = !example.IsVisible; if (example.IsVisible) Example(); Name(); }, 14); shows.Height = 40; look.Children.Add(shows); }
+        Name();
+        return col;
     }
+    /// <summary>Everything in one report, line by line.</summary>
+    public static StackPanel Lines(Draft d) => Kit.Col(9, [.. d.Lines().Select(l =>
+    {
+        var g = new Grid { ColumnDefinitions = new("170,*") };
+        var text = Kit.T(l.Text, 13, FontWeight.Normal, 0.95, true); Grid.SetColumn(text, 1);
+        g.Children.Add(Kit.T(l.Name, 13, FontWeight.Normal, 0.62, true).With(n => n.VerticalAlignment = VerticalAlignment.Top)); g.Children.Add(text);
+        return (Control)g;
+    })]);
     public static string Summary
     {
         get
         {
             var s = Settings.Now; var all = new List<string>();
             if (s.CrashReports == true) all.Add(L("Abstürze von Medium", "Crashes of Medium"));
-            if (s.ReportProblems) all.Add(L("Wenn etwas nicht klappt", "When something doesn’t work"));
-            if (s.ReportNames) all.Add(L("Um welches Spiel es geht", "Which game it’s about"));
+            if (s.ReportProblems) all.Add(L("Spiele und Updates, die scheitern", "Games and updates that fail"));
+            if (s.ReportNames) all.Add(L("Name des Spiels", "Name of the game"));
             if (s.ReportNumbered) all.Add(L("Zufällige Nummer", "Random number"));
             return all.Count == 0 ? L("Aus. Medium schickt nichts.", "Off. Medium sends nothing.") : string.Join(", ", all);
         }
     }
-    public StackPanel Rows(Action? changed = null) => Kit.Col(10,
-        Kit.Line(L("Abstürze von Medium", "Crashes of Medium"), L("Welcher Fehler es war und wo im Programm, Mediums letzte Schritte und Einstellungen, die Versionen von Medium und Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.", "Which error it was and where in the program, Medium’s last steps and settings, the versions of Medium and Windows, graphics chip and driver, processor, memory and free storage."), Kit.Switch(Crashes, on => { Crashes = on; changed?.Invoke(); })),
-        Kit.Line(L("Wenn etwas nicht klappt", "When something doesn’t work"), L("Ein Spiel startet nicht oder endet sofort, eine Aktualisierung scheitert: dasselbe wie oben, dazu Fehlercode, Fehlermeldung und der Shop des Spiels.", "A game won’t start or ends at once, an update fails: the same as above, plus error code, error message and the game’s store."), Kit.Switch(Problems, on => { Problems = on; changed?.Invoke(); })),
-        Kit.Line(L("Um welches Spiel es geht", "Which game it’s about"), L("Sein Name und seine Steam-Nummer, zusätzlich zum Punkt darüber. Nur bei Spielen von Steam.", "Its name and Steam number, with the one above. Only for Steam games."), Kit.Switch(Names, on => { Names = on; changed?.Invoke(); })),
-        Kit.Line(L("Zufällige Nummer", "Random number"), L("Zeigt, welche Berichte vom selben Medium stammen. Sie wird gewürfelt, sagt nichts über dich und lässt sich jederzeit neu erzeugen.", "Shows which reports come from the same Medium. It is made at random, says nothing about you and can be renewed at any time."), Kit.Switch(Number, on => { Number = on; changed?.Invoke(); })));
+    private StackPanel Rows(Action? changed = null) => Kit.Col(10,
+        Kit.Line(L("Abstürze von Medium", "Crashes of Medium"), L("Der Fehler, die Stelle und welcher PC es ist.", "The error, where it happened and which PC."), Kit.Switch(Crashes, on => { Crashes = on; changed?.Invoke(); })),
+        Kit.Line(L("Spiele und Updates, die scheitern", "Games and updates that fail"), L("Dazu Fehlermeldung, Shop, Strom und Bildschirme.", "Adds the error message, store, power and displays."), Kit.Switch(Problems, on => { Problems = on; changed?.Invoke(); })),
+        Kit.Line(L("Name des Spiels", "Name of the game"), L("Nur bei Spielen von Steam.", "Only for games from Steam."), Kit.Switch(Names, on => { Names = on; changed?.Invoke(); })),
+        Kit.Line(L("Zufällige Nummer", "Random number"), L("Zeigt, welche Berichte zusammengehören.", "Shows which reports belong together."), Kit.Switch(Number, on => { Number = on; changed?.Invoke(); })));
     public ReportChoice All() { Crashes = Problems = Names = Number = true; return this; }
     public void Save(bool answered = true)
     {
@@ -322,7 +350,16 @@ public sealed class ReportQuestion : Dialog
 }
 
 /// <summary>Settings: another choice.</summary>
-public sealed class ReportSettings(ReportChoice c, Action done) : Dialog(null, c.Page(), ReportChoice.Width, (L("Sichern", "Save"), () => { c.Save(); done(); }), (L("Abbrechen", "Cancel"), null));
+public sealed class ReportSettings : Dialog
+{
+    private sealed class Door { public Action? Close; }
+    public ReportSettings(ReportChoice c, Action done) : this(c, done, new()) { }
+    private ReportSettings(ReportChoice c, Action done, Door door) : base(null, c.Page(all =>
+    {
+        if (all == true) c.All(); else if (all == false) c.Crashes = c.Problems = c.Names = c.Number = false;
+        c.Save(); door.Close?.Invoke(); done();
+    }, true), ReportChoice.Width) => door.Close = Close;
+}
 
 /// <summary>Right after something went wrong: one report, with everything that is in it. Goes out only with the press.</summary>
 public sealed class TroubleOffer : Dialog
@@ -337,13 +374,7 @@ public sealed class TroubleOffer : Dialog
         var never = Soft(L("Nicht mehr fragen", "Don’t Ask Again"), () => { Settings.Now.AskAfterTrouble = false; Settings.Save(); }); never.HorizontalAlignment = HorizontalAlignment.Left;
         var answers = Kit.Row(10, Soft(L("Nicht senden", "Don’t Send"), null), Soft(L("Senden", "Send"), () => { Reports.Offered(d); MainWindow.Now.Say(L("Danke", "Thanks"), L("Der Bericht ist unterwegs.", "The report is on its way.")); }));
         answers.HorizontalAlignment = HorizontalAlignment.Right;
-        var rows = Kit.Col(9, [.. d.Lines().Select(l =>
-        {
-            var g = new Grid { ColumnDefinitions = new("170,*") };
-            var text = Kit.T(l.Text, 13, FontWeight.Normal, 0.95, true); Grid.SetColumn(text, 1);
-            g.Children.Add(Kit.T(l.Name, 13, FontWeight.Normal, 0.62, true).With(n => n.VerticalAlignment = VerticalAlignment.Top)); g.Children.Add(text);
-            return (Control)g;
-        })]);
+        var rows = ReportChoice.Lines(d);
         return Kit.Col(14, Kit.T(d.Title, 15, FontWeight.SemiBold, 1, true),
             Kit.T(L("Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage.\nDas ist der ganze Inhalt:", "It goes to Medium’s developer and is stored by Sentry in the EU for 90 days at most.\nThis is everything in it:"), 13.5, FontWeight.Normal, 0.7, true),
             new ScrollViewer { MaxHeight = 270, Content = rows.Margin(0, 4, 14, 22),
@@ -366,17 +397,19 @@ public sealed class TroubleOffer : Dialog
 /// <summary>The user says what is wrong. Goes out with the press, whatever else is switched off.</summary>
 public sealed class ProblemDialog : Dialog
 {
-    private sealed class Said { public string Topic = "start"; public TextBox Words = Kit.Field(L("Was ist passiert? (freiwillig)", "What happened? (optional)"), 14); }
+    private sealed class Said { public string Topic = ""; public TextBox Words = Kit.Field(L("Was ist passiert? (freiwillig)", "What happened? (optional)"), 14); }
     public ProblemDialog(Game? game) : this(game, new()) { }
     private ProblemDialog(Game? game, Said s) : base(L("Problem melden", "Report a problem"), Inner(game, s), 540,
         (L("Bericht senden", "Send Report"), () => { Reports.ByHand(s.Topic, s.Words.Text ?? "", game); MainWindow.Now.Say(L("Danke", "Thanks"), L("Dein Bericht ist unterwegs.", "Your report is on its way.")); }), (L("Abbrechen", "Cancel"), null)) { }
     private static Control Inner(Game? game, Said s)
     {
-        s.Words.MaxLength = 1000;
-        return Kit.Col(16, Kit.Choice<string>([("start", L("Startet nicht", "Won’t start")), ("stutter", L("Ruckelt", "Stutters")), ("picture", L("Bild", "Picture")), ("sound", L("Ton", "Sound")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, t => s.Topic = t),
+        s.Words.MaxLength = 1000; s.Topic = game is null ? "look" : "start";
+        return Kit.Col(16, game is not null ? null : Kit.T(L("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, sag es hier. Ich sehe es mir so bald wie möglich an.", "Medium is still a beta. If something looks wrong or doesn’t work, tell me here. I’ll look at it as soon as I can."), 15, FontWeight.Normal, 0.8, true),
+            game is null ? Kit.Choice<string>([("look", L("Sieht falsch aus", "Looks wrong")), ("engine", L("Spiele", "Games")), ("stuck", L("Hängt oder stürzt ab", "Hangs or crashes")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, t => s.Topic = t) :
+            Kit.Choice<string>([("start", L("Startet nicht", "Won’t start")), ("stutter", L("Ruckelt", "Stutters")), ("picture", L("Bild", "Picture")), ("sound", L("Ton", "Sound")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, t => s.Topic = t),
             new Border { Background = Kit.White(0.08), CornerRadius = new(10), Padding = new(14, 6), Child = s.Words },
-            Kit.T(game is { Store: Store.Steam } ? L("Mit dabei: der Name des Spiels, Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz. Schreib keine Namen oder Passwörter dazu.", "Included: the game’s name, Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage. Don’t add names or passwords.")
-                : L("Mit dabei: Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz. Schreib keine Namen oder Passwörter dazu.", "Included: Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage. Don’t add names or passwords."), 13.5, FontWeight.Normal, 0.62, true));
+            Kit.T(game is { Store: Store.Steam } ? L("Mit dabei: der Name des Spiels, Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: the game’s name, Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords.")
+                : L("Mit dabei: Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords."), 13.5, FontWeight.Normal, 0.62, true));
     }
 }
 

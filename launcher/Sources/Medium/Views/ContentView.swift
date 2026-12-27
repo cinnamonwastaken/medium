@@ -157,6 +157,7 @@ struct ContentView: View {
         .sheet(isPresented: $updater.offering) { UpdateSheet() }
         .sheet(isPresented: $asksForReports) { CrashReportSheet() }
         .task { await askForReports() }
+        .sheet(isPresented: $nav.reporting) { ProblemSheet() }
         .sheet(item: $offered) { ReportOfferSheet(draft: $0) }
         .task { await Reports.lookForCrash(sample: store.games.first { $0.steamAppID != nil }) }
         .task(id: ReportOffer.shared.pending?.id) { await offerReport() }

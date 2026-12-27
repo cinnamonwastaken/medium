@@ -133,6 +133,8 @@ object Keep {
 
     fun wishes(w: List<Int>) = p.edit().putString("wishes", w.joinToString(",")).apply()
     fun wishes() = p.getString("wishes", "")!!.split(",").mapNotNull { it.toIntOrNull() }
+    fun taste(): Taste = runCatching { Taste.of(JSONObject(p.getString("taste", "{}")!!)) }.getOrDefault(Taste())
+    fun taste(t: Taste) = p.edit().putString("taste", t.json().toString()).apply()
     var tellSales: Boolean get() = p.getBoolean("sales", false); set(v) = p.edit().putBoolean("sales", v).apply()
     /** Discounts already told, as "app:percent". */
     var told: Set<String> get() = p.getStringSet("told", emptySet())!!; set(v) = p.edit().putStringSet("told", v).apply()

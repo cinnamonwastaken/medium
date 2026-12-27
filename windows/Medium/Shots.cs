@@ -141,7 +141,7 @@ public static class Shots
                 case "friend": w.Show(new FriendDialog(new(rest, "Mia", 0, null, "Hades", 1145360, 0))); break;
                 case "arrive": w.Arrive(rest); break;
                 case "install": w.Show(new InstallOffer()); break;
-                case "problem": w.Show(new ProblemDialog(w.Page?.Subject)); break;
+                case "problem": w.Show(new ProblemDialog(rest == "medium" ? null : w.Page?.Subject)); break;
                 case "trouble": w.Show(new TroubleOffer(new Draft("A game ended right away", w.Page?.Subject, new() { ["kind"] = "problem", ["app"] = w.Page?.Subject?.Name ?? "", ["store"] = "Steam", ["code"] = "0xC0000005", ["gpu"] = "NVIDIA GeForce RTX 3060 Ti", ["driver"] = "32.0.15.7283", ["cpu"] = "AMD Ryzen 5 5600X" }, [], []).Full())); break;
                 case "reports": w.Show(new ReportQuestion()); break;
                 case "gift": w.Show(new Designer(Library.Now[rest]!, true)); break;

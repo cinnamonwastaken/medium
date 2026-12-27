@@ -11,8 +11,8 @@ android {
         minSdk = 31
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 9
-        versionName = "0.7.0"
+        versionCode = 10
+        versionName = "0.8.0"
     }
     // Wine's two programs have to lie unpacked in the package, or Android does not start them.
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }

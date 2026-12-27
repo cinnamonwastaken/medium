@@ -10,13 +10,13 @@ import java.io.RandomAccessFile
 import java.util.zip.GZIPInputStream
 
 /**
- * Windows on the phone: Wine, FEX, DXVK and vkd3d-proton travel packed inside the app (ci/build-android-engine.sh) and are unpacked once.
+ * Windows on the phone: Wine, FEX, DXVK, vkd3d-proton and Zink travel packed inside the app (ci/build-android-engine.sh) and are unpacked once.
  * `files/engine` is the engine, `files/windows` drive C:, `files/games` the games (drive G:).
  */
 object Windows {
     fun games(c: Context) = File(c.filesDir, "games")
     private fun engine(c: Context) = File(c.filesDir, "engine")
-    private fun home(c: Context) = File(c.filesDir, "windows")
+    fun home(c: Context) = File(c.filesDir, "windows")
     fun packed(c: Context): String? = runCatching { c.assets.open("engine.version").use { String(it.readBytes()).trim() } }.getOrNull()
 
     /** Everything a game needs before it can start. Quick when it is all there. */
@@ -72,7 +72,7 @@ object Windows {
         go(env.getValue("WINESERVER"), "-w").waitFor(60, java.util.concurrent.TimeUnit.SECONDS)
     }
 
-    /** Windows' own files are links to the engine: they would take up another gigabyte. DXVK and vkd3d-proton go in front of Wine's Direct3D. */
+    /** Windows' own files are links to the engine: they would take up another gigabyte. DXVK, vkd3d-proton and Zink go in front of Wine's Direct3D and OpenGL. */
     private fun link(c: Context, foreign: Set<String>) {
         val lib = File(engine(c), "arm64-v8a/lib/wine"); val windows = File(home(c), "drive_c/windows")
         fun put(from: File, to: File) { to.delete(); Os.symlink(from.path, to.path) }
@@ -87,6 +87,7 @@ object Windows {
     const val LOG12 = "C:\\windows\\temp\\medium-d3d12.log"
     private fun log12(c: Context) = File(home(c), "drive_c/windows/temp/medium-d3d12.log")
     fun forget12(c: Context) { log12(c).parentFile!!.mkdirs(); log12(c).delete() }
+    fun errors12(c: Context): String = Reports.tail(log12(c)).lines().mapNotNull { l -> l.indexOf(":err:").takeIf { it >= 0 }?.let { "err: " + l.substring(it + 5) } }.joinToString("\n")
     fun missing12(c: Context): String? = runCatching { log12(c).useLines { missing12(it) } }.getOrNull()?.let {
         t("This game needs DirectX 12, but this phone's graphics driver lacks a part of it.\n($it)", "Dieses Spiel braucht DirectX 12, aber dem Grafiktreiber dieses Handys fehlt ein Teil davon.\n($it)") }
     private val lacks = Regex(":err:\\w+: (.*(?:Lacking support|not supported|Insufficient descriptor|Failed to create Vulkan (?:device|instance)|No physical device).*)")

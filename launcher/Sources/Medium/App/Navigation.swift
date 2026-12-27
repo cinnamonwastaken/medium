@@ -35,6 +35,8 @@ final class Navigation {
     var sending: Parcel?
     var gifting: CatalogEntry?
     var receiving = false
+    /// The user says what is wrong with Medium.
+    var reporting = false
     /// What a link or a file brought.
     var arrived: String?
     var showGameSettings = false

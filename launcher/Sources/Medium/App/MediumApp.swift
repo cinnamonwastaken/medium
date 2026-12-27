@@ -64,6 +64,7 @@ struct MediumApp: App {
                 Button("Big Picture") { show { nav.bigPicture ? nav.leaveBigPicture() : nav.enterBigPicture() } }.keyboardShortcut("b", modifiers: [.command, .shift])
                 Divider()
             }
+            CommandGroup(before: .help) { Button("Problem melden …") { show { nav.reporting = true } }.disabled(store.family.isOn) }
             CommandMenu("Spiel") { GameCommands(store: store, nav: nav) }
         }
         MenuBarExtra(isInserted: $menuBar) {

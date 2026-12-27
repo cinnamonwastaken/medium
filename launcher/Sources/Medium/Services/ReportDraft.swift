@@ -25,12 +25,15 @@ struct ReportDraft: Identifiable, Sendable {
     var crash: CrashNote?
     /// The same thing is not asked about twice a day.
     var key: String
+    /// Only for the example: the number a report would carry.
+    var number: String?
 
     /// Everything that would leave, line by line: what the question shows.
     var lines: [(name: String, text: String)] {
         let words: [(String, String)] = [
-            ("error", L("Meldung")), ("code", L("Fehlercode")), ("cause", L("Vermutete Ursache")), ("app", L("Spiel")), ("steam", L("Steam-Nummer")), ("graphics", L("Grafik")),
-            ("log", L("Fehlerzeilen")), ("steps", L("Letzte Schritte")), ("chip", L("Chip")), ("ram", L("Arbeitsspeicher")), ("free", L("Freier Speicherplatz")), ("hz", L("Bildschirm")),
+            ("error", L("Meldung")), ("place", L("Stelle im Programm")), ("round", L("Runde")), ("code", L("Fehlercode")), ("cause", L("Vermutete Ursache")), ("app", L("Spiel")), ("steam", L("Steam-Nummer")), ("graphics", L("Grafik")),
+            ("bits", L("Bauart")), ("engine", L("Engine")), ("anticheat", L("Anti-Cheat")), ("play", L("Einstellungen des Spiels")),
+            ("log", L("Fehlerzeilen")), ("steps", L("Letzte Schritte")), ("chip", L("Chip")), ("ram", L("Arbeitsspeicher")), ("free", L("Freier Speicherplatz")), ("used", L("Mediums Speicher")), ("after", L("Medium offen seit")), ("hz", L("Bildschirm")), ("screens", L("Bildschirme")),
             ("power", L("Strom")), ("heat", L("Wärme")), ("way", L("Läuft mit")), ("wine", L("Wine und DXMT")), ("settings", L("Einstellungen")),
         ]
         var out = [(L("Was"), message)]
@@ -44,7 +47,7 @@ struct ReportDraft: Identifiable, Sendable {
         }
         out.append((L("Versionen"), "Medium \(crash?.version ?? CrashReports.version), macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"))
         out.append((L("Modell"), SystemInfo.sysctlString("hw.model") ?? ""))
-        if let n = ReportNumber.now { out.append((L("Zufällige Nummer"), n)) }
+        if let n = number ?? (key.isEmpty ? nil : ReportNumber.now) { out.append((L("Zufällige Nummer"), n)) }
         return out
     }
 }

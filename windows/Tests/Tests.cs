@@ -851,6 +851,20 @@ public class PhoneTests
 
 public class ReportTests
 {
+    /// <summary>Reports hold something new? Then raise `Reports.Words`, so that everybody is asked again, and change this line with it.</summary>
+    [Fact]
+    public void More_in_reports_means_asking_again() =>
+        Assert.Equal("3 kind store code app steam about gpu driver cpu ram free used after screens power", $"{Reports.Words} {string.Join(' ', Reports.Tags)}");
+    /// <summary>The example in the question shows nothing that could not leave, and says it all.</summary>
+    [Fact]
+    public void The_example_is_a_true_one()
+    {
+        var d = Reports.Example(false, false, false, false); var shown = string.Join("\n", d.Lines().Select(l => l.Text));
+        Assert.All(d.Tags, t => { Assert.Contains(t.Key, Reports.Tags); Assert.Contains(t.Value, shown); });
+        Assert.Contains("steam", d.Tags.Keys); Assert.DoesNotContain("steam", Reports.Example(true, true, false, false).Tags.Keys);
+        Assert.DoesNotContain("used", Reports.Example(true, false, true, false).Tags.Keys); Assert.Equal("", Reports.Example(true, false, false, false).Number);
+    }
+
     [Theory] [InlineData(@"Could not find file 'C:\Users\Ann\it's.txt'.", "Could not find file <text>.")] [InlineData("open failed: /home/ann/My Game/save.dat", "open failed: <path>")]
     [InlineData("GET https://example.com/a?id=5 failed", "GET <link> failed")] [InlineData("mail ann@example.com, id 76561198000000000", "mail <address> id <number>")]
     [InlineData("Index 7 out of range", "Index 7 out of range")] [InlineData("Ann was here", "<name> was here")] [InlineData(null, null)]
@@ -1205,6 +1219,7 @@ public class NewTogetherTests
     {
         Assert.Equal("Report: page not big enough", Reports.Heading("other", null, " page not\n big enough "));
         Assert.Equal("Report (Stutters, Hades): after an hour", Reports.Heading("stutter", "Hades", "after an hour"));
+        Assert.Equal("Report (Looks wrong): blurry", Reports.Heading("look", null, "blurry"));
         Assert.Equal("Report (Sound): nothing written", Reports.Heading("sound", null, ""));
         var words = string.Join(" ", Enumerable.Repeat("word", 40)); var s = Reports.Heading("other", null, words);
         Assert.True(s.Split('\n')[0] is { Length: < 110 } first && first.EndsWith('…')); Assert.EndsWith("\n\n" + words, s);

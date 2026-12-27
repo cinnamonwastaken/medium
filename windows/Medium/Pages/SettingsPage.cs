@@ -293,6 +293,22 @@ public sealed class SettingsPage : Page
         Add(Kit.Line(L("Fragen, wenn etwas schiefgeht", "Ask when something goes wrong"), L("Nach einem Absturz oder gescheiterten Start, wenn solche Berichte aus sind. Du siehst den Bericht vorher.", "After a crash or failed start, while such reports are off. You see the report first."), Kit.Switch(Settings.Now.AskAfterTrouble, on => { Settings.Now.AskAfterTrouble = on; Settings.Save(false); })));
         Add(Kit.Line(L("Problem melden", "Report a problem"), L("Sag, was nicht klappt. Geht auch, wenn Berichte aus sind.", "Say what doesn’t work. Also possible while reports are off."), Kit.Button(L("Melden", "Report"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
         Add(Kit.Line(L("Alles im Einzelnen", "Everything in detail"), L("Was Medium speichert und womit es sich verbindet.", "What Medium stores and what it connects to."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Opener.Open(Project + "/blob/main/windows/docs/privacy.md"), 13)));
+        // The people behind the parts Medium stands on; the same names as in the Mac's SpecialThanks, everything in full in CREDITS.md.
+        var thanks = Kit.Col(11);
+        foreach (var (what, who) in new[] {
+                (L("Windows-Spiele", "Windows games"), L("Wine und seine Autoren, Wine Staging, Ken Thomases, Gcenx", "Wine and its authors, Wine Staging, Ken Thomases, Gcenx")),
+                (L("Grafik", "Graphics"), L("Feifan He (DXMT), Philip Rebohle, Joshua Ashton und Robin Kertels (DXVK), Hans-Kristian Arntzen (vkd3d-proton), Erik Faye-Lund und Mike Blumenkrantz (Zink)", "Feifan He (DXMT), Philip Rebohle, Joshua Ashton and Robin Kertels (DXVK), Hans-Kristian Arntzen (vkd3d-proton), Erik Faye-Lund and Mike Blumenkrantz (Zink)")),
+                (L("Prozessor", "Processor"), L("Ryan Houdek und alle, die an FEX-Emu mitwirken", "Ryan Houdek and the FEX-Emu contributors")),
+                (L("Aussehen und Ton", "Look and sound"), L("Mathieu Triay (Schrift), Phosphor Icons, Jesús Lastra", "Mathieu Triay (typeface), Phosphor Icons, Jesús Lastra")),
+                (L("Werkzeuge", "Tools"), L("Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose", "Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose")),
+                (L("Forschung", "Research"), L("Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko", "Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko")) })
+        {
+            var row = new Grid { ColumnDefinitions = new("164,*") }; var names = Kit.T(who, 14.5, FontWeight.Normal, 0.92, true); Grid.SetColumn(names, 1);
+            var kind = Kit.T(what, 14.5, FontWeight.Normal, 0.62); kind.VerticalAlignment = VerticalAlignment.Top; kind.Margin = new(0, 3, 0, 0); row.Children.Add(kind); row.Children.Add(names); thanks.Children.Add(row);
+        }
+        Add(Kit.Col(16, Kit.Title(L("Besonderer Dank", "Special thanks"), 24), Words(L("Medium steht auf der Arbeit von Menschen, die ihre verschenken. Ohne sie gäbe es Medium nicht.", "Medium stands on the work of people who give theirs away. Without them, there would be no Medium.")), thanks,
+            Kit.T(L("Und alle, die mit ihnen an diesen Projekten gearbeitet haben.", "And everyone who worked on these projects with them."), 14.5, FontWeight.Normal, 0.62, true),
+            Kit.Row(10, Kit.Button(L("Mitwirkende und Lizenzen", "Credits and Licenses"), null, Look.Soft, () => Opener.Open(Project + "/blob/main/CREDITS.md"), 13))).With(c => { c.MaxWidth = 600; c.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; c.Margin = new(0, 20, 0, 0); }));
     }
 
     private void About()

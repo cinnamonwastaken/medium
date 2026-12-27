@@ -16,7 +16,7 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 | Code | [`launcher/`](launcher) | [`windows/`](windows/README.md) |
 | Build | `ci/build-dmg.sh` → `Medium.dmg` | `ci/build-windows.sh` → `Medium-Setup.exe`, `Medium-Windows.zip` |
 
-**Medium for Android** plays Windows games on the phone itself (Wine, FEX, DXVK and vkd3d-proton, with touch controls). It can sign in to Steam itself and download your own games onto the phone. It is also the companion for both: your library with covers and discs,
+**Medium for Android** plays Windows games on the phone itself (Wine, FEX, DXVK, vkd3d-proton and Mesa's Zink, with touch controls). It can sign in to Steam itself and download your own games onto the phone. It is also the companion for both: your library with covers and discs,
 start games on the computer from the sofa, shop, wishlist with sale alerts, friends, achievements, downloads, and the phone as a controller over Wi-Fi or Bluetooth. Needs Android 12 on a 64-bit ARM phone. Not every game starts: none that needs a running Steam. DirectX 12 is new in 0.6.0 and not tried with a game yet. Code: [`android/`](android), build:
 `ci/build-android.sh` → `Medium-Android.apk`. **Download: [Medium-Android.apk](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Android.apk)**. How it talks to Medium: [`android/PROTOCOL.md`](android/PROTOCOL.md).
 
@@ -126,6 +126,21 @@ patches/      patches against upstream projects (Wine for the Android engine is 
 | Windows edition with its tests | `ci/build-windows.sh` (.NET SDK 10 or later) |
 | Android app with its tests | `ci/build-android.sh` (Android SDK, Gradle 9) |
 | Native runtime from source | `ci/build-runtime.sh` (long) |
+
+## Special thanks
+
+Medium stands on the work of people who give theirs away. Without them, there would be no Medium.
+
+| | |
+|---|---|
+| **Windows games** | Wine and its authors, Wine Staging, Ken Thomases, Gcenx |
+| **Graphics** | Feifan He (DXMT), Philip Rebohle, Joshua Ashton and Robin Kertels (DXVK), Hans-Kristian Arntzen (vkd3d-proton), Erik Faye-Lund and Mike Blumenkrantz (Zink) |
+| **Processor** | Ryan Houdek and the FEX-Emu contributors |
+| **Look and sound** | Mathieu Triay (typeface), Phosphor Icons, Jesús Lastra |
+| **Tools** | Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose |
+| **Research** | Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko |
+
+And everyone who worked on these projects with them. Everything in full, with licences: [CREDITS.md](CREDITS.md).
 
 ## License
 

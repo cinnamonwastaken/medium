@@ -65,6 +65,16 @@ object Nav {
     var playing by mutableStateOf(false)
     var activity by mutableStateOf(false)
     var licences by mutableStateOf(false)
+    var reports by mutableStateOf(false)
+    var telling by mutableStateOf(false)
+    /** The game that is put into collections, the collection being changed, what fits today, and the taste. */
+    var shelving by mutableStateOf<Game?>(null)
+    var sorting by mutableStateOf<String?>(null)
+    /** The collection the library shows. */
+    var collection by mutableStateOf<String?>(null)
+    var tonight by mutableStateOf(false)
+    var tasting by mutableStateOf(false)
+    var taste by mutableStateOf(Keep.taste())
     var settings by mutableStateOf(false)
     /** Whether Medium is in front, and whether the blank disc is out. */
     var resumed by mutableStateOf(false)
@@ -137,9 +147,10 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         Over("friend", Nav.friend) { FriendPage(it) }
         Over("activity", if (Nav.activity) true else null) { ActivityPage() }
         Over("settings", if (Nav.settings) true else null) { SettingsPage() }
+        Over("taste", if (Nav.tasting) true else null) { TastePage() }
         Over("licences", if (Nav.licences) true else null) { LicencePage() }
         BackHandler(Nav.tab != Tab.Home || Nav.layers.isNotEmpty()) {
-            when (Nav.layers.maxByOrNull { it.value }?.key) { "licences" -> Nav.licences = false; "settings" -> Nav.settings = false; "page" -> Nav.page = null; "friend" -> Nav.friend = null; "activity" -> Nav.activity = false; else -> Nav.tab = Tab.Home }
+            when (Nav.layers.maxByOrNull { it.value }?.key) { "licences" -> Nav.licences = false; "taste" -> Nav.tasting = false; "settings" -> Nav.settings = false; "page" -> Nav.page = null; "friend" -> Nav.friend = null; "activity" -> Nav.activity = false; else -> Nav.tab = Tab.Home }
         }
         // Pages lie at growing heights; these belong above all of them.
         Box(Modifier.fillMaxSize().zIndex(1e6f)) {
@@ -147,11 +158,17 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         if (Nav.signing) SignSheet()
         if (Nav.connecting) ConnectSheet()
         Nav.fetching?.let { FetchSheet(it) }
+        Nav.shelving?.let { ShelveSheet(it) }
+        Nav.sorting?.let { s -> CollectionSheet(s) { if (Nav.collection == s) Nav.collection = it } }
+        if (Nav.tonight) TonightSheet()
         MainActivity.asked?.let { PairQuestion(it) }
         // Medium's own update waits until no other sheet is up.
         if (Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) UpdateSheet()
         var settled by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(20_000); settled = true }
-        if (settled && Reports.ask && !Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) ReportSheet()
+        if (settled && Reports.ask && !Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) ReportSheet {}
+        if (Nav.telling) ProblemSheet { Nav.telling = false }
+        else if (Nav.reports) ReportSheet(true) { Nav.reports = false }
+        else Reports.offer?.let { d -> if (!Nav.playing && !Nav.signing && !Update.show) OfferSheet(d) { Reports.offer = null } }
         Note()
         if (Nav.disc) DiscEgg()
         }

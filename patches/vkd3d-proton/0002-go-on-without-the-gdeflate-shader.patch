@@ -1,0 +1,20 @@
+diff --git a/libs/vkd3d/meta.c b/libs/vkd3d/meta.c
+index 1669645..72f0504 100644
+--- a/libs/vkd3d/meta.c
++++ b/libs/vkd3d/meta.c
+@@ -2094,7 +2094,14 @@ static HRESULT vkd3d_dstorage_ops_init(struct vkd3d_dstorage_ops *dstorage_ops,
+         if ((vr = vkd3d_meta_create_compute_pipeline(device,
+                 sizeof(cs_gdeflate), cs_gdeflate, dstorage_ops->vk_dstorage_layout,
+                 NULL, false, force_wave32 ? &required_size : NULL, &dstorage_ops->vk_gdeflate_pipeline)))
+-            return hresult_from_vk_result(vr);
++        {
++            /* Medium: Qualcomm's compiler rejects this one shader. Without its pipeline the DirectStorage
++             * meta command is reported as missing, and games unpack on the CPU. */
++            if (vr == VK_ERROR_OUT_OF_HOST_MEMORY || vr == VK_ERROR_OUT_OF_DEVICE_MEMORY || vr == VK_ERROR_DEVICE_LOST)
++                return hresult_from_vk_result(vr);
++            WARN("Driver rejects the GDeflate shader, vr %d. DirectStorage will not unpack on the GPU.\n", vr);
++            dstorage_ops->vk_gdeflate_pipeline = VK_NULL_HANDLE;
++        }
+     }
+ 
+     return S_OK;

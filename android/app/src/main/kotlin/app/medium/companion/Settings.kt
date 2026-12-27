@@ -72,6 +72,10 @@ import org.json.JSONObject
         Say(t("${all.size} games, ${all.count { it.min == 0 }} never played, ${hours(all.sumOf { it.min })} in all", "${all.size} Spiele, ${all.count { it.min == 0 }} nie gespielt, ${hours(all.sumOf { it.min })} insgesamt"))
         for (g in all.filter { it.min > 0 }.sortedByDescending { it.min }.take(5)) key(g.id) { Line(g.app, g.name, hours(g.min)) { Nav.open(g) } }
     }
+    Part(t("For you", "Für dich")) {
+        Say(if (Nav.taste.empty) t("Tell Medium what you like to play, and the shop starts with games picked for you.", "Sag Medium, was du gern spielst, dann beginnt der Shop mit Spielen für dich.") else (Nav.taste.genres.map { TasteWords.title(it) }).take(4).joinToString(", ").ifEmpty { t("Your answers count.", "Deine Antworten zählen.") })
+        Second(t("Your taste", "Dein Geschmack"), "heart") { Nav.tasting = true }
+    }
     Part("Medium") {
         val taps = remember { Taps() }
         Words("Version " + remember { Update.version }, 15.sp, color = Quiet, modifier = Modifier.pointerInput(Unit) { detectTapGestures { if (taps.tap(android.os.SystemClock.uptimeMillis())) Nav.disc = true } }.padding(vertical = 4.dp))
@@ -83,9 +87,11 @@ import org.json.JSONObject
         Update.say?.let { Say(it) }
         Words(t("Look for updates", "Nach Updates suchen"), 15.sp, 600)
         Choice(listOf(true to t("On", "An"), false to t("Off", "Aus")), Update.on, size = 15.sp) { Update.looks(it) }
-        Words(t("Send crash reports", "Absturzberichte senden"), 15.sp, 600)
-        Choice(listOf(true to t("On", "An"), false to t("Off", "Aus")), Reports.on, size = 15.sp) { Reports.answer(it) }
-        Second(t("Licences", "Lizenzen")) { Nav.licences = true }
+        Words(t("Reports to the developer", "Berichte an den Entwickler"), 15.sp, 600)
+        Say(if (Reports.said.kinds.isEmpty()) t("Off. Medium sends nothing.", "Aus. Medium schickt nichts.") else Reports.said.kinds.sorted().joinToString(", ") { it.title() })
+        Second(t("Choose …", "Auswählen …")) { Nav.reports = true }
+        Second(t("Report a problem", "Problem melden"), "flag") { Nav.telling = true }
+        Second(t("Thanks and licences", "Dank und Lizenzen")) { Nav.licences = true }
     }
 }
 
@@ -166,17 +172,6 @@ import org.json.JSONObject
             Second(t("Cancel", "Abbrechen")) { Nav.fetching = null }
             if (fits) Main("Download", "tray.and.arrow.down") { Nav.fetching = null; Here.steam(g) }
         }
-    }
-}
-
-/** Asked once. Leaving without an answer is a no. */
-@Composable fun ReportSheet() = Sheet({ Reports.answer(false) }) {
-    Words(t("Help fix crashes?", "Hilfst du mit, Abstürze zu beheben?"), 23.sp, 700)
-    Words(t("When Medium crashes, it can send a report: where in the program it happened, and which version of Medium and which system you use.", "Wenn Medium abstürzt, kann es einen Bericht schicken: wo im Programm es passiert ist, welche Version von Medium und welches System läuft."), 15.sp)
-    Words(t("Your name, your games, your Steam account and pictures are never in it. The reports are kept by Sentry in the EU. You can change this in Settings at any time.", "Nicht dabei sind dein Name, deine Spiele, dein Steam-Konto oder Bilder. Die Berichte liegen bei Sentry in der EU. Ändern kannst du das jederzeit in den Einstellungen."), 15.sp, color = Quiet)
-    Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        Second(t("No, thanks", "Nein, danke")) { Reports.answer(false) }
-        Main(t("Send reports", "Berichte senden"), null) { Reports.answer(true) }
     }
 }
 

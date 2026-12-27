@@ -80,8 +80,9 @@ val still: Boolean get() = Settings.Global.getFloat(App.now.contentResolver, Set
 
 fun type(size: TextUnit, weight: Int = 400, color: Color = Color.White) = TextStyle(color = color, fontSize = size, fontFamily = Bricolage, fontWeight = FontWeight(weight), lineHeight = size * 1.3f)
 
-@Composable fun Words(s: String, size: TextUnit = 15.sp, weight: Int = 400, color: Color = Color.White, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, center: Boolean = false) =
-    BasicText(s, modifier, type(size, weight, color).let { if (center) it.copy(textAlign = TextAlign.Center) else it }, maxLines = lines, overflow = TextOverflow.Ellipsis)
+@Composable fun Words(s: String, size: TextUnit = 15.sp, weight: Int = 400, color: Color = Color.White, modifier: Modifier = Modifier, lines: Int = Int.MAX_VALUE, center: Boolean = false, even: Boolean = false) =
+    // `even`: lines of about the same length, so that no word stands alone on the last one.
+    BasicText(s, modifier, type(size, weight, color).let { if (center) it.copy(textAlign = TextAlign.Center) else it }.let { if (even) it.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Heading) else it }, maxLines = lines, overflow = TextOverflow.Ellipsis)
 
 private val shapes = mutableMapOf<String, Path>()
 /** Icons drawn as lines instead of filled shapes, and how thick. */

@@ -1,6 +1,78 @@
 {
  "versions": [
   {
+   "version": "1.9.0",
+   "date": "2026-12-27",
+   "items": [
+    {
+     "icon": "flag",
+     "en": [
+      "Report a problem",
+      "Something looks wrong or doesn’t work? The flag at the top sends it straight to the developer. Medium is still a beta, and this is how it gets better."
+     ],
+     "de": [
+      "Problem melden",
+      "Etwas sieht falsch aus oder klappt nicht? Die Flagge oben schickt es direkt an den Entwickler. Medium ist noch eine Beta und wird so besser."
+     ]
+    },
+    {
+     "icon": "checkmark.shield",
+     "en": [
+      "A clearer question about reports",
+      "Allow all, allow none or choose each kind yourself, and see what a report looks like when it arrives. Reports now hold more details, so Medium asks everybody again."
+     ],
+     "de": [
+      "Eine klarere Frage zu Berichten",
+      "Alles erlauben, nichts erlauben oder jede Art selbst wählen, und sehen, wie ein Bericht ankommt. Berichte enthalten jetzt mehr Einzelheiten, deshalb fragt Medium alle noch einmal."
+     ]
+    },
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "On the phone: a familiar controller",
+      "Medium for Android 0.8.0 lays an Xbox controller over Windows games. It’s built for real controllers too, but that hasn’t been tried yet."
+     ],
+     "de": [
+      "Auf dem Handy: ein vertrauter Controller",
+      "Medium für Android 0.8.0 legt einen Xbox-Controller über Windows-Spiele. Echte Controller sind auch vorgesehen, das ist aber noch nicht ausprobiert."
+     ]
+    },
+    {
+     "icon": "cube",
+     "en": [
+      "On the phone: OpenGL, DirectX 12 and honest crashes",
+      "64-bit programs that draw with OpenGL or DirectX 12 now run on a real phone. When a game crashes, Medium now says so and offers a report instead of closing without a word."
+     ],
+     "de": [
+      "Auf dem Handy: OpenGL, DirectX 12 und ehrliche Abstürze",
+      "64-Bit-Programme, die mit OpenGL oder DirectX 12 zeichnen, laufen jetzt auf einem echten Handy. Stürzt ein Spiel ab, sagt Medium das jetzt und bietet einen Bericht an, statt wortlos zuzugehen."
+     ]
+    },
+    {
+     "icon": "square.stack.3d.up",
+     "en": [
+      "On the phone: collections and picks",
+      "Your own collections, “What fits today?” and games picked for your taste are now in Medium for Android."
+     ],
+     "de": [
+      "Auf dem Handy: Sammlungen und Vorschläge",
+      "Eigene Sammlungen, „Was passt heute?“ und Spiele nach deinem Geschmack gibt es jetzt auch in Medium für Android."
+     ]
+    },
+    {
+     "icon": "person.2",
+     "en": [
+      "Special thanks",
+      "Settings, Privacy now names the people whose work Medium stands on."
+     ],
+     "de": [
+      "Besonderer Dank",
+      "Unter Einstellungen, Datenschutz stehen jetzt die Menschen, auf deren Arbeit Medium steht."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.8.0",
    "date": "2026-12-27",
    "items": [

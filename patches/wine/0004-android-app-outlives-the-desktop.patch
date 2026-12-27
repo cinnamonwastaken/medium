@@ -1,0 +1,72 @@
+Android: the end of the desktop process does not end the app, which waits for it and says what happened; two apps with Wine inside may run at the same time (LGPL-2.1-or-later, as Wine).
+
+diff --git a/dlls/wineandroid.drv/device.c b/dlls/wineandroid.drv/device.c
+--- a/dlls/wineandroid.drv/device.c
++++ b/dlls/wineandroid.drv/device.c
+@@ -146,14 +146,15 @@
+     int                           connects;   /* Vulkan surfaces and swapchains that use the window */
+ };
+ 
+-#define IPC_SOCKET_NAME "\0\\Device\\WineAndroid"
+-#define IPC_SOCKET_ADDR_LEN ((socklen_t)(offsetof(struct sockaddr_un, sun_path) + sizeof(IPC_SOCKET_NAME) - 1))
++/* With the app's user id: two apps with Wine inside may run at the same time. */
++static socklen_t get_ipc_addr( struct sockaddr_un *addr )
++{
++    memset( addr, 0, sizeof(*addr) );
++    addr->sun_family = AF_UNIX;
++    return offsetof( struct sockaddr_un, sun_path ) + 1 +
++           snprintf( addr->sun_path + 1, sizeof(addr->sun_path) - 1, "\\Device\\WineAndroid-%u", (unsigned int)getuid() );
++}
+ 
+-static const struct sockaddr_un ipc_addr = {
+-    .sun_family = AF_UNIX,
+-    .sun_path = IPC_SOCKET_NAME,
+-};
+-
+ struct ioctl_header
+ {
+     int  hwnd;
+@@ -966,8 +967,8 @@
+         {
+             pALooper_removeFd( looper, fd );
+             close( fd );
+-            if (fd == desktop_client_fd) /* our explorer process died */
+-                _exit(0);
++            /* Our explorer process died. The app waits for that process itself; ending here would take away its message about it. */
++            if (fd == desktop_client_fd) desktop_client_fd = -1;
+         }
+         break;
+     }
+@@ -1001,6 +1002,8 @@
+ /* main Wine initialisation */
+ void wine_init_jni( JNIEnv *env, jobject obj )
+ {
++    struct sockaddr_un addr;
++    socklen_t len;
+     int sockfd;
+ 
+     java_object = (*env)->NewGlobalRef( env, obj );
+@@ -1019,7 +1022,8 @@
+         abort();
+     }
+ 
+-    if (bind( sockfd, (const struct sockaddr *)&ipc_addr, IPC_SOCKET_ADDR_LEN ) < 0 ||
++    len = get_ipc_addr( &addr );
++    if (bind( sockfd, (const struct sockaddr *)&addr, len ) < 0 ||
+         listen( sockfd, 32 ) < 0)
+     {
+         LOG( ERR, "Failed to bind server socket: %s\n", strerror( errno ) );
+@@ -1069,9 +1073,12 @@
+ 
+     if (device_fd == -1)
+     {
++        struct sockaddr_un addr;
++        socklen_t len = get_ipc_addr( &addr );
++
+         device_fd = socket( AF_UNIX, SOCK_SEQPACKET, 0 );
+         if (device_fd < 0) goto done;
+-        if (connect( device_fd, (const struct sockaddr *)&ipc_addr, IPC_SOCKET_ADDR_LEN ) < 0)
++        if (connect( device_fd, (const struct sockaddr *)&addr, len ) < 0)
+         {
+             close( device_fd );
+             device_fd = -1;

@@ -20,7 +20,9 @@ import android.view.inputmethod.InputMethodManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.input.pointer.PointerId
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -33,6 +35,10 @@ interface GameInput {
     fun key(code: Int, down: Boolean)
     /** A game that turns with the mouse holds the pointer in place; a tap is then a click and no place on the screen. */
     fun held(): Boolean
+    /** The state of the controller on the screen. */
+    fun pad(s: PadState) {}
+    /** Whether the game finds a controller. */
+    fun plugged(on: Boolean) {}
 }
 
 object Mouse {
@@ -43,10 +49,10 @@ object Mouse {
 /** One button: what it does and where its middle lies, as a share of the screen. `act`: a key code of Android, or -1 -2 -3 for the mouse buttons, -4 -5 for the wheel. */
 data class Knob(val act: Int, val x: Float, val y: Float, val size: Float = 1f)
 
-enum class Walk { Wasd, Arrows, Finger }
+enum class Walk { Wasd, Arrows, Finger, Pad }
 
 /** The buttons of one game. */
-data class Layout(val walk: Walk = Walk.Wasd, val look: Float = 1.4f, val run: Boolean = true, val shown: Boolean = true, val knobs: List<Knob> = usual) {
+data class Layout(val walk: Walk = Walk.Pad, val look: Float = 1.4f, val run: Boolean = true, val shown: Boolean = true, val knobs: List<Knob> = usual) {
     fun json(): JSONObject = JSONObject().put("walk", walk.name).put("look", look.toDouble()).put("run", run).put("shown", shown).put("knobs", JSONArray(knobs.map { JSONArray(listOf(it.act, it.x.toDouble(), it.y.toDouble(), it.size.toDouble())) }))
     companion object {
         /** What most games on a keyboard use. */
@@ -78,7 +84,7 @@ object Keys {
 
 /** The keys a stick holds down: eight directions, and Shift once the thumb goes well past the edge. `v` is the way from the middle, 1 = the edge. */
 fun walking(vx: Float, vy: Float, l: Layout): Set<Int> {
-    val far = hypot(vx, vy); if (far < .3f || l.walk == Walk.Finger) return emptySet()
+    val far = hypot(vx, vy); if (far < .3f || l.walk == Walk.Finger || l.walk == Walk.Pad) return emptySet()
     val (up, down, left, right) = if (l.walk == Walk.Arrows) listOf(KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT) else listOf(KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_D)
     val s = far * .3827f   // sin 22.5°: eight equal slices
     return buildSet { if (vy < -s) add(up); if (vy > s) add(down); if (vx < -s) add(left); if (vx > s) add(right); if (l.run && far > 1.55f) add(KeyEvent.KEYCODE_SHIFT_LEFT) }
@@ -90,7 +96,7 @@ fun walking(vx: Float, vy: Float, l: Layout): Set<Int> {
  */
 class GameTouch(context: Context, private val to: GameInput, private val file: File, private val scale: () -> Float, private val origin: () -> Pair<Float, Float>) : View(context) {
     var layout by mutableStateOf(Layout.load(file)); private set
-    fun set(l: Layout) { if (l == layout) return; release(); layout = l; runCatching { file.parentFile?.mkdirs(); file.writeText(l.json().toString()) }; invalidate() }
+    fun set(l: Layout) { if (l == layout) return; release(); layout = l; to.plugged(l.walk == Walk.Pad || real); runCatching { file.parentFile?.mkdirs(); file.writeText(l.json().toString()) }; invalidate() }
 
     /** While the buttons are being arranged; the chosen one. */
     var arranging by mutableStateOf(false); private set
@@ -100,6 +106,15 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     /** A keyboard, mouse or controller is in use: the buttons step aside until the next touch. */
     private var aside = false
     fun stepAside() { if (!aside) { aside = true; release(); invalidate() } }
+
+    /** A real controller has been used: the game keeps it, whatever is drawn on the glass. */
+    private var real = false
+    fun controller(e: KeyEvent): Boolean {
+        if (e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) { if (e.action == KeyEvent.ACTION_UP) menu(); return true }
+        return RealPad.key(e).also { if (it) takes() }
+    }
+    fun controller(e: MotionEvent): Boolean = RealPad.move(e).also { if (it) takes() }
+    private fun takes() { if (!real) { real = true; to.plugged(true) }; stepAside() }
 
     var menu: () -> Unit = {}
     private val dp = resources.displayMetrics.density
@@ -115,11 +130,17 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     private var restX = 0f; private var restY = 0f; private var wheel = 0f; private var scrolled = false
     private val later = mutableListOf<Runnable>()
 
-    init { isFocusable = true; isFocusableInTouchMode = true }
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { systemGestureExclusionRects = listOf(android.graphics.Rect(0, h / 2, w / 8, h), android.graphics.Rect(w * 7 / 8, h / 2, w, h)) }
+    init { isFocusable = true; isFocusableInTouchMode = true; RealPad.to = to::pad; to.plugged(layout.walk == Walk.Pad) }
+    // The controller: the same arrangement as on the controller's own page.
+    private val pad = Fingers(); private var plan: PadPlan? = null
+    private val padded get() = layout.walk == Walk.Pad && layout.shown && !arranging
+    private fun pads() { RealPad.touch = pad.state; RealPad.send() }
+    private fun plan(w: Int, h: Int): PadPlan { val c = rootWindowInsets?.displayCutout; val side = maxOf(c?.safeInsetLeft ?: 0, c?.safeInsetRight ?: 0).toFloat().coerceAtLeast(14 * dp); return PadPlan(w.toFloat(), h.toFloat(), side, side, dp, true) }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { plan = plan(w, h); systemGestureExclusionRects = listOf(android.graphics.Rect(0, h / 2, w / 8, h), android.graphics.Rect(w * 7 / 8, h / 2, w, h)) }
 
     private fun size(k: Knob) = knobSize * k.size
-    private fun menuX() = width * .045f; private fun menuY() = height * .13f
+    private fun menuX() = (if (padded) plan?.guide?.x else null) ?: (width * .045f); private fun menuY() = (if (padded) plan?.guide?.y else null) ?: (height * .13f)
     private fun knobAt(x: Float, y: Float): Int = layout.knobs.indices.map { it to layout.knobs[it] }.map { (i, k) -> Triple(i, hypot(x - k.x * width, y - k.y * height), size(k)) }.filter { it.second < it.third * 1.3f }.minByOrNull { it.second / it.third }?.first ?: -1
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -138,11 +159,13 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     private fun down(id: Int, x: Float, y: Float) {
         val now = SystemClock.uptimeMillis(); val l = layout
         if (hypot(x - menuX(), y - menuY()) < knobSize * 1.3f) { fingers[id] = Finger(Job.Menu, x, y, now); return }
-        val k = if (l.shown || arranging) knobAt(x, y) else -1
+        val pl = plan
+        if (padded && pl != null) { val before = pad.pressed; if (pad.down(PointerId(id.toLong()), Offset(x, y), pl, now)) { if (pad.pressed and before.inv() != 0) feel.tick(); pads(); return } }
+        val k = if (l.shown && !padded || arranging) knobAt(x, y) else -1
         if (arranging) { if (k >= 0) { chosen = k; feel.tick(); fingers[id] = Finger(Job.Knob, x, y, now, k) } else chosen = null; return }
         val job = when {
             k >= 0 -> Job.Knob
-            l.shown && l.walk != Walk.Finger && x < width * .42f && y > height * .22f && fingers.values.none { it.job == Job.Stick } -> Job.Stick
+            l.shown && l.walk != Walk.Finger && !padded && x < width * .42f && y > height * .22f && fingers.values.none { it.job == Job.Stick } -> Job.Stick
             fingers.values.any { it.job == Job.Point } -> Job.Second
             else -> Job.Point
         }
@@ -157,6 +180,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     }
 
     private fun move(id: Int, x: Float, y: Float) {
+        plan?.let { if (pad.has(PointerId(id.toLong()))) { val before = pad.pressed; pad.move(PointerId(id.toLong()), Offset(x, y), it); if (pad.pressed and before.inv() != 0) feel.tick(); pads(); return } }
         val f = fingers[id] ?: return; val dx = x - f.nx; val dy = y - f.ny; if (dx == 0f && dy == 0f) return
         f.nx = x; f.ny = y
         if (arranging) {
@@ -184,6 +208,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     }
 
     private fun up(id: Int) {
+        plan?.let { if (pad.has(PointerId(id.toLong()))) { pad.up(PointerId(id.toLong()), it, SystemClock.uptimeMillis()); pads(); postDelayed({ pads(); invalidate() }, 130); return } }
         val f = fingers.remove(id) ?: return; f.hold?.let(::removeCallbacks)
         val short = !f.moved && SystemClock.uptimeMillis() - f.since < 330
         if (f.job == Job.Menu) { if (short) { feel.tick(); menu() }; return }
@@ -202,6 +227,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
 
     /** Nothing stays pressed when the game goes to the background or the menu opens. */
     fun release() {
+        pad.clear(); pads()
         for (f in fingers.values) { f.hold?.let(::removeCallbacks); if (f.job == Job.Knob && !arranging) layout.knobs.getOrNull(f.knob)?.let { press(it.act, false) }; if (f.drag) to.mouse(Mouse.LEFT_UP, 0, 0, 0) }
         fingers.clear(); while (later.isNotEmpty()) later.first().let { removeCallbacks(it); it.run() }
         walk(emptySet()); invalidate()
@@ -257,11 +283,36 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     private val black = android.graphics.Color.BLACK
     private fun disc(c: Canvas, x: Float, y: Float, r: Float, on: Boolean) { if (on) { fill.color = white(.95f); c.drawCircle(x, y, r, fill) } else { fill.color = android.graphics.Color.argb(70, 0, 0, 0); c.drawCircle(x, y, r, fill); fill.color = white(.16f); c.drawCircle(x, y, r, fill) } }
 
+    private fun drawPad(c: Canvas, p: PadPlan) {
+        fun say(s: String, x: Float, y: Float, size: Float, on: Boolean) { word.color = if (on) black else white(.92f); word.textSize = size; c.drawText(s, x, y - (word.ascent() + word.descent()) / 2, word) }
+        fun ground(on: Boolean, draw: () -> Unit) { if (on) { fill.color = white(.95f); draw() } else { fill.color = android.graphics.Color.argb(70, 0, 0, 0); draw(); fill.color = white(.13f); draw() } }
+        for (b in p.bars) { val on = pad.pressed and b.bit != 0; val r = b.box; ground(on) { c.drawRoundRect(r.left, r.top, r.right, r.bottom, r.height / 2, r.height / 2, fill) }; say(b.name, r.center.x, r.center.y, r.height * .4f, on) }
+        // The cross is one piece, as on a real controller; the pressed arm lights up.
+        val a = p.cross; val far = a * 2.45f; val x = p.pad.x; val y = p.pad.y; val round = a * .42f
+        val shape = cross ?: Path().apply { addRoundRect(-a * .82f, -far, a * .82f, far, round, round, Path.Direction.CW); op(Path().apply { addRoundRect(-far, -a * .82f, far, a * .82f, round, round, Path.Direction.CW) }, Path.Op.UNION) }.also { cross = it }
+        c.save(); c.translate(x, y); ground(false) { c.drawPath(shape, fill) }; c.restore()
+        for ((bit, dx, dy) in listOf(Triple(Btn.UP, 0f, -1f), Triple(Btn.DOWN, 0f, 1f), Triple(Btn.LEFT, -1f, 0f), Triple(Btn.RIGHT, 1f, 0f))) {
+            val on = pad.pressed and bit != 0; val mx = x + dx * a * 1.6f; val my = y + dy * a * 1.6f
+            if (on) { fill.color = white(.95f); c.drawRoundRect(mx - a * .82f, my - a * .82f, mx + a * .82f, my + a * .82f, round, round, fill) }
+            val r = a * .3f; fill.color = if (on) black else white(.8f)
+            c.drawPath(Path().apply { moveTo(mx + dx * r, my + dy * r); lineTo(mx - dx * r * .55f - dy * r, my - dy * r * .55f + dx * r); lineTo(mx - dx * r * .55f + dy * r, my - dy * r * .55f - dx * r); close() }, fill)
+        }
+        for (k in p.keys) { if (k.bit and 0xF != 0 || k.bit == Btn.GUIDE) continue; val on = pad.pressed and k.bit != 0
+            ground(on) { c.drawCircle(k.at.x, k.at.y, k.r, fill) }; if (k.icon == null) say(k.name, k.at.x, k.at.y, k.r * .9f, on) else icon(c, k.icon, k.at.x, k.at.y, k.r * .95f, if (on) black else white(.85f)) }
+        for ((home, now, bit) in listOf(Triple(p.ls, pad.left, Btn.LS), Triple(p.rs, pad.right, Btn.RS))) {
+            val at = now?.first ?: home; val v = now?.second ?: Offset.Zero; val r = if (bit == Btn.LS) p.stick else p.stick * .86f
+            ground(false) { c.drawCircle(at.x, at.y, r, fill) }
+            fill.color = if (pad.pressed and bit != 0) white(.95f) else white(if (now != null) .5f else .26f); c.drawCircle(at.x + v.x * r * .62f, at.y + v.y * r * .62f, r * .5f, fill)
+        }
+    }
+    private var cross: Path? = null
+
     override fun onDraw(c: Canvas) {
         if (aside) return
         val mx = menuX(); val my = menuY(); val opening = fingers.values.any { it.job == Job.Menu }
-        if (!arranging) { disc(c, mx, my, knobSize * .8f, opening); icon(c, "line.3.horizontal", mx, my, knobSize * .8f, if (opening) black else white(.85f)) }
+        if (!arranging) { disc(c, mx, my, knobSize * .8f, opening); icon(c, if (padded) "mark.medium" else "line.3.horizontal", mx, my, knobSize * .8f, if (opening) black else white(.85f)) }
         if (!layout.shown && !arranging) return
+        plan?.let { if (padded) { drawPad(c, it); return } }
         for ((i, k) in layout.knobs.withIndex()) {
             val x = k.x * width; val y = k.y * height; val r = size(k); val on = if (arranging) chosen == i else fingers.values.any { it.job == Job.Knob && it.knob == i }
             disc(c, x, y, r, on)

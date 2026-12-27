@@ -1,0 +1,39 @@
+Zink's OpenGL for Windows on Android: a present mode the surface has (phones have no immediate mode, and zink asked for a new swapchain for ever), and colours in the order of Android's surfaces, which stayed empty otherwise (MIT, as Mesa).
+
+diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
+index 64cafb7..3bf1325 100644
+--- a/src/gallium/drivers/zink/zink_kopper.c
++++ b/src/gallium/drivers/zink/zink_kopper.c
+@@ -35,7 +35,8 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+ {
+ #if DETECT_OS_WINDOWS
+     // not hooked up yet so let's not sabotage benchmarks
+-    cdt->present_mode = VK_PRESENT_MODE_IMMEDIATE_KHR;
++    cdt->present_mode = cdt->present_modes & BITFIELD_BIT(VK_PRESENT_MODE_IMMEDIATE_KHR) ?
++                        VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
+ #else
+    assert(interval >= 0); /* TODO: VK_PRESENT_MODE_FIFO_RELAXED_KHR */
+    if (interval == 0) {
+diff --git a/src/gallium/frontends/wgl/stw_pixelformat.c b/src/gallium/frontends/wgl/stw_pixelformat.c
+index f7fd58e..4aacbbc 100644
+--- a/src/gallium/frontends/wgl/stw_pixelformat.c
++++ b/src/gallium/frontends/wgl/stw_pixelformat.c
+@@ -75,15 +75,9 @@ struct stw_pf_depth_info
+ 
+ static const struct stw_pf_color_info
+ stw_pf_color[] = {
+-   /* no-alpha */
+-   { PIPE_FORMAT_B8G8R8X8_UNORM,     { 8,  8,  8,  0}, {16,  8,  0,  0} },
+-   { PIPE_FORMAT_X8R8G8B8_UNORM,     { 8,  8,  8,  0}, { 8, 16, 24,  0} },
+-   /* alpha */
+-   { PIPE_FORMAT_B8G8R8A8_UNORM,     { 8,  8,  8,  8}, {16,  8,  0, 24} },
+-   { PIPE_FORMAT_A8R8G8B8_UNORM,     { 8,  8,  8,  8}, { 8, 16, 24,  0} },
+-   /* HDR bit depths */
+-   { PIPE_FORMAT_R16G16B16A16_FLOAT, {16, 16, 16, 16}, { 0, 16, 32, 48 }},
+-   { PIPE_FORMAT_R10G10B10A2_UNORM,  {10, 10, 10,  2}, { 0, 10, 20, 30} },
++   /* Android's surfaces: red first, eight bits, nothing else for certain */
++   { PIPE_FORMAT_R8G8B8X8_UNORM,     { 8,  8,  8,  0}, { 0,  8, 16,  0} },
++   { PIPE_FORMAT_R8G8B8A8_UNORM,     { 8,  8,  8,  8}, { 0,  8, 16, 24} },
+ };
+ 
+ static const struct stw_pf_color_info

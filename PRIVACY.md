@@ -29,25 +29,27 @@ Medium has no server, no account of its own, no statistics, and sends [reports t
 
 ## Crash reports
 
-And other reports to the developer. All of them are off until you say yes. Medium for Mac and Windows shows once, after an update that changes them or in the introduction, exactly what each kind contains; since 1.7.0 they hold more, so everybody is asked again, and nothing new goes along before that; you choose each on its own, and can change it under Settings → Privacy at any time. Closing the question without an answer means no. Medium for Android knows only the first kind (Settings).
+And other reports to the developer. All of them are off until you say yes. Medium for Mac, Windows and Android asks once, in the introduction or after an update that changes what reports hold. You can allow all, allow none, or choose each kind on its own, and change it at any time (Mac and Windows: Settings → Privacy; Android: Settings).
+
+**From Mac and Windows 1.9.0 and Android 0.8.0 on, reports hold more than before, so everybody is asked again.** Nothing new goes along before that yes; leaving the question without an answer counts as no to everything new.
 
 | Kind | What is in it |
 | --- | --- |
-| Crashes of Medium | which error and where in the program, Medium's and the system's version, the Mac's or phone's model, the time. Since 1.7.0 also Medium's last steps from a fixed list, Medium's settings, chip, memory and free storage in rough steps; Mac: the version of Wine and DXMT; Windows: graphics chip and its driver's version |
-| When something doesn't work | what failed (a start, an installation, an update; on the Mac also when Medium hangs), the error code and message, and the same details as above. Mac: error lines of Wine and DXMT from the game's log, Medium's last steps from a fixed list, chip, memory, display rate, power and heat. Windows: the game's store |
+| Crashes of Medium | which error and where in the program, the versions of Medium and the system, the model, chip or processor, memory, free storage in rough steps, Medium's settings, its last steps from a fixed list, the time. Mac: also the versions of Wine and DXMT. Windows: also the graphics chip and its driver. Android: also the version of the Windows engine; the last crash is read from Android's own note about why the app ended |
+| Games, installations and downloads that fail | what failed (also when Medium hangs, or a game crashes on the phone), the error code and message, how long it took until then, error lines of the parts that translate the game (Wine, DXMT, DXVK, vkd3d-proton), and everything from the line above. Also display rate, power and heat; Mac and Windows: how much memory Medium uses, how long it has been open, how many displays there are and whether it fills the screen; Mac: the game's settings in Medium, whether it is a 32-bit or 64-bit game, its engine and anti-cheat; Windows: the game's store; Android: graphics chip and driver |
 | How smoothly games run (Mac) | after each round: frame rate, slowest 1 %, stutters, length, the game's settings in Medium, graphics interface, chip, memory, display rate, power and heat |
-| Which game it's about | name and Steam number along with the kinds above, only for games from Steam |
-| Random number | made at random after your yes, so that many reports from one Medium can be told from one report each from many. It is made from nothing about you or your computer, is deleted with a no, and can be renewed in Settings |
+| Name of the game | name and Steam number along with the kinds above, only for games from Steam |
+| Random number | made at random after your yes, so that many reports from one Medium can be told from one report each from many. It is made from nothing about you or your device, is deleted with a no, and can be renewed in Settings |
 
-- **Asked when it happens:** after a crash of Medium, a start or an installation that failed, Medium asks whether one report may go, if the kinds above do not cover it already. The question shows everything in the report; without a press on "Send" nothing leaves. After a crash the Mac edition reads the kind of error and the places in the code from the file macOS wrote about it; the Windows edition keeps the same in a file of its own until the next start. The question can be switched off in it or in Settings.
-- **A problem you report yourself** goes out when you press "Send Report", also when everything else is off. It holds what you chose and wrote, the name of a Steam game, its settings, last measurements and error lines, and the details about the computer from the table.
+- **Asked when it happens:** after a crash of Medium, a start or an installation that failed, Medium asks whether one report may go, if the kinds above do not cover it already. The question shows everything in the report; without a press on "Send" nothing leaves. On the phone the question stands on the screen a failed game leaves behind. After a crash the Mac edition reads the kind of error and the places in the code from the file macOS wrote about it; the Windows edition keeps the same in a file of its own until the next start. The question can be switched off in it or in Settings.
+- **A problem you report yourself** goes out when you press "Send Report", also when everything else is off. You choose what it is about (something looks wrong, a game doesn't run right, Medium hangs, something else). It holds what you chose and wrote, the name of a Steam game, its settings, last measurements and error lines, and the details about the device from the table.
 - **Never:** your name, your Steam account, passwords, folders, files, pictures of the screen. Quoted texts, paths, links, addresses and long numbers are taken out of messages before anything leaves.
 - **Where:** [Sentry](https://sentry.io), a service that collects error reports for developers, on servers in the EU. [Sentry keeps](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) errors for at most 90 days and measurements for 30.
 - **Who:** the developer of Medium. As with every request the server sees your IP address; it is not part of the report, and the projects are set not to keep it.
 
 ## The Android app
 
-The app talks to four places: your own Medium in the local network, Steam, CheapShark and GitHub. A fifth, Sentry, gets [crash reports](#crash-reports) only after you say yes.
+The app talks to four places: your own Medium in the local network, Steam, CheapShark and GitHub. A fifth, Sentry, gets [reports](#crash-reports) only after you say yes.
 
 - **Your computer.** Medium listens for phones (port 47630) only while one is paired or a pairing code is on the screen. Everything after the first
   greeting is encrypted with a key that only the two know; the greeting shows the phone's Medium id and a random number. No server lies in between. The phone gets your
@@ -63,6 +65,8 @@ The app talks to four places: your own Medium in the local network, Steam, Cheap
 - **Windows games on the phone** lie in the app's own folder, where other apps cannot read them. With "Put on this phone" the phone asks your computer for that
   one game's folder, encrypted like everything else; Medium hands out nothing outside of it. A game itself may use the internet, as on any computer. Deleting the
   app deletes the games and their saves.
+- **Your taste and your collections** (from 0.8.0 on) stay on the phone. For "For you" the app asks Steam for popular games with the kinds you like, such as "Puzzle"; Steam sees these words and your IP address, not that they are your answers.
+- **Controllers** are read by the app itself; nothing about them leaves the phone.
 - The pairing key lies in Android's Keystore; on the Mac in a file only your user can read, on Windows encrypted by Windows. "Disconnect" on the phone and
   "Remove" in Medium delete it.
 - No camera permission: the phone's own camera app reads the code. The clipboard is read only when you press "Paste code", and emptied afterwards. Bluetooth is only asked for when you turn the Bluetooth controller on.

@@ -17,7 +17,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 data class Price(val now: String, val before: String?, val off: Int, val ends: Long)
 data class Item(val app: Int, val name: String, val price: Price?, val free: Boolean, val soon: Boolean, val text: String, val by: String, val review: String, val good: Int, val shown: Boolean,
-                val cover: List<String>, val hero: List<String>, val header: List<String>)
+                val cover: List<String>, val hero: List<String>, val header: List<String>,
+                /** Steam's words for it, the most used first, how often each was given, and for how many players it is. */
+                val tags: List<Int> = emptyList(), val weights: List<Double> = emptyList(), val players: List<Int> = emptyList(), val reviews: Int = 0)
 data class Gift(val shop: String, val name: String, val picture: String?, val link: String, val before: String?, val ends: Long)
 
 /** Steam's public shop answers and CheapShark's list of giveaways: no account, no key. The Mac and the Windows edition ask the same. */
@@ -52,13 +54,22 @@ object Steam {
         val all = mutableListOf<Item>()
         for (part in ids.distinct().chunked(50)) {
             val input = JSONObject().put("ids", JSONArray(part.map { JSONObject().put("appid", it) })).put("context", JSONObject().put("language", lang).put("country_code", land).put("steam_realm", 1))
-                .put("data_request", JSONObject().put("include_basic_info", true).put("include_reviews", true).put("include_platforms", true).put("include_release", true).put("include_assets", true).put("include_all_purchase_options", true))
+                .put("data_request", wanted())
             val a = ask("https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=" + q(input.toString())) ?: return@withContext all.ifEmpty { null }
             all += parse(a)
         }
         if (known.size > 3000) known.clear()   // their pictures' places stay in Places
         all.forEach { known[it.app] = it }; withContext(Dispatchers.IO) { Places.keep(all) }
         all.sortedBy { ids.indexOf(it.app) }
+    }
+
+    private fun wanted() = JSONObject().put("include_tag_count", 12).put("include_basic_info", true).put("include_reviews", true).put("include_platforms", true).put("include_release", true).put("include_assets", true).put("include_all_purchase_options", true)
+
+    /** Well-liked games with one of Steam's words. */
+    suspend fun tagged(tag: Int) = kept("tag $tag", 240) {
+        val filters = JSONObject().put("released_only", true).put("type_filters", JSONObject().put("include_games", true)).put("tagids_must_match", JSONArray(listOf(JSONObject().put("tagids", JSONArray(listOf("$tag"))))))
+        val input = JSONObject().put("query", JSONObject().put("start", 0).put("count", 50).put("sort", 12).put("filters", filters)).put("context", JSONObject().put("language", lang).put("country_code", land).put("steam_realm", 1)).put("data_request", wanted())
+        ask("https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=" + q(input.toString()))?.let { a -> parse(a).also { all -> all.forEach { known[it.app] = it }; withContext(Dispatchers.IO) { Places.keep(all) } }.filter { it.shown }.ifEmpty { null } }
     }
 
     fun parse(answer: String): List<Item> {
@@ -73,12 +84,15 @@ object Steam {
             }
             val adult = o.optJSONArray("content_descriptorids")?.let { a -> (0 until a.length()).any { a.optInt(it) == 3 || a.optInt(it) == 4 } } == true
             val basic = o.optJSONObject("basic_info"); val review = o.optJSONObject("reviews")?.optJSONObject("summary_filtered")
+            val words = o.optJSONArray("tags")?.objects().orEmpty().map { it.optInt("tagid") to it.optDouble("weight", 1.0) }.filter { it.first > 0 }.sortedByDescending { it.second }
+            val players = o.optJSONObject("categories")?.optJSONArray("supported_player_categoryids")?.let { a -> (0 until a.length()).map { a.optInt(it) } }.orEmpty()
             val art = o.optJSONObject("assets"); val form = art?.text("asset_url_format")
             fun pictures(key: String, plain: String) = listOfNotNull(art?.text(key)?.let { f -> form?.let { "https://shared.fastly.steamstatic.com/store_item_assets/" + it.replace("\${FILENAME}", f) } }, "https://cdn.cloudflare.steamstatic.com/steam/apps/$app/$plain")
             Item(app, name, price, o.optBoolean("is_free"), o.optJSONObject("release")?.optBoolean("is_coming_soon") == true, android.text.Html.fromHtml(basic?.optString("short_description").orEmpty(), 0)?.toString().orEmpty(),
                 basic?.optJSONArray("developers")?.optJSONObject(0)?.optString("name").orEmpty(), review?.optString("review_score_label").orEmpty(), review?.optInt("percent_positive") ?: 0,
                 o.optInt("type") == 0 && !adult && o.optJSONObject("platforms")?.optBoolean("windows", true) != false,
-                pictures("library_capsule", "library_600x900.jpg"), pictures("library_hero", "library_hero.jpg"), pictures("header", "header.jpg"))
+                pictures("library_capsule", "library_600x900.jpg"), pictures("library_hero", "library_hero.jpg"), pictures("header", "header.jpg"),
+                words.map { it.first }, words.map { it.second }, players, review?.optInt("review_count") ?: 0)
         }
     }
 

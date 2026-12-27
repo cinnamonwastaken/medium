@@ -47,17 +47,20 @@ import kotlin.math.abs
 import kotlin.math.hypot
 
 /** Where everything lies, in pixels. The thumbs rest at the lower corners; `left`/`right` keep clear of the camera and round edges. */
-class PadPlan(val w: Float, val h: Float, left: Float, right: Float, val dp: Float) {
+class PadPlan(val w: Float, val h: Float, left: Float, right: Float, val dp: Float, over: Boolean = false) {
     private val k = (h / dp / 412f).coerceIn(0.72f, 1.15f) * dp
     val stick = 66 * k; val button = 31 * k; val cross = 27 * k; private val spread = 50 * k
     val ls = Offset(left + 128 * k, h * 0.6f); val abxy = Offset(w - right - 128 * k, h * 0.57f)
     val pad = Offset(left + 300 * k, h * 0.755f); val rs = Offset(w - right - 300 * k, h * 0.74f)
-    private val small = 21 * k
+    private val small = (if (over) 18 else 21) * k
+    /** Over a game the middle stays free: the small keys go to the upper edge. */
+    private val mid = if (over) 20 * dp + 26 * k else h * 0.3f
+    val guide = Offset(w / 2, mid)
     data class Key(val bit: Int, val at: Offset, val r: Float, val name: String, val icon: String? = null)
     val keys = listOf(
         Key(Btn.Y, abxy + Offset(0f, -spread), button, "Y"), Key(Btn.A, abxy + Offset(0f, spread), button, "A"), Key(Btn.X, abxy + Offset(-spread, 0f), button, "X"), Key(Btn.B, abxy + Offset(spread, 0f), button, "B"),
         Key(Btn.UP, pad + Offset(0f, -cross * 1.5f), cross, "", "up"), Key(Btn.DOWN, pad + Offset(0f, cross * 1.5f), cross, "", "down"), Key(Btn.LEFT, pad + Offset(-cross * 1.5f, 0f), cross, "", "left"), Key(Btn.RIGHT, pad + Offset(cross * 1.5f, 0f), cross, "", "right"),
-        Key(Btn.BACK, Offset(w / 2 - 74 * k, h * 0.3f), small, "", "macwindow.on.rectangle"), Key(Btn.GUIDE, Offset(w / 2, h * 0.3f), small * 1.2f, "", "house"), Key(Btn.START, Offset(w / 2 + 74 * k, h * 0.3f), small, "", "line.3.horizontal"))
+        Key(Btn.BACK, Offset(w / 2 - (if (over) 60 else 74) * k, mid), small, "", "macwindow.on.rectangle"), Key(Btn.GUIDE, guide, small * 1.2f, "", "house"), Key(Btn.START, Offset(w / 2 + (if (over) 60 else 74) * k, mid), small, "", "line.3.horizontal"))
     data class Bar(val bit: Int, val box: Rect, val name: String)
     private val top = 20 * dp; private val bw = 104 * k; private val bh = 52 * k; private val gap = 12 * k
     val LT = 1 shl 20; val RT = 1 shl 21
@@ -106,6 +109,7 @@ class Fingers {
         if (f.stick != 0 && !f.moved && now - f.since < 230) { val b = if (f.stick < 0) Btn.LS else Btn.RS; click = click or b; later.postDelayed({ click = click and b.inv(); renew(plan) }, 110) }
         renew(plan)
     }
+    fun has(id: PointerId) = id in held
     fun clear() { held.clear(); click = 0; pressed = 0; left = null; right = null; state = PadState() }
 
     private fun renew(plan: PadPlan) {
@@ -223,7 +227,9 @@ object RealPad {
         KeyEvent.KEYCODE_BUTTON_THUMBL to Btn.LS, KeyEvent.KEYCODE_BUTTON_THUMBR to Btn.RS, KeyEvent.KEYCODE_BUTTON_START to Btn.START, KeyEvent.KEYCODE_BUTTON_SELECT to Btn.BACK, KeyEvent.KEYCODE_BUTTON_MODE to Btn.GUIDE,
         KeyEvent.KEYCODE_DPAD_UP to Btn.UP, KeyEvent.KEYCODE_DPAD_DOWN to Btn.DOWN, KeyEvent.KEYCODE_DPAD_LEFT to Btn.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Btn.RIGHT)
     private fun with(s: PadState) = if (state == PadState()) s else PadState(s.buttons or state.buttons, maxOf(s.lt, state.lt), maxOf(s.rt, state.rt), s.lx + state.lx, s.ly + state.ly, s.rx + state.rx, s.ry + state.ry)
-    fun send() { val all = with(touch); if (Hid.connected != null) Hid.send(all) else Link.Pad.set(all) }
+    /** In a Windows game on this phone the controller belongs to that game. */
+    var to: ((PadState) -> Unit)? = null
+    fun send() { val all = with(touch); val game = to; if (game != null) game(all) else if (Hid.connected != null) Hid.send(all) else Link.Pad.set(all) }
     fun key(e: KeyEvent): Boolean {
         val b = keys[e.keyCode] ?: return false
         if (e.source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD && e.source and InputDevice.SOURCE_DPAD != InputDevice.SOURCE_DPAD) return false

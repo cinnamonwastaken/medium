@@ -253,10 +253,17 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     public boolean dispatchKeyEvent( KeyEvent event )
     {
         int code = event.getKeyCode();
+        if (desktop_window != null && glass != null && !glass.getMenu() && glass.controller( event )) return true;
         if (code == KeyEvent.KEYCODE_BACK || event.isSystem() || desktop_window == null || glass == null || glass.getMenu()) return super.dispatchKeyEvent( event );
         if ((event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) == 0) glass.getTouch().stepAside();
         if (event.getAction() == KeyEvent.ACTION_MULTIPLE) return super.dispatchKeyEvent( event );
         return wine_keyboard_event( desktop_window.hwnd, event.getAction(), code, event.getMetaState() ) || super.dispatchKeyEvent( event );
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent( MotionEvent event )
+    {
+        return desktop_window != null && glass != null && !glass.getMenu() && glass.controller( event ) || super.dispatchGenericMotionEvent( event );
     }
 
     // The frames the games note down (struct frame_times in wineandroid.drv)
@@ -333,13 +340,17 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
         env.put( "WINEANDROIDDATA", new File( engine( c ), "share/wine" ).toString() );
         env.put( "WINESERVER", own + "/libwineserver.so" );
         env.put( "LD_LIBRARY_PATH", lib + ":" + own );
-        env.put( "WINEDEBUG", "-all" );
-        env.put( "WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,d3d12,d3d12core,dxgi=n,b;winemenubuilder.exe=d" );  // DXVK and vkd3d-proton first
+        env.put( "WINEDEBUG", "-all,err+module" );  // names missing files; read when a game fails
+        env.put( "WINEDLLOVERRIDES", "d3d8,d3d9,d3d10core,d3d11,d3d12,d3d12core,dxgi,opengl32,xinput1_1,xinput1_2,xinput1_3,xinput1_4,xinput9_1_0=n,b;winemenubuilder.exe=d" );  // DXVK, vkd3d-proton and Zink first
         env.put( "VKD3D_DEBUG", "err" );
         env.put( "VKD3D_LOG_FILE", app.medium.companion.Windows.LOG12 );  // read after a game that never showed a picture
         String locale = Locale.getDefault().getLanguage() + "_" + Locale.getDefault().getCountry() + ".UTF-8";
         env.put( "LC_ALL", locale );
         env.put( "LANG", locale );
+        // Test copies only: one NAME=value per line changes what is logged.
+        if (( c.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE ) != 0)
+            try { for (String l : java.nio.file.Files.readAllLines( new File( c.getFilesDir(), "env" ).toPath() )) { int i = l.indexOf( '=' ); if (i > 0) env.put( l.substring( 0, i ), l.substring( i + 1 )); } }
+            catch (java.io.IOException e) { /* none */ }
         return env;
     }
 
@@ -355,6 +366,8 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             desktopWidth = Math.round( (float)desktopHeight * wide / high / 8 ) * 8;
             String[] more = getIntent().getStringArrayExtra( EXTRA_ENVIRONMENT );
             if (more != null) for (String e : more) { int i = e.indexOf( '=' ); if (i > 0) env.put( e.substring( 0, i ), e.substring( i + 1 )); }
+            app.medium.companion.Here.INSTANCE.check( this, getIntent().getStringExtra( EXTRA_PROGRAM ));
+            app.medium.companion.Step.Companion.note( app.medium.companion.Step.Prepares );
             app.medium.companion.Windows.INSTANCE.prepare( this, env, text -> { glass.setWaiting( text ); return kotlin.Unit.INSTANCE; } );
             glass.setWaiting( app.medium.companion.ShelfKt.t( "Starting the game", "Das Spiel startet" ));
             openFrames( env );
@@ -381,21 +394,38 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             wine.environment().putAll( env );  // Java hands on a copy made before setenv
             process = wine.start();
             began = System.currentTimeMillis();
+            app.medium.companion.Step.Companion.note( app.medium.companion.Step.Starts );
             playing = true;
             uiHandler.postDelayed( this::freeze, 1500 );  // the player left while it was being prepared
             int code = process.waitFor();
             playing = false;
             Log.i( LOGTAG, "Wine's first process ended with " + code );
             if (ending) return;
+            long seconds = (System.currentTimeMillis() - began) / 1000;
             String missing = frames.getLong( 8 ) > 3 ? null : app.medium.companion.Windows.INSTANCE.missing( this );
-            if (missing != null) glass.setTrouble( missing );
+            if (missing != null) { glass.setTrouble( missing ); glass.failed( "The graphics driver lacks something a game needs", code, null, missing, seconds, true ); }
+            // A crash, early or late: the player is told, and can send a report. (The window of Wine's debugger counts as shown.)
+            else if (glass.crashed())
+            {
+                boolean early = seconds < 30;
+                glass.failed( early ? "A Windows game crashed while it was starting" : "A Windows game crashed", code, null, null, seconds, true );
+                glass.setTrouble( early ? app.medium.companion.ShelfKt.t( "The game crashed while it was starting.", "Das Spiel ist beim Starten abgestürzt." )
+                    : app.medium.companion.ShelfKt.t( "The game crashed.", "Das Spiel ist abgestürzt." ));
+            }
+            // Its own window, but never a picture: a game that shows an error message of its own ends like this. A plain Windows program may too, so it is a question.
+            else if (shown && frames.getLong( 8 ) <= 3 && seconds < 90)
+            {
+                glass.failed( "A Windows game ended without drawing anything", code, null, null, seconds, true );
+                glass.setTrouble( app.medium.companion.ShelfKt.t( "The game has ended. If it showed an error, a report helps.", "Das Spiel ist zu Ende. Falls es einen Fehler gezeigt hat, hilft ein Bericht." ));
+            }
             else if (shown) runOnUiThread( this::end );
-            else glass.setTrouble( app.medium.companion.ShelfKt.t( "The game ended right after it started.", "Das Spiel ist gleich nach dem Start wieder ausgegangen." ));
+            else { glass.failed( "A Windows game ended right after it started", code, null, null, seconds, true ); glass.setTrouble( app.medium.companion.ShelfKt.t( "The game ended right after it started.", "Das Spiel ist gleich nach dem Start wieder ausgegangen." )); }
         }
         catch ( Throwable e )
         {
             Log.e( LOGTAG, "Wine did not start", e );
             if (ending) return;
+            if (!( e instanceof app.medium.companion.Here.Trouble )) glass.failed( "Windows did not start on the phone", 0, e, null, 0, true );
             glass.setTrouble( e instanceof app.medium.companion.Here.Trouble ? e.getMessage()
                 : app.medium.companion.ShelfKt.t( "Windows did not start. Try it once more.", "Windows ist nicht gestartet. Versuch es noch einmal." ));
         }

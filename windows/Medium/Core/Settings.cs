@@ -77,7 +77,7 @@ public sealed class Settings
     /// <summary>Said yes to what reports hold since 1.7.0. A yes from before does not cover it.</summary>
     public bool ReportMore { get; set; }
     /// <summary>Whoever once said no is not asked again.</summary>
-    [System.Text.Json.Serialization.JsonIgnore] public bool ReportsAnswered => ReportWords >= 2;
+    [System.Text.Json.Serialization.JsonIgnore] public bool ReportsAnswered => ReportWords >= Reports.Words;
     /// <summary>After a crash or a start that failed, ask whether this one report may go.</summary>
     public bool AskAfterTrouble { get; set; } = true;
     /// <summary>What was asked about, and when: the same thing not twice a day.</summary>

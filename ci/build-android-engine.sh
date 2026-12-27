@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Windows for the phone: Wine for Android with FEX, DXVK and vkd3d-proton, packed for Medium's Android app.   ci/build-android-engine.sh [--only pack]
+# Windows for the phone: Wine for Android with FEX, DXVK, vkd3d-proton and Mesa's Zink, packed for Medium's Android app.   ci/build-android-engine.sh [--only pack]
 # → build/android-engine/{engine.pack,engine.version,Licenses-engine.txt} and Wine's two programs in android/app/src/main/jniLibs.
 # Needs ci/build-runtime.sh's output (llvm-mingw, Wine's own tools, FEX' DLLs), the NDK in build/android-runtime/ndk and the FreeType source in
-# build/android-runtime/src/freetype-2.14.1. Nothing is downloaded except the three git checkouts.
+# build/android-runtime/src/freetype-2.14.1. Nothing is downloaded except the four git checkouts.
 # The parts were built one by one with these settings; the whole script has only been run with --only pack so far.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; . "$ROOT/ci/runtime.lock"
@@ -17,7 +17,7 @@ if [ "${1:-}" != "--only" ]; then
     -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DCMAKE_INSTALL_PREFIX="$R/deps"
   ninja -C "$R/obj/freetype" install
   # Wine with Medium's changes for Android.
-  if [ ! -d "$R/src/wine" ]; then git clone -q --depth 1 -b "$WINE_TAG" "$WINE_REPO" "$R/src/wine"; for p in "$ROOT"/patches/wine/000[23]-android-*.patch; do git -C "$R/src/wine" apply "$p"; done; fi
+  if [ ! -d "$R/src/wine" ]; then git clone -q --depth 1 -b "$WINE_TAG" "$WINE_REPO" "$R/src/wine"; for p in "$ROOT"/patches/wine/000[234]-android-*.patch; do git -C "$R/src/wine" apply "$p"; done; fi
   mkdir -p "$R/obj/wine"
   ( cd "$R/obj/wine"
     export CC="$NB/aarch64-linux-android$API-clang" CXX="$NB/aarch64-linux-android$API-clang++" AR="$NB/llvm-ar" RANLIB="$NB/llvm-ranlib" STRIP="$NB/llvm-strip" READELF="$NB/llvm-readelf" OBJDUMP="$NB/llvm-objdump"
@@ -37,6 +37,15 @@ if [ "${1:-}" != "--only" ]; then
     [ -d "$R/obj/$2" ] || meson setup "$R/obj/$2" "$R/src/vkd3d-proton" --cross-file "$ROOT/patches/vkd3d-proton/build-$1.txt" --buildtype release --strip -Denable_tests=false --prefix "$R/obj/$2/install"
     ninja -C "$R/obj/$2" install; cp "$R/obj/$2"/install/bin/*.dll "$L/wine/dxvk/$3/"
   done
+  # OpenGL: Mesa's Zink (OpenGL on Vulkan) with Medium's changes. Only 64-bit: in 32-bit programs phones' drivers cannot place graphics memory low enough.
+  # x86-64 and not ARM64EC: Mesa takes ARM64EC for a PC there and uses instructions it does not have.
+  if [ ! -d "$R/src/mesa" ]; then git clone -q --depth 1 -b "$MESA_TAG" "$MESA_REPO" "$R/src/mesa"; for p in "$ROOT"/patches/mesa/*.patch; do git -C "$R/src/mesa" apply "$p"; done; fi
+  export PATH="$RT/tools/py/bin:$PATH"
+  [ -d "$R/obj/zink" ] || meson setup "$R/obj/zink" "$R/src/mesa" --cross-file "$ROOT/patches/mesa/build-x86_64.txt" --buildtype release --strip --prefer-static --prefix "$R/obj/zink/install" \
+    -Dplatforms=windows -Dgallium-drivers=zink -Dvulkan-drivers= -Dllvm=disabled -Dopengl=true -Dgles1=disabled -Dgles2=disabled -Degl=disabled -Dglx=disabled -Dgbm=disabled -Dzlib=disabled -Dzstd=disabled -Dvideo-codecs= -Dbuild-tests=false
+  ninja -C "$R/obj/zink" install; cp "$R/obj/zink/install/bin/"{opengl32,libgallium_wgl}.dll "$L/wine/dxvk/x64/"; "$MW/llvm-strip" "$L/wine/dxvk/x64/"{opengl32,libgallium_wgl}.dll
+  # Controllers: Medium's own XInput, fed by the touch controls or a real controller.
+  MEDIUM_MINGW_BIN="$MW" "$ROOT/rosetta/xinput/build.sh" --phone "$L/wine/dxvk"
   W="$R/obj/wine-out"
   mkdir -p "$L/wine" "$E/share/wine"; cp -R "$W/lib/wine/"{aarch64-unix,aarch64-windows,i386-windows} "$L/wine/"; cp -R "$W/share/wine/"{nls,fonts,winmd,wine.inf} "$E/share/wine/"
   cp "$R/deps/lib/libfreetype.so" "$L/"; find "$L" -name '*.a' -delete
@@ -51,8 +60,9 @@ fi
 [ -s "$L/wine/aarch64-windows/xtajit64.dll" ] || { echo "no engine in $E: run without --only pack first" >&2; exit 1; }
 mkdir -p "$OUT"
 {
-  for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 and 0003 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
-           "DXVK 3.2.1|$R/src/dxvk/LICENSE" "vkd3d-proton (LGPL-2.1-or-later; source: $VKD3D_TAG with patches/vkd3d-proton from Medium's repository)|$R/src/vkd3d-proton/LICENSE" "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
+  for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 to 0004 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
+           "DXVK 3.2.1|$R/src/dxvk/LICENSE" "vkd3d-proton (LGPL-2.1-or-later; source: $VKD3D_TAG with patches/vkd3d-proton from Medium's repository)|$R/src/vkd3d-proton/LICENSE" "Mesa, for OpenGL ($MESA_TAG, MIT and other free licences)|$R/src/mesa/docs/license.rst" "Mesa: MIT|$R/src/mesa/licenses/MIT" "Mesa: SGI-B-2.0|$R/src/mesa/licenses/SGI-B-2.0" \
+           "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
     [ -s "${p#*|}" ] || { echo "licence missing: ${p#*|}" >&2; exit 1; }; printf '%s\n\n' "${p%%|*}"; cat "${p#*|}"; printf '\n\n\n'
   done
   find "$RT/src/fex/External" -maxdepth 3 -type f \( -iname 'LICENSE*' -o -iname 'COPYING*' \) | sort | while read -r f; do printf 'Used in FEX: %s\n\n' "$(basename "$(dirname "$f")")"; cat "$f"; printf '\n\n\n'; done

@@ -380,14 +380,9 @@ struct WelcomeView: View {
             ScrollView {
                 Question(title: ReportFact.title, text: ReportFact.sentry, linked: true) {
                     VStack(alignment: .leading, spacing: 22) {
-                        ReportPage(chosen: $reports)
-                        HStack(spacing: 10) {
-                            Button(reports.count == ReportKind.allCases.count ? "Nichts" : "Alles") { reports = reports.count == ReportKind.allCases.count ? [] : Set(ReportKind.allCases) }
-                            Button("Datenschutz bei Sentry") { NSWorkspace.shared.open(URL(string: "https://sentry.io/privacy/")!) }
-                        }
-                        .buttonStyle(SoftButtonStyle())
+                        ReportPage(chosen: $reports) { reports = $0 }
                     }
-                    .frame(maxWidth: 900)
+                    .frame(maxWidth: 640)
                 }
                 .padding(.horizontal, 14).padding(.bottom, 24)
             }
@@ -446,6 +441,9 @@ struct WelcomeView: View {
             .frame(maxWidth: 420, alignment: .leading)
             .padding(.top, 24)
             .modifier(Greeted(greeted > 2)).modifier(PagePart(2))
+            Text("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, melde es über die Flagge oben rechts. Ich sehe es mir so bald wie möglich an.")
+                .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 460, alignment: .leading).padding(.top, 34)
+                .modifier(Greeted(greeted > 2)).modifier(PagePart(2))
         }
         .onAppear { if greeted > 3 { typing = true } }
     }
@@ -698,7 +696,7 @@ private struct PassingCovers: NSViewRepresentable {
             row.sublayers = (0..<2).flatMap { turn in
                 pictures.enumerated().map { i, p in
                     let l = CALayer()
-                    l.frame = CGRect(x: length * CGFloat(turn) + step * CGFloat(i), y: bounds.midY - h / 2, width: w, height: h)
+                    l.frame = CGRect(x: length * CGFloat(turn) + step * CGFloat(i), y: bounds.height - max(bounds.height * 0.6, 400) - h, width: w, height: h)   // below the words, cut off by the window
                     l.contents = SharedPixels.contents(p); l.contentsGravity = .resizeAspectFill
                     l.masksToBounds = true; l.cornerRadius = 14; l.cornerCurve = .continuous
                     return l

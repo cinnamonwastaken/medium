@@ -1,6 +1,9 @@
 package app.medium.companion
 
-import org.junit.Assert.assertEquals
+import io.sentry.SentryEvent
+import io.sentry.protocol.Message
+import io.sentry.protocol.User
+import org.junit.Assert.*
 import org.junit.Test
 
 class ReportsTest {
@@ -12,5 +15,36 @@ class ReportsTest {
             "mail ann@example.com, id 76561198000000000" to "mail <address> id <number>",
             "Index 7 out of bounds for length 3" to "Index 7 out of bounds for length 3")) assertEquals(to, Reports.clean(from))
         assertEquals(null, Reports.clean(null)); assertEquals(300, Reports.clean("a b ".repeat(200))!!.length)
+    }
+
+    /** Reports hold something new? Then raise `Reports.Words`, so that everybody is asked again, and change this line with it. */
+    @Test fun moreInReportsMeansAskingAgain() = assertEquals("3 error place code app steam log after steps gpu driver hz power heat model cpu ram free versions engine settings number",
+        "${Reports.Words} " + Reports.names.joinToString(" ") { it.first })
+
+    @Test fun onlyWhatIsListedLeaves() {
+        val e = Reports.event(Draft("A Windows game ended", mapOf("kind" to "problem", "gpu" to "Adreno", "owner" to "Ann", "steam" to "620 x"), mapOf("log" to listOf("err: C:\\Users\\Ann"), "secret" to listOf("x")))).apply {
+            user = User().apply { email = "ann@example.com" }; serverName = "phone"; setExtra("a", "b") }
+        val s = Reports.strip(e, "n1")!!
+        assertEquals(mapOf("kind" to "problem", "gpu" to "Adreno", "steam" to "620"), s.tags); assertEquals(mapOf("log" to listOf("err: <path>")), s.contexts["medium"])
+        assertEquals("n1", s.user!!.id); assertNull(s.user!!.email); assertNull(s.serverName); assertTrue(s.extras.isNullOrEmpty()); assertEquals("A Windows game ended", s.message!!.message)
+        // Not Medium's own: its words go, and a crash gets only what is handed to it.
+        val c = Reports.strip(SentryEvent().apply { message = Message().apply { message = "secret" }; setTag("app", "x") }, null, Draft("", mapOf("ram" to "12 GB")))!!
+        assertNull(c.message); assertNull(c.user); assertEquals("12 GB", c.tags!!["ram"])
+    }
+
+    @Test fun answersAreKept() {
+        val s = Reports.Said(setOf(Reports.Kind.Problems, Reports.Kind.Number), 3, "abc", false); assertEquals(s, Reports.Said.of(s.text())); assertEquals(Reports.Said(), Reports.Said.of(""))
+        assertEquals(listOf("Starts, 5 s before"), Step.told(listOf("1000 Starts", "2000 Somebody", "x"), 6000))
+    }
+
+    @Test fun writtenReportsHaveNoTrace() {
+        val e = SentryEvent().apply { setTag("kind", "byhand"); threads = listOf(io.sentry.protocol.SentryThread()) }
+        assertTrue(Reports.strip(e)!!.threads.isNullOrEmpty())
+    }
+
+    @Test fun errorLines() {
+        val log = "0024:err:module:import_dll Library a.dll not found\n0024:err:module:import_dll Library a.dll not found\ninfo:  hello\nerr:   readMonitorEdidFromKey: Failed to get EDID reg key size\nwine: Unhandled page fault on read access to 0000000000000010\nerr:steam:x secret"
+        assertEquals(listOf("err:module:import_dll Library a.dll not found", "wine: Unhandled page fault on read access to 0x10"), Reports.errors(log))
+        assertEquals("0800.78", Chip.driver("OpenGL ES 3.2 V@0800.78 (GIT@abc)")); assertEquals("v1.r38p1", Chip.driver("OpenGL ES 3.2 v1.r38p1-01eac0"))
     }
 }

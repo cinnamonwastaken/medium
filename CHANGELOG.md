@@ -2,6 +2,15 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.9.0 (2026-12-27)
+
+- **Report a problem**: Something looks wrong or doesn’t work? The flag at the top sends it straight to the developer. Medium is still a beta, and this is how it gets better.
+- **A clearer question about reports**: Allow all, allow none or choose each kind yourself, and see what a report looks like when it arrives. Reports now hold more details, so Medium asks everybody again.
+- **On the phone: a familiar controller**: Medium for Android 0.8.0 lays an Xbox controller over Windows games. It’s built for real controllers too, but that hasn’t been tried yet.
+- **On the phone: OpenGL, DirectX 12 and honest crashes**: 64-bit programs that draw with OpenGL or DirectX 12 now run on a real phone. When a game crashes, Medium now says so and offers a report instead of closing without a word.
+- **On the phone: collections and picks**: Your own collections, “What fits today?” and games picked for your taste are now in Medium for Android.
+- **Special thanks**: Settings, Privacy now names the people whose work Medium stands on.
+
 ## 1.8.0 (2026-12-27)
 
 - **Riot and many more launchers**: On Windows, League of Legends, VALORANT and games from Battle.net, Ubisoft Connect, the EA app, Rockstar, Xbox, Amazon, Roblox and Wargaming join your library by themselves.

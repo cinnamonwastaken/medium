@@ -32,6 +32,8 @@ struct SheetFrame<Content: View, Footer: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // Without a title the content begins at the top, beside the way out.
+            if title.isEmpty { Color.clear.frame(height: 28) } else {
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.ui(24, .bold)).lineLimit(2).accessibilityAddTraits(.isHeader)
@@ -43,6 +45,7 @@ struct SheetFrame<Content: View, Footer: View>: View {
                 SheetCloseButton(back: back) { if let leave { leave() } else { dismiss() } }
             }
             .padding(.horizontal, 32).padding(.top, 28).padding(.bottom, 20)
+            }
             if height == nil {
                 rows.padding(.bottom, 24)
             } else {
@@ -69,6 +72,9 @@ struct SheetFrame<Content: View, Footer: View>: View {
             }
         }
         .font(.ui(14))
+        .overlay(alignment: .topTrailing) {
+            if title.isEmpty { SheetCloseButton(back: back) { if let leave { leave() } else { dismiss() } }.padding(.top, 28).padding(.trailing, 32) }
+        }
         .frame(width: width, height: height)
         .fixedSize(horizontal: false, vertical: height == nil)
         .startsWithKeys(title)

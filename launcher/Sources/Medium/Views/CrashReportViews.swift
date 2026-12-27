@@ -1,37 +1,35 @@
 import SwiftUI
 
-/// What Medium may report, each kind with a yes of its own. Asked once, later under Settings → Privacy.
+/// May Medium send reports? The two answers for everything first, then each kind by itself, and on wish what a report looks like at the developer's.
+/// The same order and words stand in android's ReportViews.kt and windows/Medium/UI/UpdateViews.cs. Asked once, later under Settings → Privacy.
 struct CrashReportSheet: View {
     /// Opened from the settings: then it changes a choice instead of asking for one.
     var changes = false
     @Environment(\.dismiss) private var dismiss
-    @State private var chosen = Set(ReportKind.allCases.filter(\.isOn))
+    @State private var chosen: Set<ReportKind>
+    private let before: Set<ReportKind>
     @State private var room = Self.height
     private static var height: CGFloat { (FullScreen.shared.window ?? NSApp.mainWindow)?.frame.height ?? 900 }
+    init(changes: Bool = false) {
+        self.changes = changes
+        before = changes ? Set(ReportKind.allCases.filter(\.isOn)) : []
+        _chosen = State(initialValue: before)
+    }
 
     var body: some View {
-        // A smaller window gets smaller marks; in a very small one the middle scrolls and the answers stay in sight.
-        SheetFrame("", width: 980, height: room < 780 ? room - 40 : nil) {
+        // In a small window the middle scrolls and the answers stay in sight.
+        SheetFrame("", width: 640, height: room < 960 ? min(room - 40, chosen == before ? 792 : 860) : nil, showsFooter: chosen != before) {
             VStack(spacing: 0) {
-                LinkPicture(size: room < 850 ? 64 : 92, named: true)
-                Text(ReportFact.title).font(.ui(32, .bold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader).padding(.top, room < 850 ? 12 : 20)
+                LinkPicture(size: 60, named: true)
+                Text(ReportFact.title).font(.ui(30, .bold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader).padding(.top, 16)
                 Text(ReportFact.sentry).font(.ui(15)).foregroundStyle(QuietStyle()).multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 800).padding(.top, 8)
-                ReportPage(chosen: $chosen).padding(.top, room < 850 ? 22 : 30)
+                    .fixedSize(horizontal: false, vertical: true).padding(.top, 6)
+                ReportPage(chosen: $chosen, answer: answer).padding(.top, 22)
             }
             .frame(maxWidth: .infinity)
-            .padding(.top, room < 780 ? 0 : -44)   // beside the way out, not below it
         } footer: {
-            Button("Datenschutz bei Sentry") { NSWorkspace.shared.open(URL(string: "https://sentry.io/privacy/")!) }.buttonStyle(SoftButtonStyle())
-            Spacer(minLength: 0)
-            if changes {
-                Button("Sichern") { answer(chosen) }.buttonStyle(PrimaryCapsuleButtonStyle())
-            } else {
-                // Yes and no look the same: nobody is to be led to a yes. White comes only with a choice of one's own.
-                Button("Nicht erlauben") { answer([]) }.buttonStyle(SoftButtonStyle())
-                if chosen.isEmpty { Button("Alles erlauben") { answer(Set(ReportKind.allCases)) }.buttonStyle(SoftButtonStyle()) }
-                else { Button("Auswahl erlauben") { answer(chosen) }.buttonStyle(PrimaryCapsuleButtonStyle()) }
-            }
+            // Only once something was chosen by hand.
+            Button(chosen.isEmpty ? "Sichern" : "Auswahl erlauben") { answer(chosen) }.buttonStyle(PrimaryCapsuleButtonStyle())
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResizeNotification)) { _ in if room != Self.height { room = Self.height } }
         .onDisappear { if !changes, !CrashReports.wasAsked { CrashReports.choose(Set(ReportKind.allCases.filter(\.isOn)), answered: false) } }   // left without an answer: nothing new is on
@@ -40,17 +38,32 @@ struct CrashReportSheet: View {
     private func answer(_ kinds: Set<ReportKind>) { CrashReports.choose(kinds); dismiss() }
 }
 
-/// What holds whatever is chosen. The same words stand in windows/Medium/UI/UpdateViews.cs and PRIVACY.md.
+/// What holds whatever is chosen. The same words stand in windows/Medium/UI/UpdateViews.cs, android's ReportViews.kt and PRIVACY.md.
 struct ReportFact: Identifiable {
-    var symbol: String, title: String, text: String
+    var symbol: String, text: String
     var id: String { symbol }
-    static var title: String { L("Darf Medium Daten an Sentry senden?") }
-    static var sentry: String { L("Medium kann Berichte über Fehler und Leistung an Sentry senden. Sentry ist ein eigenständiges Unternehmen, das sie für den Entwickler von Medium speichert. Sie dienen nur dazu, Probleme zu finden und zu beheben. Ohne deine Einwilligung wird nichts gesendet.") }
+    static var title: String { L("Darf Medium Fehlerberichte senden?") }
+    static var sentry: String { L("Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet.") }
     static var all: [ReportFact] {
-        [ReportFact(symbol: "lock.fill", title: L("Nie dabei"), text: L("Dein Name, dein Steam-Konto, Passwörter, Ordner, Dateien, Bilder und andere Aktivitäten auf dem Mac.")),
-         ReportFact(symbol: "globe", title: L("Wo es liegt"), text: L("Auf Servern von Sentry in der EU, höchstens 90 Tage. Medium selbst hat keinen Server.")),
-         ReportFact(symbol: "person", title: L("Wer es sieht"), text: L("Der Entwickler von Medium. Beim Senden sieht Sentry technisch bedingt die IP-Adresse. Sie ist nicht Teil des Berichts.")),
-         ReportFact(symbol: "arrow.counterclockwise", title: L("Du kannst es ändern"), text: L("Jederzeit unter Einstellungen → Datenschutz. Nach dem Ausschalten wird nichts mehr gesendet."))]
+        [ReportFact(symbol: "lock.fill", text: L("Nie dein Name, Konto, Passwörter oder Dateien.")),
+         ReportFact(symbol: "globe", text: L("Liegt bei Sentry, einem eigenen Unternehmen, in der EU, höchstens 90 Tage. Nur der Entwickler von Medium liest es.")),
+         ReportFact(symbol: "arrow.counterclockwise", text: L("Du kannst es jederzeit unter Einstellungen → Datenschutz ändern."))]
+    }
+}
+
+/// Everything in one report, line by line.
+struct ReportLines: View {
+    var draft: ReportDraft
+    var body: some View {
+        Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 9) {
+            ForEach(Array(draft.lines.enumerated()), id: \.offset) { _, line in
+                GridRow {
+                    Text(verbatim: line.name).foregroundStyle(QuietStyle()).frame(width: 160, alignment: .leading)
+                    Text(verbatim: line.text).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+                }
+            }
+        }
+        .font(.ui(13.5))
     }
 }
 
@@ -98,28 +111,43 @@ struct LinkPicture: View {
     }
 }
 
-/// The choice, and what becomes of it: in the pop-up and in the introduction.
+/// The choice: in the pop-up and in the introduction.
 struct ReportPage: View {
     @Binding var chosen: Set<ReportKind>
+    var answer: (Set<ReportKind>) -> Void
+    @State private var shows = false
+
     var body: some View {
-        HStack(alignment: .top, spacing: 48) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Was darf Medium schicken?").font(.ui(17, .semibold)).accessibilityAddTraits(.isHeader)
-                ForEach(ReportKind.allCases) { k in
-                    SettingsToggle(title: k.title, text: k.text, isOn: Binding { chosen.contains(k) } set: { if $0 { chosen.insert(k) } else { chosen.remove(k) } })
-                }
+        VStack(alignment: .leading, spacing: 14) {
+            // Yes and no look the same: nobody is to be led to a yes.
+            HStack(spacing: 12) {
+                Button { answer(Set(ReportKind.allCases)) } label: { Text("Alles erlauben") }
+                Button { answer([]) } label: { Text("Nicht erlauben") }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 22) {
+            .buttonStyle(SoftButtonStyle(wide: true))
+            Text("Oder wähle selbst").font(.ui(17, .semibold)).accessibilityAddTraits(.isHeader).padding(.top, 8)
+            ForEach(ReportKind.allCases) { k in
+                SettingsToggle(title: k.title, text: k.text, isOn: Binding { chosen.contains(k) } set: { if $0 { chosen.insert(k) } else { chosen.remove(k) } })
+            }
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(ReportFact.all) { f in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Label { Text(f.title) } icon: { Icon(f.symbol) }.font(.ui(15, .semibold)).accessibilityAddTraits(.isHeader)
-                        Text(f.text).font(.ui(13.5)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
-                    }
+                    Label { Text(f.text).fixedSize(horizontal: false, vertical: true) } icon: { Icon(f.symbol).foregroundStyle(.white) }
                 }
             }
-            .frame(width: 330, alignment: .leading)
+            .font(.ui(13.5)).foregroundStyle(QuietStyle()).padding(.top, 6)
+            HStack(spacing: 10) {
+                Button(shows ? "Beispiel ausblenden" : "So sieht ein Bericht aus") { withAnimation(.smooth(duration: 0.25)) { shows.toggle() } }
+                Button("Datenschutz bei Sentry") { NSWorkspace.shared.open(URL(string: "https://sentry.io/privacy/")!) }
+            }
+            .buttonStyle(SoftButtonStyle()).padding(.top, 2)
+            if shows {
+                Text("Das ist alles, was beim Entwickler ankommt, hier von deinem Mac. Nur was passiert ist, ist ausgedacht.").font(.ui(13.5)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                ScrollView { ReportLines(draft: Reports.example(chosen)).padding(18) }
+                    .frame(height: 260).background(.black.opacity(0.28), in: .rect(cornerRadius: 18, style: .continuous))
+                Text("Beim Senden sieht Sentry technisch bedingt deine IP-Adresse. Sie steht nicht im Bericht.").font(.ui(13.5)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -141,7 +169,40 @@ struct PrivacySettings: View {
                     Button("Ansehen") { NSWorkspace.shared.open(URL(string: "https://github.com/cinnamonwastaken/medium/blob/main/PRIVACY.md")!) }.buttonStyle(SoftButtonStyle())
                 }
             }
+            SpecialThanks()
         }
+    }
+}
+
+/// The people behind the parts Medium stands on. The same names stand in windows/Medium/Pages/SettingsPage.cs, android's Pages.kt and README.md; everything in full in CREDITS.md.
+struct SpecialThanks: View {
+    static var all: [(what: String, who: String)] {
+        [
+            (L("Windows-Spiele"), L("Wine und seine Autoren, Wine Staging, Ken Thomases, Gcenx")),
+            (L("Grafik"), L("Feifan He (DXMT), Philip Rebohle, Joshua Ashton und Robin Kertels (DXVK), Hans-Kristian Arntzen (vkd3d-proton), Erik Faye-Lund und Mike Blumenkrantz (Zink)")),
+            (L("Prozessor"), L("Ryan Houdek und alle, die an FEX-Emu mitwirken")),
+            (L("Aussehen und Ton"), L("Mathieu Triay (Schrift), Phosphor Icons, Jesús Lastra")),
+            (L("Werkzeuge"), L("Martin Storsjö (llvm-mingw), FreeType, Avalonia, SkiaSharp, .NET, QRCoder, Kotlin, Jetpack Compose")),
+            (L("Forschung"), L("Daniil Efimenko, notpop, Alexander Theißen, Nefarius, SteamDatabase, SteamRE, Josef Nemec, Vadko"))
+        ]
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Besonderer Dank").font(.ui(22, .semibold)).accessibilityAddTraits(.isHeader)
+            Text("Medium steht auf der Arbeit von Menschen, die ihre verschenken. Ohne sie gäbe es Medium nicht.").font(.ui(16)).lineSpacing(4)
+            Grid(alignment: .topLeading, horizontalSpacing: 24, verticalSpacing: 11) {
+                ForEach(Self.all, id: \.what) { t in
+                    GridRow {
+                        Text(verbatim: t.what).foregroundStyle(QuietStyle()).frame(width: 140, alignment: .leading)
+                        Text(verbatim: t.who).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            .font(.ui(15))
+            Text("Und alle, die mit ihnen an diesen Projekten gearbeitet haben.").font(.ui(15)).foregroundStyle(QuietStyle())
+            Button("Mitwirkende und Lizenzen") { if let page = Bundle.main.url(forResource: "Credits", withExtension: "html") { NSWorkspace.shared.open(page) } }.buttonStyle(SoftButtonStyle()).padding(.top, 4)
+        }
+        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
     }
 }
 
@@ -186,15 +247,7 @@ struct ReportOfferSheet: View {
                     Text("Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage.\nDas ist der ganze Inhalt:")
                         .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
                     ScrollView {
-                        Grid(alignment: .topLeading, horizontalSpacing: 20, verticalSpacing: 10) {
-                            ForEach(Array(draft.lines.enumerated()), id: \.offset) { _, line in
-                                GridRow {
-                                    Text(verbatim: line.name).foregroundStyle(QuietStyle()).frame(width: 160, alignment: .leading)
-                                    Text(verbatim: line.text).frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
-                                }
-                            }
-                        }
-                        .font(.ui(13.5)).padding(.vertical, 14)
+                        ReportLines(draft: draft).padding(.vertical, 14)
                     }
                     .frame(height: 300)
                     .mask { VStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 14); Color.black; LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 26) } }
@@ -223,17 +276,17 @@ struct ProblemSheet: View {
     @State private var sent = false
 
     var body: some View {
-        SheetFrame(L("Problem melden"), subtitle: game?.name, width: 560) {
+        SheetFrame(L("Problem melden"), subtitle: sent ? nil : game?.name ?? L("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, sag es hier. Ich sehe es mir so bald wie möglich an."), width: 560) {
             if sent {
                 Text("Danke, dein Bericht ist unterwegs.").font(.ui(17, .semibold)).frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
             } else {
                 VStack(alignment: .leading, spacing: 18) {
-                    Choices(options: game == nil ? [.start, .controls, .other] : Reports.Topic.allCases, arrangement: .list, single: true, title: \.title) { topic == $0 } pick: { t, _ in topic = t }
+                    Choices(options: game == nil ? Reports.Topic.medium : Reports.Topic.game, arrangement: .list, single: true, title: \.title) { topic == $0 } pick: { t, _ in topic = t }
                         .padding(.leading, -18)
                     PlainTextField(title: L("Was ist passiert?"), prompt: L("Was ist passiert? (freiwillig)"), text: $words)
                     Text(game?.steamAppID != nil
-                         ? L("Mit dabei: der Name des Spiels, seine Einstellungen und letzten Messwerte, Fehlerzeilen aus seinem Protokoll, Mediums letzte Schritte und Einstellungen, welcher Mac es ist, freier Speicherplatz und die Version von Wine. Schreib keine Namen oder Passwörter dazu.")
-                         : L("Mit dabei: Einstellungen, letzte Messwerte, Fehlerzeilen aus dem Protokoll, Mediums letzte Schritte, welcher Mac es ist, freier Speicherplatz und die Version von Wine. Schreib keine Namen oder Passwörter dazu."))
+                         ? L("Mit dabei: der Name des Spiels, seine Einstellungen und letzten Messwerte, Fehlerzeilen aus seinem Protokoll, Mediums letzte Schritte und Einstellungen, welcher Mac es ist, freier Speicherplatz und die Version von Wine.\nSchreib keine Namen oder Passwörter dazu.")
+                         : L("Mit dabei: Einstellungen, letzte Messwerte, Fehlerzeilen aus dem Protokoll, Mediums letzte Schritte, welcher Mac es ist, freier Speicherplatz und die Version von Wine.\nSchreib keine Namen oder Passwörter dazu."))
                         .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

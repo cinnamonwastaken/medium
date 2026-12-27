@@ -68,6 +68,17 @@ object Here {
     private val now get() = File(App.now.filesDir, "playing")
     /** The game whose window is open right now. */
     private fun isPlaying(id: String) = runCatching { now.readText() }.getOrNull() == id && App.now.getSystemService(android.app.ActivityManager::class.java).runningAppProcesses.orEmpty().any { it.processName.endsWith(":windows") }
+    /** Wine waits for ever on a program that is none, so it is looked at first: "MZ", and "PE" where the header points to. Older kinds of programs are left to Wine. */
+    fun check(c: android.content.Context, program: String?) {
+        if (program == null || !program.startsWith("g:\\") || !program.endsWith(".exe", true)) return
+        val f = File(c.filesDir, "games/" + program.substring(3).replace('\\', '/'))
+        if (f.isFile && !isProgram(f)) throw Trouble(t("This program file is damaged or not made for Windows.", "Diese Programmdatei ist beschädigt oder nicht für Windows gemacht."))
+    }
+    fun isProgram(f: File): Boolean = runCatching { java.io.RandomAccessFile(f, "r").use { r ->
+        if (r.length() < 64 || r.read() != 'M'.code || r.read() != 'Z'.code) return false
+        r.seek(60); val at = Integer.reverseBytes(r.readInt()).toLong(); if (at < 4 || at + 2 > r.length()) return@use false
+        r.seek(at); r.read() in listOf('P'.code, 'N'.code) && r.read() == 'E'.code
+    } }.getOrDefault(true)
     fun play(o: Own) {
         val c = App.now; if (!isPlaying(o.id)) runCatching { now.writeText(o.id) }; set { l -> l.map { if (it.id == o.id) it.copy(last = System.currentTimeMillis() / 1000) else it } }
         c.startActivity(Intent(c, WineActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WineActivity.EXTRA_PROGRAM, "g:\\${o.id}\\${o.exe.replace('/', '\\')}").putExtra(WineActivity.EXTRA_ARGUMENTS, words(o.args).toTypedArray())
@@ -96,7 +107,7 @@ object Here {
     /** One at a time, in a service, so that it goes on while the phone does something else. */
     private fun work(of: String, name: String, what: () -> Unit) {
         if (copying != null) { Shelf.note = t("One game after the other: wait until ${copying?.name} is here.", "Eins nach dem anderen: Warte, bis ${copying?.name} da ist."); return }
-        stop = false; busy = true; copying = Copying(of, name, 0, 0)
+        stop = false; busy = true; copying = Copying(of, name, 0, 0); Step.note(Step.Copies)
         runCatching { App.now.startForegroundService(Intent(App.now, CopyService::class.java)) }
         Thread({
             // With the screen off the phone would fall asleep in the middle of it.
@@ -105,6 +116,9 @@ object Here {
             @Suppress("DEPRECATION") val wifi = App.now.getSystemService(android.net.wifi.WifiManager::class.java).createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "medium:copy")
             val e = runCatching { awake.acquire(6 * 3600_000L); wifi.acquire(); what() }.exceptionOrNull()
             runCatching { wifi.release() }; runCatching { awake.release() }
+            Step.note(if (e == null) Step.Copied else Step.Fails)
+            // A lost connection is nobody's fault, and what Medium already explains in words is no riddle.
+            if (e != null && !stop && e !is Trouble && App.now.getSystemService(android.net.ConnectivityManager::class.java).activeNetwork != null) Reports.problem("A game could not be copied to the phone", e, name to Shelf.games.firstOrNull { it.id == of }?.app)
             ui { if (e == null) arrived = copying; copying = null; if (e != null && !stop) { android.util.Log.i("Medium", "copy: $e"); Shelf.note = (e as? Trouble)?.message ?: t("$name did not get here completely. Start it again: what is here already stays.", "$name ist nicht ganz angekommen. Starte es noch einmal: Was schon da ist, bleibt.") } }
             busy = false; CopyService.done(); Me.idle()
         }, "medium-copy").start()

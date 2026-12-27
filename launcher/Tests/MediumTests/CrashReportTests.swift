@@ -31,6 +31,8 @@ import Sentry
     #expect(lines.count == 2)
     #expect(lines.first?.hasPrefix("err:module:import_dll Library vcruntime140.dll") == true)
     #expect(!lines.joined().contains("Secret") && !lines.joined().contains("Mira") && !lines.joined().contains("game.exe"))
+    // Where it crashed stays: an address in memory says nothing about anybody.
+    #expect(Reports.errors(in: "wine: Unhandled page fault on write access to 0000000000000000 at address 0000000000011353 (thread 00f4)") == ["wine: Unhandled page fault on write access to 0x0 at address 0x11353 (thread 00f4)"])
 }
 
 @Test func ownReportsCarryOnlyWhatIsListed() {
@@ -99,6 +101,7 @@ import Sentry
 @Test func aWrittenReportShowsItsWordsFirst() {
     #expect(Reports.heading(.other, game: nil, words: " page not\n big enough ") == "Report: page not big enough")
     #expect(Reports.heading(.stutter, game: "Hades", words: "after an hour") == "Report (Stutters, Hades): after an hour")
+    #expect(Reports.heading(.look, game: nil, words: "blurry") == "Report (Looks wrong): blurry")
     #expect(Reports.heading(.sound, game: nil, words: "") == "Report (Sound): nothing written")
     let words = Array(repeating: "word", count: 40).joined(separator: " "), s = Reports.heading(.other, game: nil, words: words)
     let first = s.split(separator: "\n").first ?? ""
@@ -108,4 +111,17 @@ import Sentry
         return CrashReports.strip(e, number: nil)
     }
     #expect(sent("byhand").threads == nil && sent("byhand").message?.formatted == "Report: x" && sent("problem").threads?.count == 1)
+}
+
+/// Reports hold something new? Then raise `ReportKind.words`, so that everybody is asked again, and change this line with it.
+@Test func moreInReportsMeansAskingAgain() {
+    #expect(ReportKind.words == 3 && CrashReports.tags.sorted().joined(separator: " ")
+        == "about after anticheat app bits cause chip code engine free graphics heat hz instep kind limit metalfx power ram retina screens steam used way wine")
+}
+
+/// The example in the question shows nothing that could not leave, and says it all.
+@Test @MainActor func theExampleIsATrueOne() {
+    let d = Reports.example([]), shown = d.lines.map(\.text).joined(separator: "\n")
+    for (k, v) in d.tags { #expect(CrashReports.tags.contains(k) && shown.contains(v)) }
+    #expect(d.tags["steam"] != nil && Reports.example([.crashes, .problems]).tags["steam"] == nil && Reports.example([.crashes, .names]).tags["used"] == nil)
 }

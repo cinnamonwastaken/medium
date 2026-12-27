@@ -44,6 +44,8 @@ interface GameHost : GameInput {
     fun scale(): Float
     fun origin(): Pair<Float, Float>
     fun end()
+    override fun pad(s: PadState) = GamePad.set(s)
+    override fun plugged(on: Boolean) { GamePad.on = on }
 }
 
 /** Everything Medium shows over a Windows game: the touch buttons, the menu, the wait before the first picture. */
@@ -51,14 +53,26 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     private val activity = host.activity
     val touch = GameTouch(activity, host, java.io.File(activity.filesDir, "touch/$key.json"), host::scale, host::origin)
     var menu by mutableStateOf(false); private set
+    fun controller(e: android.view.KeyEvent) = touch.controller(e)
+    fun controller(e: android.view.MotionEvent) = touch.controller(e)
     /** What the wait says; null once the game draws. */
     var waiting by mutableStateOf<String?>(t("Starting Windows", "Windows startet"))
     var trouble by mutableStateOf<String?>(null)
+    /** What went wrong, for the developer. Sent with a yes given before; without one a button beside the message shows it first. */
+    private var draft by mutableStateOf<Draft?>(null); private var reads by mutableStateOf(false); private var telling by mutableStateOf(false)
+    fun failed(what: String, code: Int, error: Throwable?, lacks: String?, seconds: Long, asks: Boolean) = runCatching {
+        Step.note(Step.Fails)
+        val d = Reports.problem(what, error, name to app, code.takeIf { it > 0 }?.toString(), Reports.errors(Reports.tail(java.io.File(activity.filesDir, "wine.log")) + "\n" + Windows.errors12(activity)), lacks, seconds.takeIf { it > 0 }?.let { "$it s" }, asks = false)
+        if (asks) ui { draft = d }
+    }.let { }
+    /** Whether Wine says in its log that a program crashed. */
+    fun crashed() = "wine: Unhandled" in Reports.tail(java.io.File(activity.filesDir, "wine.log"))
     /** The measured frames, or null while they are not wanted. */
     var frames by mutableStateOf<String?>(null)
     var showFrames by mutableStateOf(prefs(activity).getBoolean("frames", false)); private set
 
     init {
+        GamePad.begin(activity)
         touch.menu = { open(true) }
         activity.addContentView(touch, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         activity.addContentView(ComposeView(activity).apply { setContent { Glass() } }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -77,6 +91,8 @@ class GameGlass(private val host: GameHost, private val name: String, private va
             AnimatedVisibility(menu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { Box(Modifier.fillMaxSize().background(Color.Black.copy(.45f)).pointerInput(Unit) { detectTapGestures { open(false) } }) }
             AnimatedVisibility(menu, Modifier.align(Alignment.CenterStart), enter = slideInHorizontally(spring(1f, 480f)) { -it }, exit = slideOutHorizontally(spring(1f, 560f)) { -it }) { Menu(side.calculateLeftPadding(dir)) }
             if (touch.arranging) Arrange()
+            if (reads) draft?.let { d -> OfferSheet(d) { reads = false; draft = null } }
+            if (telling) ProblemSheet { telling = false }
         }
     }
 
@@ -95,7 +111,10 @@ class GameGlass(private val host: GameHost, private val name: String, private va
             var last by remember { mutableStateOf("") }; (trouble ?: waiting)?.let { last = it }
             Words(last, 15.sp, color = Quiet, center = true, lines = 3)
             Spacer(Modifier.height(26.dp))
-            if (trouble != null) Second(t("Back to Medium", "Zurück zu Medium"), "chevron.left") { host.end() }
+            if (trouble != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Second(t("Back to Medium", "Zurück zu Medium"), "chevron.left") { host.end() }
+                if (draft != null) Second(t("Send a report …", "Bericht senden …")) { reads = true }
+            }
             else if (!still) {
                 val p by rememberInfiniteTransition(label = "wait").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "wait")
                 Canvas(Modifier.size(150.dp, 3.dp)) { drawRoundRect(Color.White.copy(.16f), cornerRadius = CornerRadius(9f)); drawRoundRect(Color.White, Offset(size.width * .7f * p, 0f), Size(size.width * .3f, size.height), CornerRadius(9f)) }
@@ -120,16 +139,17 @@ class GameGlass(private val host: GameHost, private val name: String, private va
             Second(if (ending) t("Tap again to end", "Nochmal tippen: beenden") else t("End game", "Spiel beenden"), "power", Modifier.fillMaxWidth()) { if (ending) host.end() else ending = true }
             if (ending) Words(t("Unsaved progress is lost.", "Ungespeichertes geht verloren."), 13.sp, color = Quiet, modifier = Modifier.padding(top = 6.dp))
             Spacer(Modifier.height(16.dp))
-            Words(t("Left thumb", "Linker Daumen"), 13.sp, color = Quiet)
-            Choice(listOf(Walk.Wasd to "WASD", Walk.Arrows to t("Arrows", "Pfeile"), Walk.Finger to t("Only the mouse", "Nur Maus")), l.walk, size = 15.sp) { touch.set(touch.layout.copy(walk = it)) }
+            Words(t("Controls", "Steuerung"), 13.sp, color = Quiet)
+            Choice(listOf(Walk.Pad to "Controller", Walk.Wasd to "WASD", Walk.Arrows to t("Arrows", "Pfeile"), Walk.Finger to t("Mouse", "Maus")), l.walk, Modifier, 15.sp) { touch.set(touch.layout.copy(walk = it)) }
             Spacer(Modifier.height(14.dp))
             Words(t("Speed when looking around", "Tempo beim Umsehen"), 13.sp, color = Quiet)
             Slide(l.look, .4f, 3.5f) { touch.set(touch.layout.copy(look = it)) }
             Line("gamecontroller", t("Touch buttons", "Touch-Tasten"), if (l.shown) on else off) { touch.set(touch.layout.copy(shown = !touch.layout.shown)) }
-            if (l.shown) Line("hand.draw", t("Arrange buttons", "Tasten anordnen")) { open(false); touch.arrange(true) }
-            if (l.walk != Walk.Finger) Line("figure.run", t("Run by pushing further", "Weiter schieben zum Rennen"), if (l.run) on else off) { touch.set(touch.layout.copy(run = !touch.layout.run)) }
+            if (l.shown && l.walk != Walk.Pad) Line("hand.draw", t("Arrange buttons", "Tasten anordnen")) { open(false); touch.arrange(true) }
+            if (l.walk == Walk.Wasd || l.walk == Walk.Arrows) Line("figure.run", t("Run by pushing further", "Weiter schieben zum Rennen"), if (l.run) on else off) { touch.set(touch.layout.copy(run = !touch.layout.run)) }
             Line("doc.text", t("Type something", "Etwas tippen")) { open(false); touch.keyboard() }
             Line("waveform.path", t("Show frames per second", "Bilder pro Sekunde zeigen"), if (showFrames) on else off) { showFrames = !showFrames; prefs(activity).edit().putBoolean("frames", showFrames).apply() }
+            Line("flag", t("Report a problem", "Problem melden")) { open(false); telling = true }
         }
         LaunchedEffect(ending) { if (ending) { kotlinx.coroutines.delay(4000); ending = false } }
     }

@@ -53,9 +53,9 @@ Medium doesn't pass these on.
 |---|---|---|
 | [libkrun](https://github.com/libkrun/libkrun), [krunkit](https://github.com/libkrun/krunkit) (with code from Firecracker, rust-vmm and Cloud Hypervisor) | Sergio López, Red Hat and the authors in their `AUTHORS` files | Apache-2.0 |
 | [virglrenderer](https://gitlab.freedesktop.org/virgl/virglrenderer), also [Sergio López's fork](https://gitlab.freedesktop.org/slp/virglrenderer) | the virglrenderer authors | MIT |
-| [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (KosmicKrisp, Venus) | the Mesa authors, LunarG | MIT and others |
+| [Mesa](https://gitlab.freedesktop.org/mesa/mesa) (KosmicKrisp, Venus; and Zink, OpenGL on Vulkan, inside the Android app, with the change in `patches/mesa`) | the Mesa authors, LunarG; Zink by Erik Faye-Lund, Mike Blumenkrantz and others | MIT and others |
 | [MoltenVK](https://github.com/KhronosGroup/MoltenVK) | The Brenwill Workshop, Khronos Group | Apache-2.0 |
-| [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) | Hans-Kristian Arntzen and the authors in its `AUTHORS` file; also inside the Android app (Direct3D 12 on Vulkan), with the change in `patches/vkd3d-proton` | LGPL-2.1-or-later |
+| [vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton) | Hans-Kristian Arntzen and the authors in its `AUTHORS` file; also inside the Android app (Direct3D 12 on Vulkan), with the two changes in `patches/vkd3d-proton` | LGPL-2.1-or-later |
 | [Vulkan-Loader](https://github.com/KhronosGroup/Vulkan-Loader), [glslang](https://github.com/KhronosGroup/glslang) | Khronos Group, LunarG, Google and others | Apache-2.0; BSD-3-Clause and others |
 | [gvisor-tap-vsock](https://github.com/containers/gvisor-tap-vsock) | Red Hat and contributors | Apache-2.0 |
 | [QEMU](https://www.qemu.org) (`qemu-img` only) | the QEMU project | GPL-2.0 |
@@ -91,7 +91,7 @@ Inside `Medium-Android.apk`. The first two are unchanged from Google's and JetBr
 |---|---|---|---|
 | [AndroidX and Jetpack Compose](https://github.com/androidx/androidx) | The Android Open Source Project | window, controls, drawing | Apache-2.0 |
 | [Kotlin](https://github.com/JetBrains/kotlin), [kotlinx.coroutines](https://github.com/Kotlin/kotlinx.coroutines) | JetBrains s.r.o. and contributors | language and its library | Apache-2.0 |
-| [Wine](https://gitlab.winehq.org/wine/wine) 12.0-rc3 | the Wine project authors, © 1993-2026 | Windows itself on the phone; Medium's changes are in `patches/wine/0002-…`, among them a sound driver made from Wine's OSS driver, and Medium's own way of waiting between threads (first tried in [`research/v8-fast-sync`](research/v8-fast-sync)) | LGPL-2.1-or-later |
+| [Wine](https://gitlab.winehq.org/wine/wine) 12.0-rc3 | the Wine project authors, © 1993-2026 | Windows itself on the phone; Medium's changes are in `patches/wine/0002-…` to `0004-…`, among them a sound driver made from Wine's OSS driver, and Medium's own way of waiting between threads (first tried in [`research/v8-fast-sync`](research/v8-fast-sync)) | LGPL-2.1-or-later |
 | [FEX-Emu](https://github.com/FEX-Emu/FEX) 2612.1 | Ryan Houdek and contributors | x86 programs on the phone's ARM processor | MIT, its parts under their own |
 | [DXVK](https://github.com/doitsujin/dxvk) 3.2.1 | Philip Rebohle, Joshua Ashton, Robin Kertels and contributors | Direct3D 8 to 11 on Vulkan | Zlib |
 | [FreeType](https://freetype.org) 2.14.1 | David Turner, Robert Wilhelm, Werner Lemberg and others | Wine's writing. Portions of this software are copyright © 2025 The FreeType Project (www.freetype.org). All rights reserved. | FTL |

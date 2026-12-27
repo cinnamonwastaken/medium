@@ -200,6 +200,7 @@ public sealed class MainWindow : Window
     {
         base.OnOpened(e);
         Pad.Start(); PhoneLink.Now.Start();
+        Pc.Screens = string.Join(" + ", Screens.All.Select(p => $"{p.Bounds.Width} x {p.Bounds.Height} at {p.Scaling * 100:0} %"));
         var s = Settings.Now;
         var style = Openings.Next(s.Opening, s.LastOpening, Clock.Moves);
         if (s.Opening == OpeningStyle.Changing && style != OpeningStyle.Fade) { s.LastOpening = style; Settings.Save(false); }
@@ -559,6 +560,7 @@ public sealed class MainWindow : Window
         }
         if (page is not SearchPage) Add("magnifyingglass", L("Suchen", "Search"), () => Go(new SearchPage()));
         Add(BigPicture ? "arrow.down.right.and.arrow.up.left" : "gamecontroller", BigPicture ? L("Big Picture schließen", "Close Big Picture") : L("Big Picture", "Big Picture"), () => SetBigPicture(!BigPicture));
+        Add("flag", L("Problem melden", "Report a Problem"), () => Show(new ProblemDialog(null)));
         // The gear stays where it is in Settings, moved on by a tooth.
         var gear = Add("gearshape", L("Einstellungen", "Settings"), () => { if (page is SettingsPage) page.GetVisualDescendants().OfType<Scroller>().FirstOrDefault(s => !s.Sideways)?.Go(0); else Go(new SettingsPage()); });
         if (page is SettingsPage != geared) { geared = !geared; if (geared) gear.Sign()?.Notch(); }

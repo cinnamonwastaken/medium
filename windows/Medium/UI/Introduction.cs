@@ -261,7 +261,7 @@ public sealed class Introduction : Dialog
     private readonly ReportChoice reports = new();
     private Control Reports()
     {
-        var page = reports.Choice(Foot); page.MaxWidth = 900; page.HorizontalAlignment = HorizontalAlignment.Left;
+        var page = reports.Choice(null, Foot); page.MaxWidth = 640; page.HorizontalAlignment = HorizontalAlignment.Left;
         return Question(ReportChoice.Name, ReportChoice.Sentry, page, true);
     }
 
@@ -273,6 +273,7 @@ public sealed class Introduction : Dialog
         field.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!MainWindow.Now.PadUsed && step == Step.Hello && !asking) field.Focus(); }, Avalonia.Threading.DispatcherPriority.Background);
         var under = new Border { Height = 1, Background = Kit.White(0.35) };
         var col = Kit.Col(8, Kit.T(L("Wie heißt du?", "What is your name?"), 18, FontWeight.Bold), field, under, Kit.T(L("Du kannst das Feld auch leer lassen. Dein Name bleibt auf diesem PC.", "You can leave this empty. Your name stays on this PC."), 12.5, FontWeight.Normal, 0.62, true));
+        col.Children.Add(Kit.T(L("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, melde es über die Flagge oben rechts. Ich sehe es mir so bald wie möglich an.", "Medium is still a beta. If something looks wrong or doesn’t work, report it with the flag at the top right. I’ll look at it as soon as I can."), 14, FontWeight.Normal, 0.72, true).Margin(0, 34, 0, 0));
         col.MaxWidth = 440; col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 440;
         var page = (Grid)Question("", L("Ein paar kurze Fragen, dann sucht Medium Spiele aus, die zu dir passen.", "A few short questions, then Medium picks games that suit you."), col);
         page.Children[0] = new Welcome(L("Willkommen bei ", "Welcome to "), arrives ? this : null);
@@ -360,7 +361,7 @@ public sealed class SkipQuestion(Action skip) : Dialog(L("Einführung übersprin
     public override void Close() { base.Close(); Closed?.Invoke(); }
 }
 
-/// <summary>Up to eight covers in a row that drift by, dark and slow. They rest when the window is not in front.</summary>
+/// <summary>Up to eight covers in a row that drift by, dark and slow, below the words of the page and cut off by the window. They rest when the window is not in front.</summary>
 public sealed class Passing : Canvas
 {
     private readonly List<Game> games; private readonly List<Border> all = [];
@@ -391,7 +392,7 @@ public sealed class Passing : Canvas
         for (var i = 0; i < all.Count; i++)
         {
             var x = ((i * pitch - at) % round + round + wide) % round - wide;
-            all[i].RenderTransform = new TranslateTransform(x, Bounds.Height * 0.56 - high * 0.25);
+            all[i].RenderTransform = new TranslateTransform(x, Math.Max(Bounds.Height * 0.6, 454));
         }
     }
 }

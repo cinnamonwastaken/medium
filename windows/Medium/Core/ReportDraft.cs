@@ -17,6 +17,22 @@ public static class Pc
     private static readonly Lazy<Dictionary<string, string>> still = new(() => Read(new WindowsRegistry()));
     /// <summary>Free space is looked up anew: it may be the very reason.</summary>
     public static Dictionary<string, string> Tags => new(still.Value) { ["free"] = Free(Space) };
+    /// <summary>How things stand right now: with what did not work, not with crashes.</summary>
+    public static Dictionary<string, string> Moment
+    {
+        get
+        {
+            var t = new Dictionary<string, string> { ["used"] = $"{Environment.WorkingSet >> 20} MB", ["after"] = $"{Environment.TickCount64 / 1000 - opened} s", ["screens"] = Screens };
+            if (OperatingSystem.IsWindows()) t["power"] = Power();
+            return t;
+        }
+    }
+    private static readonly long opened = Environment.TickCount64 / 1000;
+    /// <summary>Set by the window, which knows them.</summary>
+    public static string Screens { get; set; } = "?";
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] private struct PowerNow { public byte Line, Flag, Percent, Saver; public int Life, Full; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GetSystemPowerStatus(out PowerNow p);
+    private static string Power() => GetSystemPowerStatus(out var p) ? p.Saver == 1 ? "saving" : p.Line == 0 ? "battery" : "plug" : "?";
     public static Dictionary<string, string> Read(IRegistry r)
     {
         const string cards = @"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -51,6 +67,8 @@ public sealed record CrashNote(string Kind, string Text, string[] Places, string
 public sealed record Draft(string What, Game? Game, Dictionary<string, string> Tags, Dictionary<string, object> More, string[] Group)
 {
     public const string Crash = "Medium crashed";
+    /// <summary>Only for the example: the number a report would carry. "" = none.</summary>
+    public string? Number { get; init; }
     /// <summary>What happened, in the user's language.</summary>
     public string Title => What switch
     {
@@ -64,7 +82,7 @@ public sealed record Draft(string What, Game? Game, Dictionary<string, string> T
     /// <summary>With what every report on the spot holds.</summary>
     public Draft Full()
     {
-        var t = new Dictionary<string, string>(Tags); foreach (var (k, v) in Pc.Tags) t.TryAdd(k, v);
+        var t = new Dictionary<string, string>(Tags); foreach (var (k, v) in What == Crash ? Pc.Tags : Pc.Tags.Concat(Pc.Moment)) t.TryAdd(k, v);
         var m = new Dictionary<string, object>(More); m.TryAdd("settings", Pc.Settings); m.TryAdd("steps", Trail.Steps);
         return this with { Tags = t, More = m };
     }
@@ -73,13 +91,13 @@ public sealed record Draft(string What, Game? Game, Dictionary<string, string> T
     {
         yield return (L("Was", "What"), What);
         (string, string)[] names = [("error", L("Meldung", "Message")), ("places", L("Stelle im Programm", "Place in the program")), ("code", L("Fehlercode", "Error code")), ("app", L("Spiel", "Game")), ("steam", L("Steam-Nummer", "Steam number")), ("store", L("Shop", "Store")),
-            ("steps", L("Letzte Schritte", "Last steps")), ("gpu", L("Grafikchip", "Graphics chip")), ("driver", L("Grafiktreiber", "Graphics driver")), ("cpu", L("Prozessor", "Processor")), ("ram", L("Arbeitsspeicher", "Memory")), ("free", L("Freier Speicherplatz", "Free storage")), ("settings", L("Einstellungen", "Settings"))];
+            ("steps", L("Letzte Schritte", "Last steps")), ("gpu", L("Grafikchip", "Graphics chip")), ("driver", L("Grafiktreiber", "Graphics driver")), ("cpu", L("Prozessor", "Processor")), ("ram", L("Arbeitsspeicher", "Memory")), ("free", L("Freier Speicherplatz", "Free storage")), ("used", L("Mediums Speicher", "Medium’s memory")), ("after", L("Medium offen seit", "Medium open for")), ("screens", L("Bildschirme", "Displays")), ("power", L("Strom", "Power")), ("settings", L("Einstellungen", "Settings"))];
         foreach (var (key, name) in names)
             if (Tags.TryGetValue(key, out var v)) yield return (name, v);
             else if (More.TryGetValue(key, out var o) && o is string[] { Length: > 0 } all) yield return (name, string.Join("\n", all));
             else if (o is string { Length: > 0 } one) yield return (name, one);
         yield return (L("Versionen", "Versions"), $"Medium {(More.TryGetValue("version", out var old) ? old : Updates.Current)}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}, {System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription}");
-        if (Settings.Now is { ReportNumbered: true, ReportNumber: { Length: > 0 } n }) yield return (L("Zufällige Nummer", "Random number"), n);
+        if ((Number ?? (Settings.Now is { ReportNumbered: true } s ? s.ReportNumber : "")) is { Length: > 0 } n) yield return (L("Zufällige Nummer", "Random number"), n);
     }
 }
 

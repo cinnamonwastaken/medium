@@ -27,6 +27,7 @@ struct TopBar: View {
             TopBarDownloads()
             if FullScreen.shared.isOn { TopBarButton(title: L("Vollbild beenden"), symbol: "arrow.down.right.and.arrow.up.left") { FullScreen.shared.leave() } }
             TopBarButton(title: "Big Picture", symbol: "gamecontroller") { nav.enterBigPicture() }
+            if !store.family.isOn { TopBarButton(title: L("Problem melden"), symbol: "flag") { nav.reporting = true } }
             TopBarButton(title: warning ?? L("Einstellungen"), symbol: "gearshape", angle: place == .settings && !searching ? 60 : 0, warns: warning != nil) {
                 nav.open(settings: warning == nil ? nil : .runtime)
             }

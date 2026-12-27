@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Sentry;
+using static Medium.Text;
 
 namespace Medium;
 
@@ -27,11 +28,27 @@ public static partial class Reports
             if (wanted.Crashes || wanted.Problems) running = Begin();
         }
     }
+    /// <summary>
+    /// Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
+    /// and nothing new goes along before that. The same number in all three editions; a test notices a change of `Tags` without it.
+    /// </summary>
+    public const int Words = 3;
+    /// <summary>What a report from this PC looks like at the developer's. What happened is made up, everything else is real.</summary>
+    public static Draft Example(bool crashes, bool problems, bool names, bool number)
+    {
+        var all = !crashes && !problems; var tags = Pc.Tags; var more = new Dictionary<string, object> { ["steps"] = new[] { "Opens, 95 s before", "Play, 9 s before", "GameEnds, 1 s before" }, ["settings"] = Pc.Settings };
+        var n = all || number ? Number ?? "3f6c1b52-8a0e-4d7b-9c41-2e5d90a7f418" : "";
+        if (!all && !problems) { more["error"] = "System.InvalidOperationException: Sequence contains no elements"; more["places"] = new[] { "Medium.CoverFlow.Move()", "Medium.HomePage.Draw()" }; return new(Draft.Crash, null, tags, more, []) { Number = n }; }
+        foreach (var (k, v) in Pc.Moment) tags[k] = v;
+        tags["code"] = "0xC0000005"; tags["store"] = "Steam"; more["error"] = "The specified module could not be found.";
+        if (all || names) { tags["app"] = L("Name des Spiels", "The game’s name"); tags["steam"] = "123456"; }
+        return new("A game ended right away", null, tags, more, []) { Number = n };
+    }
     /// <summary>After a choice. `answered`: false when the question was left without an answer: then the new parts stay out.</summary>
     public static void Chosen(bool answered)
     {
-        var s = Settings.Now; s.ReportWords = 2;
-        if (answered) s.ReportMore = s.CrashReports == true || s.ReportProblems;
+        var s = Settings.Now; s.ReportWords = Words;
+        s.ReportMore = answered && (s.CrashReports == true || s.ReportProblems);
         // Rolled only after a yes, made of nothing, gone with a no.
         if (!s.ReportNumbered) s.ReportNumber = ""; else if (s.ReportNumber == "") s.ReportNumber = Roll();
         Settings.Save(false); Follow();
@@ -62,7 +79,7 @@ public static partial class Reports
         // Tasks nobody waited for: nearly always a lost connection.
         o.DisableUnobservedTaskExceptionCapture();
         o.AddExceptionFilterForType<OperationCanceledException>(); o.AddExceptionFilterForType<HttpRequestException>(); o.AddExceptionFilterForType<TimeoutException>();
-        o.SetBeforeSend((e, _) => Strip(e) is { } clean ? Add(clean, Number, Settings.Now.ReportMore) : null);
+        o.SetBeforeSend((e, _) => Strip(e) is { } clean ? Add(clean, Number, Settings.Now is { ReportMore: true, ReportWords: >= Words }) : null);
     }
 
     /// <summary>An error that Medium lived through.</summary>
@@ -118,7 +135,7 @@ public static partial class Reports
         var tags = About(game, true, null); tags["kind"] = "byhand"; tags["about"] = topic;
         var more = new Dictionary<string, object>();
         if (Clean(words.Trim(), 1000, Environment.UserName, Environment.MachineName) is { Length: > 0 } said) more["words"] = said;
-        foreach (var (k, v) in Pc.Tags) tags[k] = v;
+        foreach (var (k, v) in Pc.Tags.Concat(Pc.Moment)) tags[k] = v;
         more["settings"] = Pc.Settings; more["steps"] = Trail.Steps;
         // One entry per report: in a common one, only the first person's words would ever be seen.
         Once(() => Send(Heading(topic, tags.GetValueOrDefault("app"), more.GetValueOrDefault("words") as string), SentryLevel.Warning, tags, more, ["byhand", Guid.NewGuid().ToString()]));
@@ -126,7 +143,7 @@ public static partial class Reports
     /// <summary>What Sentry shows as the title: what it is about, the game, and the words. Long ones follow in full below. The same on the Mac (`Reports.heading`).</summary>
     internal static string Heading(string topic, string? game, string? words)
     {
-        var about = topic switch { "start" => "Doesn't start", "stutter" => "Stutters", "picture" => "Picture", "sound" => "Sound", "controls" => "Controls", _ => "" };
+        var about = topic switch { "look" => "Looks wrong", "engine" => "Engine", "stuck" => "Hangs or crashes", "start" => "Doesn't start", "stutter" => "Stutters", "picture" => "Picture", "sound" => "Sound", "controls" => "Controls", _ => "" };
         var name = string.Join(", ", new[] { about, game ?? "" }.Where(s => s != ""));
         var said = Regex.Replace(words ?? "", @"\s+", " ").Trim();
         var line = (name == "" ? "Report: " : $"Report ({name}): ") + (said == "" ? "nothing written" : said.Length > 90 ? said[..90].TrimEnd() + "…" : said);
@@ -152,7 +169,7 @@ public static partial class Reports
     }
     /// <summary>The same trouble with other numbers is the same trouble.</summary>
     private static string Pattern(string s) => Regex.Replace(s, @"(0x)?[0-9A-Fa-f]*\d[0-9A-Fa-f]*", "#");
-    private static readonly string[] Tags = ["kind", "store", "code", "app", "steam", "about", "gpu", "driver", "cpu", "ram", "free"];
+    internal static readonly string[] Tags = ["kind", "store", "code", "app", "steam", "about", "gpu", "driver", "cpu", "ram", "free", "used", "after", "screens", "power"];
 
     /// <summary>Only what names the place in the code, the version and the system stays. Whatever cannot be cleaned is not sent.</summary>
     internal static SentryEvent? Strip(SentryEvent e)
@@ -183,7 +200,7 @@ public static partial class Reports
     {
         if (number is not null) e.User = new SentryUser { Id = number };
         if (!more) return e;
-        foreach (var (k, v) in Pc.Tags) if (!e.Tags.ContainsKey(k)) e.SetTag(k, v);
+        foreach (var (k, v) in e.Tags.GetValueOrDefault("kind") == "problem" ? Pc.Tags.Concat(Pc.Moment) : Pc.Tags) if (!e.Tags.ContainsKey(k)) e.SetTag(k, v);
         var m = e.Contexts.TryGetValue("medium", out var old) && old is Dictionary<string, object> d ? d : [];
         m.TryAdd("settings", Pc.Settings); m.TryAdd("steps", Trail.Steps);
         e.Contexts["medium"] = m;

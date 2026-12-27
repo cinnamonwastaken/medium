@@ -1,0 +1,148 @@
+package app.medium.companion
+
+import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * May Medium send reports? The two answers for everything first, then each kind by itself, then what a report looks like at the developer's.
+ * The same order and words stand in launcher's CrashReportViews.swift and windows/Medium/UI/UpdateViews.cs. What it says, what `Reports` lets through and PRIVACY.md have to stay the same.
+ */
+@Composable fun ReportSheet(changes: Boolean = false, close: () -> Unit) {
+    val before = remember { if (changes) Reports.said.kinds else emptySet() }
+    var chosen by remember { mutableStateOf(before) }; var shows by remember { mutableStateOf(false) }
+    fun answer(kinds: Set<Reports.Kind>) { Reports.choose(kinds); close() }
+    Sheet({ if (!changes) Reports.leave(); close() }) {
+        val room = LocalConfiguration.current.screenHeightDp.dp
+        Column(Modifier.weight(1f, false).heightIn(max = room - 150.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(16.dp)) {
+            LinkPicture(50.dp)
+            Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterHorizontally) {
+                Words(t("May Medium send\nerror reports?", "Darf Medium\nFehlerberichte senden?"), 25.sp, 700, center = true, modifier = Modifier.semantics { heading() })
+                Words(t("They help the developer fix what breaks.\nNothing is sent without your consent.", "Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet."), 14.sp, color = Quiet, center = true)
+            }
+            // Yes and no look the same: nobody is to be led to a yes.
+            Row(Modifier.fillMaxWidth().padding(top = 2.dp), Arrangement.spacedBy(12.dp)) {
+                Second(t("Allow All", "Alles erlauben"), modifier = Modifier.weight(1f)) { answer(Reports.Kind.entries.toSet()) }
+                Second(t("Don’t Allow", "Nicht erlauben"), modifier = Modifier.weight(1f)) { answer(emptySet()) }
+            }
+            Words(t("Or choose yourself", "Oder wähle selbst"), 17.sp, 600, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
+            for (k in Reports.Kind.entries) Row(Modifier.fillMaxWidth().tap(k.title()) { chosen = if (k in chosen) chosen - k else chosen + k }.semantics { stateDescription = if (k in chosen) t("On", "An") else t("Off", "Aus") }, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Words(k.title(), 15.sp, 600); Words(k.text(), 13.sp, color = Quiet) }
+                Switch(k in chosen)
+            }
+            Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
+                Fact("lock.fill", t("Never your name, account, passwords or files.", "Nie dein Name, Konto, Passwörter oder Dateien."))
+                Fact("globe", t("Stored at Sentry, a separate company, in the EU for 90 days at most. Only Medium’s developer reads it.", "Liegt bei Sentry, einem eigenen Unternehmen, in der EU, höchstens 90 Tage. Nur der Entwickler von Medium liest es."))
+                Fact("arrow.counterclockwise", t("You can change it in Settings at any time.", "Du kannst es jederzeit in den Einstellungen ändern."))
+            }
+            Second(if (shows) t("Hide the example", "Beispiel ausblenden") else t("What a report looks like", "So sieht ein Bericht aus"), modifier = Modifier.fillMaxWidth()) { shows = !shows }
+            if (shows) {
+                Words(t("This is all the developer receives, here from your phone. Only what happened is made up.", "Das ist alles, was beim Entwickler ankommt, hier von deinem Handy. Nur was passiert ist, ist ausgedacht."), 13.sp, color = Quiet)
+                val d by produceState<Draft?>(null, chosen) { value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Reports.example(chosen) } }
+                d?.let { Lines(it) }
+                Words(t("For technical reasons, Sentry sees your IP address while sending. It is not in the report.", "Beim Senden sieht Sentry technisch bedingt deine IP-Adresse. Sie steht nicht im Bericht."), 13.sp, color = Quiet)
+                Words(t("Privacy at Sentry", "Datenschutz bei Sentry"), 14.sp, 600, modifier = Modifier.tap { runCatching { App.now.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://sentry.io/privacy/")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }.padding(vertical = 6.dp))
+            }
+        }
+        // Stays in sight, and only once something was chosen by hand.
+        if (chosen != before) Main(if (chosen.isEmpty()) t("Save", "Sichern") else t("Allow Selection", "Auswahl erlauben"), null, Modifier.fillMaxWidth()) { answer(chosen) }
+    }
+}
+
+/** A report as the developer gets it: a title and what belongs to it. */
+@Composable fun Lines(d: Draft) = Column(Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(18.dp)).background(Color.Black.copy(0.28f)).padding(16.dp), Arrangement.spacedBy(9.dp)) {
+    val all = d.lines()
+    Words(all.first().second, 15.sp, 600, modifier = Modifier.padding(bottom = 2.dp))
+    for ((name, text) in all.drop(1)) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Words(name, 12.5.sp, color = Quiet, modifier = Modifier.width(108.dp)); Words(text, 12.5.sp, modifier = Modifier.weight(1f)) }
+}
+
+/** Right after something went wrong: one report, with everything that is in it. Goes out only with the press. */
+@Composable fun OfferSheet(d: Draft, close: () -> Unit) = Sheet(close) {
+    val room = LocalConfiguration.current.screenHeightDp.dp
+    Column(Modifier.weight(1f, false).heightIn(max = room - 170.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
+        Words(t("Send a report about it?", "Einen Bericht darüber senden?"), 22.sp, 700)
+        Words(t("It goes to Medium’s developer and lies at Sentry in the EU, for 90 days at most. This is all of it:", "Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage. Das ist der ganze Inhalt:"), 14.sp, color = Quiet)
+        Lines(d)
+        Words(t("Don’t ask again", "Nicht mehr fragen"), 14.sp, 600, modifier = Modifier.tap { Reports.offers(false); close() }.padding(vertical = 6.dp))
+    }
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+        Second(t("Don’t Send", "Nicht senden"), modifier = Modifier.weight(1f)) { close() }
+        Second(t("Send", "Senden"), modifier = Modifier.weight(1f)) { Reports.send(d, true); close() }
+    }
+}
+
+/** The user says what is wrong. Goes out with the press, whatever else is switched off. */
+@Composable fun ProblemSheet(close: () -> Unit) {
+    var about by remember { mutableStateOf<String?>(null) }; var words by remember { mutableStateOf("") }; var sent by remember { mutableStateOf(false) }; val scope = rememberCoroutineScope()
+    val room = LocalConfiguration.current.screenHeightDp.dp
+    if (sent) LaunchedEffect(Unit) { kotlinx.coroutines.delay(1800); close() }
+    Sheet(close) {
+        if (sent) { Words(t("Thank you, your report is on its way.", "Danke, dein Bericht ist unterwegs."), 20.sp, 600, center = true, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp)); return@Sheet }
+        Column(Modifier.weight(1f, false).heightIn(max = room - 190.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
+            Words(t("Report a problem", "Problem melden"), 23.sp, 700, modifier = Modifier.semantics { heading() })
+            Words(t("Medium is still a beta. If something looks wrong or doesn’t work, tell me here. I’ll look at it as soon as I can.", "Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, sag es hier. Ich sehe es mir so bald wie möglich an."), 14.sp, color = Quiet)
+            for ((key, name) in listOf("Looks wrong" to t("Something looks wrong", "Etwas sieht falsch aus"), "Engine" to t("A game doesn’t run properly", "Ein Spiel läuft nicht richtig"), "Hangs or crashes" to t("Medium hangs or crashes", "Medium hängt oder stürzt ab"),
+                "Controls" to t("The controls don’t work", "Die Steuerung klappt nicht"), "" to t("Something else", "Etwas anderes")))
+                Row(Modifier.fillMaxWidth().tap(name) { about = key }.padding(vertical = 5.dp).semantics { stateDescription = if (about == key) t("Chosen", "Gewählt") else "" }, Arrangement.SpaceBetween, Alignment.CenterVertically) {
+                    Words(name, 16.sp, 600, Color.White.copy(if (about == null || about == key) 1f else 0.55f)); if (about == key) Icon("checkmark", 18.dp)
+                }
+            androidx.compose.foundation.text.BasicTextField(words, { words = it.take(1000) }, Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Soft).padding(18.dp, 15.dp), textStyle = type(16.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), decorationBox = { f -> Box { if (words.isEmpty()) Words(t("What happened? (optional)", "Was ist passiert? (freiwillig)"), 16.sp, color = Quiet); f() } })
+            Words(t("Included: which phone, its graphics chip, power and heat, Medium’s version, last steps and settings.\nPlease write no names or passwords.", "Mit dabei: welches Handy, sein Grafikchip, Strom und Wärme, Mediums Version, letzte Schritte und Einstellungen.\nSchreib bitte keine Namen oder Passwörter dazu."), 13.sp, color = Quiet)
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Second(t("Cancel", "Abbrechen"), modifier = Modifier.weight(1f)) { close() }
+            about?.let { a -> Main(t("Send Report", "Bericht senden"), null, Modifier.weight(1f)) { sent = true; scope.launch(kotlinx.coroutines.Dispatchers.IO) { Reports.send(Reports.byHand(a, words), true) } } }
+        }
+    }
+}
+
+@Composable private fun Fact(icon: String, text: String) = Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) { Icon(icon, 18.dp, modifier = Modifier.padding(top = 1.dp)); Words(text, 13.5.sp, color = Quiet, modifier = Modifier.weight(1f)) }
+
+/** A switch in white, as in the Mac edition. The row around it takes the touch. */
+@Composable fun Switch(on: Boolean) {
+    val k by animateFloatAsState(if (on) 1f else 0f, spring(1f, 700f), label = "switch")
+    Canvas(Modifier.size(46.dp, 28.dp)) {
+        drawRoundRect(Color.White.copy(0.16f + 0.79f * k), cornerRadius = CornerRadius(size.height / 2))
+        val r = size.height / 2 - 3.5.dp.toPx(); val from = size.height / 2
+        drawCircle(androidx.compose.ui.graphics.lerp(Color.White, Color(0xFF14161B), k), r, Offset(from + (size.width - size.height) * k, size.height / 2))
+    }
+}
+
+/** Sentry and Medium in white, and six dots between them that turn like a loading sign: two times round, then they rest. */
+@Composable private fun LinkPicture(size: Dp) = Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = t("From Medium to Sentry", "Von Medium zu Sentry") }, Arrangement.spacedBy(size * 0.55f, Alignment.CenterHorizontally)) {
+    val turn = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { if (!still) { kotlinx.coroutines.delay(500); repeat(12) { turn.animateTo(it + 1f, spring(0.75f, 260f)) } } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Icon("mark.sentry", size); Words("Sentry", 14.sp, 600) }
+    Canvas(Modifier.size(size)) {
+        val s = this.size.width
+        for (n in 0 until 6) { val k = if (n == 0) 0 else 6 - n; val a = Math.toRadians((n + turn.value) * 60.0 - 90)
+            drawCircle(Color.White.copy(1 - k * 0.11f), s * (0.065f - k * 0.0042f), Offset(s / 2 + (cos(a) * s * 0.34).toFloat(), s / 2 + (sin(a) * s * 0.34).toFloat())) }
+    }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.size(size), Alignment.Center) { Icon("mark.medium", size * 0.86f) }; Words("Medium", 14.sp, 600) }
+}

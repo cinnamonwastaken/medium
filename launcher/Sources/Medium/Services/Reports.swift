@@ -64,6 +64,7 @@ enum Trail: String {
         let lines = errors(in: log)
         if !lines.isEmpty { more["log"] = lines }
         if !sends || ReportKind.saysMore { more["settings"] = settings }
+        if let game, !sends || ReportKind.saysMore { more["play"] = play(game.profile) }
         if !sends { more["steps"] = Trail.steps }   // otherwise Sentry's own list has them
         let draft = ReportDraft(title: what.title(game), message: what.rawValue, tags: tags, more: more,
              // The same trouble on another Mac belongs to the same entry; another cause does not.
@@ -110,12 +111,15 @@ enum Trail: String {
     }
 
     enum Topic: String, CaseIterable, Identifiable {
-        case start, stutter, picture, sound, controls, other
+        case look, engine, stuck, start, stutter, picture, sound, controls, other
+        /// About Medium itself, and about one game.
+        static let medium: [Topic] = [.look, .engine, .stuck, .controls, .other], game: [Topic] = [.start, .stutter, .picture, .sound, .controls, .other]
         var id: Self { self }
         var title: String {
             switch self {
+            case .look: L("Etwas sieht falsch aus"); case .engine: L("Spiele laufen nicht richtig"); case .stuck: L("Medium hängt oder stürzt ab")
             case .start: L("Startet nicht"); case .stutter: L("Ruckelt"); case .picture: L("Das Bild stimmt nicht"); case .sound: L("Der Ton stimmt nicht")
-            case .controls: L("Die Steuerung klappt nicht"); case .other: L("Etwas anderes")
+            case .controls: L("Die Steuerung klappt nicht"); case .other: L("Etwas anderes stimmt nicht")
             }
         }
     }
@@ -142,7 +146,7 @@ enum Trail: String {
     /// The same on Windows (`Reports.Heading`).
     nonisolated static func heading(_ topic: Topic, game: String?, words: String) -> String {
         let about = switch topic {
-        case .start: "Doesn't start"; case .stutter: "Stutters"; case .picture: "Picture"; case .sound: "Sound"; case .controls: "Controls"; case .other: ""
+        case .look: "Looks wrong"; case .engine: "Engine"; case .stuck: "Hangs or crashes"; case .start: "Doesn't start"; case .stutter: "Stutters"; case .picture: "Picture"; case .sound: "Sound"; case .controls: "Controls"; case .other: ""
         }
         let name = [about, game ?? ""].filter { !$0.isEmpty }.joined(separator: ", ")
         let said = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
@@ -168,13 +172,49 @@ enum Trail: String {
         let power = PowerState.current, hz = NSScreen.main?.maximumFramesPerSecond ?? 0
         var t = ["chip": SystemInfo.chip.brand, "ram": "\(ProcessInfo.processInfo.physicalMemory >> 30) GB", "hz": String(hz),
                  "power": power.saveEnergy ? "saving" : power.onBattery ? "battery" : "plug", "heat": heat, "way": way]
-        if full { t["free"] = free(storage); t["wine"] = RosettaRuntime.wineInstalled ? RosettaRuntime.installedVersion ?? "?" : "none" }
+        if full { t["free"] = free(storage); t["wine"] = RosettaRuntime.wineInstalled ? RosettaRuntime.installedVersion ?? "?" : "none"
+            t["used"] = "\(used >> 20) MB"; t["after"] = "\(Int(Date.now.timeIntervalSince(opened))) s"
+            t["screens"] = "\(NSScreen.screens.count)\(FullScreen.shared.isOn ? ", full screen" : "")" }
         guard let game else { return t }
         t["graphics"] = game.analysis?.graphics.map { String(describing: $0) }.sorted().joined(separator: " ")
+        if full, let a = game.analysis {
+            t["bits"] = String(describing: a.arch); t["engine"] = String(describing: a.engine)
+            if !a.antiCheat.isEmpty { t["anticheat"] = a.antiCheat.sorted().joined(separator: " ") }
+        }
         if named, let id = game.steamAppID { t["app"] = String(game.name.replacingOccurrences(of: "/", with: " ").prefix(60)); t["steam"] = String(id) }
         return t
     }
     static var way = "rosetta"
+    private static let opened = Date.now
+    /// How much memory Medium takes itself.
+    private static var used: UInt64 {
+        var info = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+        let ok = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+        return ok == KERN_SUCCESS ? info.phys_footprint : 0
+    }
+    /// How the game is set in Medium.
+    private static func play(_ p: GameProfile) -> [String] {
+        ["limit \(p.fpsLimit)", "metalfx \(p.metalFXUpscaling ? "on" : "off")", "retina \(p.retina ? "on" : "off")", "in step \(p.outOfStep == true ? "off" : "on")", "hud \(p.metalHUD ? "on" : "off")"]
+    }
+    /// What a report from this Mac looks like at the developer's. What happened is made up, everything else is real.
+    static func example(_ kinds: Set<ReportKind>) -> ReportDraft {
+        let all = !kinds.contains { $0.sends }, number = all || kinds.contains(.number) ? ReportNumber.now ?? "3f6c1b52-8a0e-4d7b-9c41-2e5d90a7f418" : nil
+        var tags = about(nil, full: true), more: [String: any Sendable] = ["steps": ["opens, 95 s before", "play, 9 s before", "gameEnds, 1 s before"], "settings": settings]
+        guard all || kinds.contains(.problems) else {
+            for k in ["hz", "power", "heat", "used", "after", "screens"] { tags[k] = nil }
+            if !kinds.contains(.crashes) {   // only how games ran
+                more = [:]; tags["free"] = nil; tags["wine"] = nil
+                more["round"] = ["58 fps", "41 fps in the slowest 1 %", "3 stutters a minute", "2400 s"]
+                return ReportDraft(title: "", message: "A round was played", tags: tags, more: more, group: [], key: "", number: number)
+            }
+            more["error"] = "EXC_BAD_ACCESS SIGSEGV"; more["place"] = ["CoverStage.swift, line 122", "HomeView.swift, line 80"]
+            return ReportDraft(title: "", message: "Medium crashed", tags: tags, more: more, group: [], key: "", number: number)
+        }
+        tags["code"] = "0xC0000005"; tags["graphics"] = "d3d11"; tags["bits"] = "x64"; tags["engine"] = "unity"
+        if all || kinds.contains(.names) { tags["app"] = L("Name des Spiels"); tags["steam"] = "123456" }
+        more["log"] = ["err:module:import_dll Library vcruntime140.dll not found"]; more["play"] = play(GameProfile())
+        return ReportDraft(title: "", message: Problem.ended.rawValue, tags: tags, more: more, group: [], key: "", number: number)
+    }
     /// How Medium is set: fixed names, no words of the user's.
     static var settings: [String] {
         Preferences.Care.allCases.map { "\($0.rawValue) \($0.isOn ? "on" : "off")" } + ["sharpness \(Preferences.sharpness.rawValue)", "saveEnergy \(Preferences.saveEnergyOnBattery ? "on" : "off")",
@@ -198,6 +238,8 @@ enum Trail: String {
         for line in log.split(whereSeparator: \.isNewline).reversed() where out.count < 15 {
             guard let r = line.range(of: #"^([0-9a-f]{4}:)*(err:\w+:\w+ |err: |wine: Unhandled )"#, options: .regularExpression) else { continue }
             let rest = String(line[r.lowerBound...]).replacingOccurrences(of: #"^([0-9a-f]{4}:)+"#, with: "", options: .regularExpression)
+                // Places in the memory of a crashed game, in the way the cleaning leaves alone: they say where it crashed and nothing about anybody.
+                .replacingOccurrences(of: #"\b0{3,}([0-9A-Fa-f]{1,13})\b"#, with: "0x$1", options: .regularExpression)
             guard !rest.localizedCaseInsensitiveContains("steam"), let c = CrashReports.clean(rest), seen.insert(pattern(c)).inserted else { continue }
             out.append(c)
         }
