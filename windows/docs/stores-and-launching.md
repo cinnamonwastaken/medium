@@ -14,6 +14,7 @@ flowchart LR
     IT["itch.io<br/>apps/*/.itch/receipt.json.gz"] --> SC
     MC["Minecraft<br/>Store package or old launcher"] --> SC
     HY["HoYoPlay<br/>registry"] --> SC
+    LA["Riot, Battle.net, Ubisoft, EA,<br/>Rockstar, Xbox, Amazon, Roblox …<br/>notes and Windows' list of programs"] --> SC
     SC["StoreScan"] --> M{{"Merge"}}
     ON["Steam account<br/>owned games"] --> M
     OW["your own programs"] --> M
@@ -29,6 +30,10 @@ flowchart LR
 | itch.io | installed through the itch app, in its standard folder | counted by Medium | no |
 | Minecraft | the launcher from the Microsoft Store, or the older one | counted by Medium | no |
 | HoYoPlay | Genshin Impact, Honkai: Star Rail and others it installed | counted by Medium | no |
+| Riot | League of Legends, VALORANT and what else the Riot Client installed | counted by Medium | no |
+| Battle.net, Ubisoft Connect, EA app, Rockstar, Amazon Games | installed games | counted by Medium | no |
+| Xbox | games from the Xbox app and the Microsoft Store | counted by Medium | no |
+| Roblox, Wargaming, own launchers | Roblox, World of Tanks, Warframe, osu!, Path of Exile and others, by their name in Windows' list | counted by Medium | no |
 | Own programs | the `.exe` you choose; a shortcut is followed to its `.exe` | counted by Medium | |
 
 One damaged file only costs that one game, one broken store never the others.
@@ -37,6 +42,8 @@ One damaged file only costs that one game, one broken store never the others.
 > - **itch.io:** if a download has several programs, Medium has to guess the game (name, folder depth, size). A wrong
 >   guess can be replaced by adding the right `.exe` yourself.
 > - **itch.io folders you moved** are not found; only the standard one is read.
+> - **Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming** likewise.
+> - A game bought on Steam or Epic stands there only once, even if its maker's launcher notes it too.
 > - **Minecraft and HoYoPlay** were built from descriptions on the web and not tried with the real launchers.
 > - **Epic Games and GOG** change their files without notice. Then their games are missing until Medium is adapted.
 
@@ -50,7 +57,11 @@ flowchart TB
     R -- "GOG, itch.io, own" --> X["start the .exe<br/>in its folder"]
     R -- Minecraft --> MM["its launcher"]
     R -- HoYoPlay --> H["the game's own .exe<br/>(HoYoPlay cannot start<br/>a game directly)"]
-    S & E & X & MM & H --> A["launch animation"]
+    R -- "Riot, Battle.net,<br/>Rockstar" --> C["the launcher, told<br/>which game to start"]
+    R -- "Ubisoft, Amazon" --> U["uplay://…<br/>amazon-games://…"]
+    R -- Xbox --> XB["Windows, by the<br/>program's name"]
+    R -- "EA, Roblox,<br/>own launcher" --> X
+    S & E & X & MM & H & C & U & XB --> A["launch animation"]
     A --> W{"does it run?<br/>looked at every 2 s"}
     W -- "not for 3 minutes" --> G["stop waiting"]
     W -- yes --> Y["Medium minimizes"]
@@ -65,7 +76,17 @@ How Medium notices that a game runs:
 - **Epic, GOG, itch.io:** a program from the game's folder is running.
 - **Minecraft:** its launcher, then the Java program from the `.minecraft` folder.
 - **HoYoPlay:** as above. These games have anti-cheat, so the performance mode leaves them alone.
+- **The launchers since 1.8.0:** a program from the game's own folder is running; the launcher itself does not count, it stays open. The performance mode leaves all of these games alone.
+- **Battle.net** forgets the wish while it is still opening, so Medium repeats it every 5 seconds, for a minute at most.
 - **Own programs:** exactly that program is running, because its folder may be Downloads.
+
+## "Access denied"
+
+Some programs may not be started by just anybody. Medium then does this:
+
+- **Out of the Microsoft Store or the Xbox app:** the file itself is locked. Medium starts the program by its name, as the Start menu does.
+- **Part of a launcher's game that Medium found:** adding it opens that game, which starts through its launcher.
+- **Anything else:** Medium offers to start this one program as administrator. Windows asks each time. It can be switched on and off under More on the game's page. Medium itself never runs as administrator.
 
 ## What Medium does for a running game
 

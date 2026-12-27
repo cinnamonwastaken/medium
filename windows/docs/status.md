@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-27, version 1.7.0
+← [Medium for Windows](../README.md) · as of 2026-12-27, version 1.8.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["208 automatic tests"]
+        A["222 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -62,10 +62,12 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.7.0 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.8.0 (below): tests and pictures on a Mac only
 - [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
 - [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
-- [ ] Games of a real Steam family
+- [ ] The launchers new in 1.8.0 with the real programs: Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming
+- [ ] A program that Windows refuses to start ("access denied"), then as administrator
+- [ ] Games of a real Steam family, also for an account without games of its own
 - [ ] The arrows beside the covers with a real mouse on two monitors: they blinked in 1.6.0, fixed in 1.7.0, checked with made-up mouse movements
 - [ ] A report after a real crash, and the graphics chip and driver in it
 - [ ] A friend's link and `.medium` file opening Medium on real Windows
@@ -121,6 +123,8 @@ twice (first visit to the Shop, first opening of a game); 10 of the 14 stayed at
 |---|---|
 | `Medium-Setup.exe` installs Medium, with an icon on the desktop ([build.md](build.md#the-installer)) | in Wine: installing, a newer version over a running one, an old copy handing over; **not on real Windows, removing not at all** |
 | Minecraft and HoYoPlay's games ([stores-and-launching.md](stores-and-launching.md)) | tests with a made-up registry; **not with the real launchers** |
+| Games of nine more launchers and of some with their own (1.8.0) | tests with a made-up registry; **not with the real launchers** |
+| "Access denied": offer to start as administrator, Store programs by name (1.8.0) | tests and a picture on a Mac |
 | Games of the Steam family in the library | tests with made-up answers |
 | Settings → Privacy: what Medium stands for, and all choices about reports (1.7.0) | pictures on a Mac |
 | After a crash of Medium or a start that failed: asks whether one report may go and shows everything in it; random number; graphics chip, driver, memory and last steps in reports (1.7.0) | tests, pictures on a Mac; the registry's answers about the graphics chip and a real crash not on a real PC |

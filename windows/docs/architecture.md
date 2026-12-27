@@ -44,6 +44,7 @@ flowchart TB
 | `Program.cs` | start, only one Medium at a time, graphics mode, crash log |
 | `Core/Basics.cs` | texts in two languages, folders, saving, log, opening addresses, secrets |
 | `Core/Stores.cs` | what Steam, Epic, GOG, itch.io, Minecraft and HoYoPlay left on the PC |
+| `Core/Launchers.cs` | the same for Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming and games with a launcher of their own |
 | `Core/Library.cs` | joins everything into one list; `Launcher` |
 | `Core/SteamAccount.cs` | sign-in, tokens, owned games |
 | `Core/Web.cs` | requests; Steam's shop, news, achievements, art |
