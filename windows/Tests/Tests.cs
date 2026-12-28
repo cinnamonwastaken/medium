@@ -1411,6 +1411,11 @@ public class SmallThingsTests
         var p = ShopSearch.Parse(J("""[{"storeID":"7","title":"x","gameID":"1","dealID":"a","salePrice":"5.00","normalPrice":"10.00"},{"storeID":"25","title":"x","gameID":"1","dealID":"b","salePrice":"4.00","normalPrice":"10.00"},{"storeID":"25","title":"y","gameID":"2","dealID":"c&d","salePrice":"4.00","normalPrice":"10.00"}]"""), "EUR", 0.5)!;
         var one = Assert.Single(p); Assert.Equal((Store.Epic, 200L, 60, "https://www.cheapshark.com/redirect?dealID=b"), (one.Store, one.Cents, one.Discount, one.Link)); Assert.Null(ShopSearch.Parse(J("{}"), "USD", 1));
     }
+    [Fact] public void Windows_a_page_opens()
+    {
+        Assert.Equal(ShopStep.Payment, ShopSteps.Above("https://store.steampowered.com/legal/", ShopStep.Payment)); Assert.Equal(ShopStep.Payment, ShopSteps.Above("about:blank", ShopStep.Payment)); Assert.Equal(ShopStep.Payment, ShopSteps.Above("https://www.paypal.com/x", ShopStep.Cart));
+        Assert.True(ShopWeb.Opens("") && ShopWeb.Opens(null) && ShopWeb.Opens("about:blank") && ShopWeb.Opens("https://www.paypal.com/")); Assert.False(ShopWeb.Opens("http://x.example") || ShopWeb.Opens("file:///c:/x") || ShopWeb.Opens("ms-settings:x"));
+    }
     [Fact] public void Names_that_fit_stand_in_front()
     {
         List<Deal> all = [.. new[] { "Sportal", "Bridge Constructor Portal", "Portal® 2" }.Select(n => new Deal(Store.Steam, n, n, null, "https://x", null, "1", 1))];

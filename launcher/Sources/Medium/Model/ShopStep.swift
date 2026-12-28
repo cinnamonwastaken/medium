@@ -15,6 +15,9 @@ enum ShopStep: Int, CaseIterable, Comparable {
         }
     }
 
+    /// A window that a page opened, as PayPal does: a purchase never steps back because of it.
+    static func above(_ url: URL?, was: ShopStep) -> ShopStep { max(was, at(url, was: was)) }
+
     /// `was`: the step before. Signing in and help belong to whatever they interrupt, PayPal and banks to the payment.
     static func at(_ url: URL?, was: ShopStep) -> ShopStep {
         guard was != .done, let url, let host = url.host()?.lowercased() else { return was }

@@ -10,6 +10,9 @@ public static class ShopSteps
 {
     public static string Title(this ShopStep s) => s switch { ShopStep.Shop => "Shop", ShopStep.Cart => L("Warenkorb", "Cart"), ShopStep.Payment => L("Bezahlen", "Payment"), _ => L("Fertig", "Done") };
 
+    /// <summary>A window that a page opened, as PayPal does: a purchase never steps back because of it.</summary>
+    public static ShopStep Above(string? address, ShopStep was) => (ShopStep)Math.Max((int)was, (int)At(address, was));
+
     /// <summary>`was`: the step before. Signing in and help belong to whatever they interrupt, PayPal and banks to the payment.</summary>
     public static ShopStep At(string? address, ShopStep was)
     {

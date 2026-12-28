@@ -2,6 +2,10 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.15.1 (2026-12-28)
+
+- **Paying with PayPal**: The shop window went dark when PayPal asked you to authorize the payment. PayPal’s own window now opens inside Medium, and closing it brings you back to the checkout. _Thanks to everyone who reported this._
+
 ## 1.15.0 (2026-12-28)
 
 - **Search in the shop**: One field on top of the shop finds games at Steam, Epic Games and GOG and shows the cheaper store.

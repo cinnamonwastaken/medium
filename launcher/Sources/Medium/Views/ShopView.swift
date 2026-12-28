@@ -414,7 +414,7 @@ struct SteamShopSheet: View {
                 if let entry { side(entry).frame(width: 190) }
                 VStack(spacing: 12) {
                     bar
-                    if let page { ShopWeb(web: page.web) { leave() }.overlay {
+                    if let page { ShopWeb(pages: page.pages) { leave() }.overlay {
                         if page.waits {
                             ZStack { Color(red: 27 / 255, green: 40 / 255, blue: 56 / 255); VStack(spacing: 14) { ProgressView().controlSize(.regular); Text("Die Seite wird geladen …").font(.ui(15, .medium)).foregroundStyle(QuietStyle()) } }.transition(.opacity)
                         }
@@ -449,15 +449,15 @@ struct SteamShopSheet: View {
         }
         .task(id: step) { await watch() }
         .onDisappear {
-            page?.web.stopLoading()
+            page?.end()
             Task { await store.refreshSteam() }   // what was bought shows up at once
         }
     }
 
     private var bar: some View {
         HStack(spacing: 14) {
-            button(L("Zurück"), "chevron.left") { page?.web.goBack() }.disabled(page?.canGoBack != true).opacity(page?.canGoBack == true ? 1 : 0.35)
-            button(L("Neu laden"), "arrow.clockwise") { page?.web.reload() }
+            button(L("Zurück"), "chevron.left") { page?.back() }.disabled(page?.canGoBack != true).opacity(page?.canGoBack == true ? 1 : 0.35)
+            button(L("Neu laden"), "arrow.clockwise") { page?.pages.last?.reload() }
             HStack(spacing: 6) {
                 Icon(page?.secure == true ? "lock.fill" : "lock.open").font(.system(size: 11)).foregroundStyle(.white).accessibilityHidden(true)
                 Text(page?.host ?? "").lineLimit(1).truncationMode(.head).textSelection(.enabled)
@@ -526,21 +526,30 @@ struct SteamShopSheet: View {
 }
 
 private struct ShopWeb: NSViewRepresentable {
-    var web: WKWebView
+    /// The page, and above it the windows it opened.
+    var pages: [WKWebView]
     var close: () -> Void
-    func makeCoordinator() -> PadPointer { PadPointer(web, close: close) }
-    func makeNSView(context: Context) -> WKWebView {
-        if Couch.shared.on { PadInput.shared.pointer = context.coordinator }
-        return web
+    final class Stack: NSView {
+        override func layout() { super.layout(); for v in subviews { v.frame = bounds } }
     }
-    func updateNSView(_ v: WKWebView, context: Context) {}
-    func sizeThatFits(_ p: ProposedViewSize, nsView: WKWebView, context: Context) -> CGSize? {
+    func makeCoordinator() -> PadPointer { PadPointer(pages[0], close: close) }
+    func makeNSView(context: Context) -> Stack {
+        if Couch.shared.on { PadInput.shared.pointer = context.coordinator }
+        let v = Stack(); show(v, context); return v
+    }
+    func updateNSView(_ v: Stack, context: Context) { show(v, context) }
+    private func show(_ v: Stack, _ context: Context) {
+        for old in v.subviews where !pages.contains(where: { $0 === old }) { old.removeFromSuperview() }
+        for p in pages where p.superview !== v { p.frame = v.bounds; v.addSubview(p) }
+        if let top = pages.last, context.coordinator.web !== top { context.coordinator.web = top; v.window?.makeFirstResponder(top) }
+    }
+    func sizeThatFits(_ p: ProposedViewSize, nsView: Stack, context: Context) -> CGSize? {
         guard let w = p.width, let h = p.height, w.isFinite, h.isFinite else { return nil }
         // Steam's pages are made for about 1000 points; in a narrower frame they stand a little smaller, like a browser's own zoom.
-        let zoom = min(1, max(0.75, w / 1000)); if abs(nsView.pageZoom - zoom) > 0.01 { nsView.pageZoom = zoom }
+        let zoom = min(1, max(0.75, w / 1000)); for v in pages where abs(v.pageZoom - zoom) > 0.01 { v.pageZoom = zoom }
         return CGSize(width: w, height: h)
     }
-    static func dismantleNSView(_ v: WKWebView, coordinator: PadPointer) { coordinator.end() }
+    static func dismantleNSView(_ v: Stack, coordinator: PadPointer) { coordinator.end() }
 }
 
 @MainActor @Observable
@@ -551,6 +560,8 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private static var data: WKWebsiteDataStore { if let kept { return kept }; let new = WKWebsiteDataStore(forIdentifier: storeID); kept = new; return new }
     static let storeID = UUID(uuidString: "6E1B5A0C-3B0E-4B53-9C44-2F0B7C1D5A11")!
     let web: WKWebView
+    /// `web`, and above it the windows it opened: PayPal and banks ask in one and tell the page below how it went.
+    private(set) var pages: [WKWebView] = []
     private(set) var host = ""
     private(set) var secure = false
     private(set) var canGoBack = false
@@ -568,6 +579,7 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         super.init()
         web.navigationDelegate = self
         web.uiDelegate = self
+        pages = [web]
         Task { [web] in
             if ShopSignIn.isSteam(address) { await ShopSignIn.carry(into: Self.data.httpCookieStore) }
             web.load(URLRequest(url: address))
@@ -577,8 +589,18 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     static func forget() async { await data.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) }
 
     private func read() {
-        step = .at(web.url, was: step); host = web.url?.host() ?? ""; secure = web.hasOnlySecureContent; canGoBack = web.canGoBack; loading = web.isLoading
+        guard let top = pages.last else { return }
+        step = top === web ? .at(web.url, was: step) : .above(top.url, was: step)
+        host = top.url?.host() ?? ""; secure = top.hasOnlySecureContent; canGoBack = top !== web || web.canGoBack; loading = top.isLoading
     }
+    /// Back in a window that a page opened closes it in the end, as its own cross would.
+    func back() { if let top = pages.last { if top.canGoBack { top.goBack() } else { shut(top) } } }
+    private func shut(_ v: WKWebView) {
+        guard let n = pages.firstIndex(where: { $0 === v }), n > 0 else { return }
+        for gone in pages[n...] { gone.stopLoading(); gone.navigationDelegate = nil; gone.uiDelegate = nil }
+        pages.removeSubrange(n...); problem = nil; read()
+    }
+    func end() { if pages.count > 1 { shut(pages[1]) }; web.stopLoading() }
 
     /// Payment leads to other sites (PayPal, banks), so any secure page may open; the address always shows.
     func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction) async -> WKNavigationActionPolicy {
@@ -597,9 +619,14 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         if c != NSURLErrorCancelled, c != 102 { problem = L("Die Seite konnte nicht geladen werden.") }
     }
     func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-        if a.request.url?.scheme == "https" { v.load(a.request) }
-        return nil
+        // An empty address is normal: the page fills its window afterwards.
+        guard pages.count < 5, ["https", "about", ""].contains(a.request.url?.scheme ?? "") else { return nil }
+        let new = WKWebView(frame: v.bounds, configuration: c)
+        new.pageZoom = v.pageZoom; new.navigationDelegate = self; new.uiDelegate = self
+        pages.append(new); read()
+        return new
     }
+    func webViewDidClose(_ v: WKWebView) { shut(v) }
 }
 
 /// macOS rounds its sheets as it likes and takes no wish from SwiftUI, so the sheet's window is cut here: its corners can match what lies in it.

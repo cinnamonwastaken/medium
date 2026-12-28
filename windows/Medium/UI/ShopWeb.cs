@@ -73,20 +73,7 @@ public sealed partial class ShopWeb : NativeControlHost
             if (ended) { made.Close(); return; }
             _ = Stay(world);
             controller = made;
-            var web = made.CoreWebView2; var s = web.Settings;
-            s.AreDevToolsEnabled = s.AreHostObjectsAllowed = s.IsWebMessageEnabled = s.IsStatusBarEnabled = s.IsPasswordAutosaveEnabled = s.IsGeneralAutofillEnabled = false;
-            // Payment leads to other sites (PayPal, banks), so any secure page may open; the address always shows.
-            web.NavigationStarting += (_, e) => { if (!Allowed(e.Uri)) { e.Cancel = true; return; } Loading = true; Failed = false; Read(web); };
-            web.SourceChanged += (_, _) => Read(web);
-            web.HistoryChanged += (_, _) => Read(web);
-            web.DOMContentLoaded += (_, _) => Come();
-            web.NavigationCompleted += (_, e) => { Loading = false; Failed = !e.IsSuccess && e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted); Read(web); if (web.Source != "about:blank") Come(); };
-            web.NewWindowRequested += (_, e) => { e.Handled = true; if (Allowed(e.Uri)) web.Navigate(e.Uri); };
-            web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
-            web.DownloadStarting += (_, e) => e.Cancel = true;
-            web.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited) { Failed = true; Loading = false; Changed?.Invoke(); } };
-            made.AcceleratorKeyPressed += (_, e) => { if (e.VirtualKey == 0x1B && e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown) { e.Handled = true; Avalonia.Threading.Dispatcher.UIThread.Post(() => Leaves?.Invoke()); } };
-            made.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 27, 40, 56);
+            var web = made.CoreWebView2; Dress(made, world);
             Fit(); made.IsVisible = IsVisible;
             if (first.StartsWith(sites[0], StringComparison.Ordinal)) await Task.WhenAny(Carry(web.CookieManager), Task.Delay(6000));
             if (ended) return;
@@ -97,6 +84,69 @@ public sealed partial class ShopWeb : NativeControlHost
         // A page that never says it is there must not stay hidden.
         await Task.Delay(12_000); if (!ended) Come();
     }
+    /// <summary>Windows that pages opened, the newest last: PayPal and banks ask in one and tell the page below how it went.</summary>
+    private readonly List<CoreWebView2Controller> above = [];
+    private CoreWebView2Controller? Top => above.Count > 0 ? above[^1] : controller;
+    /// <summary>What is seen is a window that a page opened.</summary>
+    public bool Over => above.Count > 0;
+
+    /// <summary>The same rules for the page and for every window it opens.</summary>
+    private void Dress(CoreWebView2Controller made, CoreWebView2Environment world)
+    {
+        var web = made.CoreWebView2; var s = web.Settings;
+        s.AreDevToolsEnabled = s.AreHostObjectsAllowed = s.IsWebMessageEnabled = s.IsStatusBarEnabled = s.IsPasswordAutosaveEnabled = s.IsGeneralAutofillEnabled = false;
+        // Payment leads to other sites (PayPal, banks), so any secure page may open; the address always shows.
+        web.NavigationStarting += (_, e) => { if (!Allowed(e.Uri)) { e.Cancel = true; return; } if (Top != made) return; Loading = true; Failed = false; Read(); };
+        web.SourceChanged += (_, _) => Read();
+        web.HistoryChanged += (_, _) => Read();
+        web.DOMContentLoaded += (_, _) => Come();
+        web.NavigationCompleted += (_, e) =>
+        {
+            if (Top == made) { Loading = false; Failed = !e.IsSuccess && e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted); }
+            Read(); if (web.Source != "about:blank") Come();
+        };
+        web.NewWindowRequested += (_, e) => _ = Open(e, world);
+        web.WindowCloseRequested += (_, _) => Shut(made);
+        web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
+        web.DownloadStarting += (_, e) => e.Cancel = true;
+        web.ProcessFailed += (_, e) => { if (e.ProcessFailedKind is CoreWebView2ProcessFailedKind.BrowserProcessExited or CoreWebView2ProcessFailedKind.RenderProcessExited) { Failed = true; Loading = false; Changed?.Invoke(); } };
+        made.AcceleratorKeyPressed += (_, e) => { if (e.VirtualKey == 0x1B && e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown) { e.Handled = true; Avalonia.Threading.Dispatcher.UIThread.Post(() => Leaves?.Invoke()); } };
+        made.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 27, 40, 56);
+    }
+
+    /// <summary>A page opens a window. It has to be a real one, also when it is still empty: the page fills it afterwards, and it answers the page that opened it.
+    /// Loading its address into the page itself, as before, wiped the checkout away and left a dark area.</summary>
+    private async Task Open(CoreWebView2NewWindowRequestedEventArgs e, CoreWebView2Environment world)
+    {
+        e.Handled = true;
+        if (!Opens(e.Uri) || above.Count >= 4 || window == 0) return;
+        var wait = e.GetDeferral(); CoreWebView2Controller? made = null;
+        try
+        {
+            made = await world.CreateCoreWebView2ControllerAsync(window);
+            if (ended) { made.Close(); return; }
+            Dress(made, world);
+            var below = Top; above.Add(made);
+            Fit(); made.IsVisible = IsVisible;
+            e.NewWindow = made.CoreWebView2;
+            if (below is not null) below.IsVisible = false;
+            Failed = false; Loading = true; Read(); made.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
+        }
+        catch (Exception x) when (x is COMException or InvalidOperationException or ArgumentException) { Log.Write("shop", $"window {x.GetType().Name} {x.HResult:X8}"); if (made is not null) Shut(made); }
+        finally { Try(wait.Complete); }
+    }
+    private void Shut(CoreWebView2Controller gone)
+    {
+        var at = above.IndexOf(gone); if (at < 0) return;
+        var all = above.Skip(at).ToList(); above.RemoveRange(at, all.Count);
+        // Not in the middle of the engine's own message.
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => { foreach (var c in all) Try(c.Close); });
+        if (ended) return;
+        Failed = Loading = false; Try(() => { if (Top is { } c) { c.IsVisible = IsVisible; Fit(); c.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); } }); Read();
+    }
+    /// <summary>An empty address is normal for a new window.</summary>
+    public static bool Opens(string? address) => string.IsNullOrEmpty(address) || Allowed(address);
+
     /// <summary>The engine goes on after the shop closes, with an empty page nobody sees: PayPal's sign-in and others only last as long as it runs, and ended with every visit before.</summary>
     private static CoreWebView2Environment? shared;
     private static CoreWebView2Controller? quiet;
@@ -140,12 +190,13 @@ public sealed partial class ShopWeb : NativeControlHost
     /// <summary>Secure pages only: no program and no file can be opened from a page.</summary>
     public static bool Allowed(string address) => address == "about:blank" || Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https";
 
-    private void Read(CoreWebView2 web) { Address = web.Source; CanGoBack = web.CanGoBack; Changed?.Invoke(); }
-    public void Back() => Try(() => controller?.CoreWebView2.GoBack());
-    public void Again() => Try(() => { if (Address is "" or "about:blank") controller?.CoreWebView2.Navigate(first); else controller?.CoreWebView2.Reload(); });
+    private void Read() => Try(() => { if (Top?.CoreWebView2 is not { } web) return; Address = web.Source; CanGoBack = Over || web.CanGoBack; Changed?.Invoke(); });
+    /// <summary>Back in a window that a page opened closes it in the end, as its own cross would.</summary>
+    public void Back() => Try(() => { if (Top is not { } c) return; if (c.CoreWebView2.CanGoBack) c.CoreWebView2.GoBack(); else Shut(c); });
+    public void Again() => Try(() => { if (Over) Top?.CoreWebView2.Reload(); else if (Address is "" or "about:blank") controller?.CoreWebView2.Navigate(first); else controller?.CoreWebView2.Reload(); });
 
     /// <summary>The engine has a window of its own, which lies above everything Medium draws: it steps aside for a question.</summary>
-    public void Shown(bool yes) { if (IsVisible == yes) return; IsVisible = yes; Try(() => { if (controller is { } c) c.IsVisible = yes; }); }
+    public void Shown(bool yes) { if (IsVisible == yes) return; IsVisible = yes; Try(() => { if (Top is { } c) c.IsVisible = yes; }); }
 
     protected override void OnSizeChanged(SizeChangedEventArgs e) { base.OnSizeChanged(e); Avalonia.Threading.Dispatcher.UIThread.Post(Fit); }
     private void Fit() => Try(() =>
@@ -155,13 +206,15 @@ public sealed partial class ShopWeb : NativeControlHost
         int w = (int)Math.Round(Bounds.Width * k), h = (int)Math.Round(Bounds.Height * k), round = (int)Math.Round(Corner * 2 * k);
         // The page is a window of its own, so its shape is cut: Windows keeps the region from here on. Its edge has no half pixels; the round field behind it softens that.
         if (OperatingSystem.IsWindows()) _ = SetWindowRgn(window, Ready ? CreateRoundRectRgn(0, 0, w + 1, h + 1, round, round) : CreateRoundRectRgn(0, 0, 0, 0, 0, 0), true);
-        if (controller is not { } c) return;
-        c.Bounds = new(0, 0, w, h);
-        // Steam's pages are made for about 1000 points; in a narrower frame they stand a little smaller, like a browser's own zoom.
-        c.ZoomFactor = Math.Clamp(Bounds.Width / 1000, 0.75, 1);
+        foreach (var c in above.Prepend(controller).OfType<CoreWebView2Controller>())
+        {
+            c.Bounds = new(0, 0, w, h);
+            // Steam's pages are made for about 1000 points; in a narrower frame they stand a little smaller, like a browser's own zoom.
+            c.ZoomFactor = Math.Clamp(Bounds.Width / 1000, 0.75, 1);
+        }
     });
     private static void Try(Action act) { try { act(); } catch (Exception e) when (e is COMException or InvalidOperationException) { Log.Write("shop", e.GetType().Name); } }
-    public void End() { if (ended) return; ended = true; Try(() => controller?.Close()); controller = null; window = 0; }
+    public void End() { if (ended) return; ended = true; foreach (var c in above) Try(c.Close); above.Clear(); Try(() => controller?.Close()); controller = null; window = 0; }
 
     // MARK: The shop's own sign-in
 

@@ -104,7 +104,7 @@ public sealed class ShopWindow : Dialog
     {
         if (web is not null)
         {
-            var before = step; step = ShopSteps.At(web.Address, step); if (before != step) asked = Environment.TickCount64;
+            var before = step; step = web.Over ? ShopSteps.Above(web.Address, step) : ShopSteps.At(web.Address, step); if (before != step) asked = Environment.TickCount64;
             host.Text = Uri.TryCreate(web.Address, UriKind.Absolute, out var u) ? u.Host : "";
             trouble.Text = L("Die Seite konnte nicht geladen werden.\nOben rechts öffnest du sie im Browser.", "The page could not be loaded.\nThe button at the top right opens it in your browser."); trouble.TextAlignment = TextAlignment.Center; trouble.IsVisible = web.Failed; wait.IsVisible = !web.Failed && !web.Ready;
         }

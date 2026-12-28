@@ -1,6 +1,25 @@
 {
  "versions": [
   {
+   "version": "1.15.1",
+   "date": "2026-12-28",
+   "items": [
+    {
+     "icon": "lock.fill",
+     "en": [
+      "Paying with PayPal",
+      "The shop window went dark when PayPal asked you to authorize the payment. PayPal’s own window now opens inside Medium, and closing it brings you back to the checkout."
+     ],
+     "de": [
+      "Bezahlen mit PayPal",
+      "Das Shop-Fenster wurde dunkel, wenn PayPal die Zahlung bestätigen lassen wollte. PayPals eigenes Fenster öffnet sich jetzt in Medium, und danach bist du wieder an der Kasse."
+     ],
+     "reported": true,
+     "phone": false
+    }
+   ]
+  },
+  {
    "version": "1.15.0",
    "date": "2026-12-28",
    "items": [

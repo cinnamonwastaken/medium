@@ -18,7 +18,7 @@ final class PadPointer: NSObject {
     /// Where the sticks are pushed, −1…1.
     var push = SIMD2<Float>.zero { didSet { start() } }
     var scroll: Float = 0 { didSet { start() } }
-    let web: WKWebView
+    var web: WKWebView
     let close: () -> Void
     private let dot = CALayer()
     var at = CGPoint.zero
