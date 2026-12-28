@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws docs/banner.png (README, 2560x1000) and docs/social.png (GitHub's preview, 1280x640) with Chrome.
+"""Draws docs/banner.png (README, 2560x1000) and docs/social.png (GitHub's preview, 1280x640) from a 3D scene (ci/banner3d.swift), with the words set by Chrome.
 Every picture on it is drawn here: no game art, no logos. Usage: ci/banner.py [folder for the HTML]"""
 import math, pathlib, random, subprocess, sys, tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -44,35 +44,29 @@ def space():
         '<g transform="rotate(-20 300 430)"><path d="M20 430 a280 62 0 0 1 560 0" fill="none" stroke="#ffd9a0" stroke-width="16" opacity=".5"/><circle cx="300" cy="430" r="166" fill="url(#p)"/><path d="M20 430 a280 62 0 0 0 560 0" fill="none" stroke="#ffd9a0" stroke-width="16"/></g><circle cx="470" cy="730" r="34" fill="#8fa4d8"/><circle cx="482" cy="722" r="34" fill="#0d0f28" opacity=".55"/>'
 
 def art(f): return f'<svg viewBox="0 0 600 900" preserveAspectRatio="xMidYMid slice">{f()}</svg>'
-def case(f, style, extra=""):
-    face = f'<div class="face">{art(f)}<i></i></div>'
-    return f'<div class="case" style="{style}">{extra}{face}<div class="mirror">{face}</div></div>'
 
-def page(w, h, title, sub, size, left, mid, cover, top):
-    ch = cover * 1.5; out = ""
-    for f, d in ((space, 3), (city, 2), (sea, 1)):
-        x = mid + cover * (0.98 + 0.44 * (d - 1)); out += case(f, f"left:{x-cover/2:.0f}px;top:{top}px;transform:perspective({cover*5}px) rotateY(-46deg) scale(.86);filter:brightness({1-.13*(d-1):.2f})")
-    disc = f'<div class="disc"><div class="print">{art(dunes)}</div><b></b></div>'
-    out += case(dunes, f"left:{mid-cover/2:.0f}px;top:{top}px", disc)
+def page(w, h, title, sub, size, left, scene):
     return f'''<!doctype html><meta charset="utf-8"><style>
 @font-face{{font-family:B;src:url({FONT});font-weight:200 800}}*{{box-sizing:border-box;margin:0}}
-body{{width:{w}px;height:{h}px;overflow:hidden;position:relative;background:radial-gradient(90% 130% at 74% 34%,#8a2b45 0,#4b1839 34%,#1f0f26 64%,#0d0912 100%);font-family:B;color:#fff}}
+body{{width:{w}px;height:{h}px;overflow:hidden;position:relative;background:#0d0912;font-family:B;color:#fff}}img{{position:absolute;inset:0;width:100%;height:100%}}
 .text{{position:absolute;left:{left}px;top:0;height:100%;display:flex;flex-direction:column;justify-content:center}}
 h1{{font-size:{size}px;font-weight:800;letter-spacing:-.035em;line-height:1}}p{{font-size:{size*.235:.0f}px;font-weight:500;line-height:1.32;opacity:.82;margin-top:{size*.2:.0f}px}}
-.case{{position:absolute;width:{cover}px;height:{ch}px}}.face{{position:relative;width:100%;height:100%;border-radius:{cover*.05:.0f}px;overflow:hidden;box-shadow:0 {cover*.05:.0f}px {cover*.16:.0f}px #0009}}
-svg{{width:100%;height:100%;display:block}}.face i{{position:absolute;inset:0;background:linear-gradient(90deg,#fff4 0,#0004 1.6%,#0000 4%),linear-gradient(135deg,#fff3 0,#fff0 46%)}}
-.mirror{{position:absolute;left:0;top:calc(100% + {cover*.02:.0f}px);width:100%;height:100%;transform:scaleY(-1);opacity:.28;-webkit-mask:linear-gradient(0deg,#000 0,#0000 26%)}}.mirror .face{{box-shadow:none}}
-.disc{{position:absolute;width:{cover*.92:.0f}px;height:{cover*.92:.0f}px;left:{cover*.54:.0f}px;top:{(ch-cover*.92)/2:.0f}px;border-radius:50%;box-shadow:0 {cover*.03:.0f}px {cover*.1:.0f}px #000a;-webkit-mask:radial-gradient(circle,#0000 7.4%,#000 7.8%)}}
-.print{{position:absolute;inset:0;border-radius:50%;overflow:hidden;transform:rotate(24deg)}}.disc b{{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle,#ddd9 0 12%,#fff5 12.4% 17%,#0000 17.4%),conic-gradient(from 30deg,#fff0,#fff5 8%,#fff0 18%,#fff0 50%,#fff4 58%,#fff0 68%)}}
-</style><div class="text"><h1>{title}</h1><p>{sub}</p></div>{out}'''
+</style><img src="{scene.as_uri()}"><div class="text"><h1>{title}</h1><p>{sub}</p></div>'''
 
-def shoot(name, html, w, h, scale, work):
+def shoot(name, html, w, h, scale, work, out=None):
     f = work / f"{name}.html"; f.write_text(html, encoding="utf-8")
     with tempfile.TemporaryDirectory() as profile:
         subprocess.run([CHROME, "--headless=new", f"--user-data-dir={profile}", "--no-first-run", "--hide-scrollbars", "--allow-file-access-from-files", f"--window-size={w},{h}", f"--force-device-scale-factor={scale}",
-                        "--virtual-time-budget=2500", f"--screenshot={ROOT/'docs'/(name+'.png')}", f.as_uri()], check=True, capture_output=True, timeout=50)
+                        "--virtual-time-budget=2500", f"--screenshot={out or ROOT/'docs'/(name+'.png')}", f.as_uri()], check=True, capture_output=True, timeout=50)
 
-work = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()); (ROOT / "docs").mkdir(exist_ok=True)
-SUB = "All your games in one place.<br>For Mac and Windows."
-shoot("banner", page(1280, 500, "Medium", SUB, 116, 76, 752, 214, 68), 1280, 500, 2, work)
-shoot("social", page(1280, 640, "Medium", SUB, 116, 76, 730, 230, 112), 1280, 640, 1, work)
+work = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp()).resolve(); (ROOT / "docs").mkdir(exist_ok=True)
+for n, f in (("dunes", dunes), ("sea", sea), ("city", city), ("space", space)):
+    shoot(n, f"<!doctype html><style>*{{margin:0}}svg{{width:600px;height:900px;display:block}}</style>{art(f)}", 600, 900, 2, work, work / f"{n}.png")
+subprocess.run(["swiftc", "-O", str(ROOT / "ci/banner3d.swift"), "-o", str(work / "banner3d")], check=True)
+def scene(name, *view):
+    subprocess.run([work / "banner3d", work, work / f"{name}-3d.png", *map(str, view)], check=True); return work / f"{name}-3d.png"
+SUB = "All your games in one place.<br>For Mac, PC and Android."
+shoot("banner", page(1280, 500, "Medium", SUB, 116, 76, scene("banner", 2560, 1000, 0.15, 12, 1.3)), 1280, 500, 2, work)
+shoot("social", page(1280, 640, "Medium", SUB, 104, 64, scene("social", 2560, 1280, 0.75, 14.2, 1.3)), 1280, 640, 1, work)
+# Discord lays the round picture over the lower left, so this one has no words.
+scene("discord", 1360, 480, 0.75, 11.2, 1.0)

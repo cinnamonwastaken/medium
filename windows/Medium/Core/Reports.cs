@@ -34,7 +34,7 @@ public static partial class Reports
     /// Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
     /// and nothing new goes along before that. The same number in all three editions; a test notices a change of `Tags` without it.
     /// </summary>
-    public const int Words = 4;
+    public const int Words = 5;
     /// <summary>What a report from this PC looks like at the developer's. What happened is made up, everything else is real.</summary>
     public static Draft Example(bool crashes, bool problems, bool names, bool number, bool speed = false)
     {
@@ -145,7 +145,7 @@ public static partial class Reports
     public static void ByHand(string topic, string words, Game? game)
     {
         var opinion = Opinion(topic);
-        var tags = opinion ? [] : About(game, true, null); tags["kind"] = "byhand"; tags["about"] = topic;
+        var tags = opinion ? [] : About(game, true, null); tags["kind"] = "byhand"; tags["about"] = topic; tags["discord"] = "yes";
         var more = new Dictionary<string, object>();
         if (Clean(words.Trim(), 1000, Environment.UserName, Environment.MachineName) is { Length: > 0 } said) more["words"] = said;
         if (!opinion) { foreach (var (k, v) in Pc.Tags.Concat(Pc.Moment)) tags[k] = v; more["settings"] = Pc.Settings; more["steps"] = Trail.Steps; }
@@ -181,7 +181,7 @@ public static partial class Reports
     }
     /// <summary>The same trouble with other numbers is the same trouble.</summary>
     private static string Pattern(string s) => Regex.Replace(s, @"(0x)?[0-9A-Fa-f]*\d[0-9A-Fa-f]*", "#");
-    internal static readonly string[] Tags = ["kind", "store", "code", "app", "steam", "about", "gpu", "driver", "cpu", "ram", "free", "used", "after", "screens", "power"];
+    internal static readonly string[] Tags = ["kind", "store", "code", "app", "steam", "about", "gpu", "driver", "cpu", "ram", "free", "used", "after", "screens", "power", "discord"];
 
     /// <summary>Only what names the place in the code, the version and the system stays. Whatever cannot be cleaned is not sent.</summary>
     internal static SentryEvent? Strip(SentryEvent e)

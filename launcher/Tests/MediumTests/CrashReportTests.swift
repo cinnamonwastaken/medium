@@ -116,8 +116,8 @@ import Sentry
 
 /// Reports hold something new? Then raise `ReportKind.words`, so that everybody is asked again, and change this line with it.
 @Test func moreInReportsMeansAskingAgain() {
-    #expect(ReportKind.words == 4 && CrashReports.tags.sorted().joined(separator: " ")
-        == "about after anticheat app bits cause chip code engine free graphics heat hz instep kind limit metalfx power ram retina screens steam used way wine")
+    #expect(ReportKind.words == 5 && CrashReports.tags.sorted().joined(separator: " ")
+        == "about after anticheat app bits cause chip code discord engine free graphics heat hz instep kind limit metalfx power ram retina screens steam used way wine")
 }
 
 /// The example in the question shows nothing that could not leave, and says it all.
@@ -138,4 +138,11 @@ import Sentry
     let other = Event(level: .info); other.type = "transaction"; other.transaction = "/Users/ann"
     #expect(CrashReports.strip(other, number: nil).transaction == nil)
     let d = Reports.example([.speed]); #expect(d.lines.contains { $0.text.contains("Open Medium") } && d.tags["app"] == nil)
+}
+
+/// Three choices stand for six kinds; the random number comes and goes with them.
+@Test func threeChoicesCoverEveryKind() {
+    let all = ReportGroup.allCases.reduce(Set<ReportKind>()) { $1.turned(true, in: $0) }
+    #expect(all == Set(ReportKind.allCases) && ReportGroup.errors.turned(true, in: []) == [.crashes, .problems, .number])
+    #expect(ReportGroup.names.turned(true, in: []) == [.names] && ReportGroup.errors.turned(false, in: [.crashes, .problems, .number, .names]) == [.names])
 }

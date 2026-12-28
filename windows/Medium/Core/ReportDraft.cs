@@ -15,8 +15,8 @@ public static class Trail
 public static class Pc
 {
     private static readonly Lazy<Dictionary<string, string>> still = new(() => Read(new WindowsRegistry()));
-    /// <summary>Free space is looked up anew: it may be the very reason.</summary>
-    public static Dictionary<string, string> Tags => new(still.Value) { ["free"] = Free(Space) };
+    /// <summary>`discord`: the question that said so was answered, or everything was on show. Sentry sends its notice to Discord only for those. Free space is looked up anew: it may be the very reason.</summary>
+    public static Dictionary<string, string> Tags => new(still.Value) { ["free"] = Free(Space), ["discord"] = "yes" };
     /// <summary>How things stand right now: with what did not work, not with crashes.</summary>
     public static Dictionary<string, string> Moment
     {
@@ -91,7 +91,7 @@ public sealed record Draft(string What, Game? Game, Dictionary<string, string> T
     {
         yield return (L("Was", "What"), What);
         (string, string)[] names = [("error", L("Meldung", "Message")), ("times", L("Zeiten", "Times")), ("places", L("Stelle im Programm", "Place in the program")), ("code", L("Fehlercode", "Error code")), ("app", L("Spiel", "Game")), ("steam", L("Steam-Nummer", "Steam number")), ("store", L("Shop", "Store")),
-            ("steps", L("Letzte Schritte", "Last steps")), ("gpu", L("Grafikchip", "Graphics chip")), ("driver", L("Grafiktreiber", "Graphics driver")), ("cpu", L("Prozessor", "Processor")), ("ram", L("Arbeitsspeicher", "Memory")), ("free", L("Freier Speicherplatz", "Free storage")), ("used", L("Mediums Speicher", "Medium’s memory")), ("after", L("Medium offen seit", "Medium open for")), ("screens", L("Bildschirme", "Displays")), ("power", L("Strom", "Power")), ("settings", L("Einstellungen", "Settings"))];
+            ("steps", L("Letzte Schritte", "Last steps")), ("gpu", L("Grafikchip", "Graphics chip")), ("driver", L("Grafiktreiber", "Graphics driver")), ("cpu", L("Prozessor", "Processor")), ("ram", L("Arbeitsspeicher", "Memory")), ("free", L("Freier Speicherplatz", "Free storage")), ("used", L("Mediums Speicher", "Medium’s memory")), ("after", L("Medium offen seit", "Medium open for")), ("screens", L("Bildschirme", "Displays")), ("power", L("Strom", "Power")), ("settings", L("Einstellungen", "Settings")), ("discord", L("Nachricht bei Discord", "Notice at Discord"))];
         foreach (var (key, name) in names)
             if (Tags.TryGetValue(key, out var v)) yield return (name, v);
             else if (More.TryGetValue(key, out var o) && o is string[] { Length: > 0 } all) yield return (name, string.Join("\n", all));

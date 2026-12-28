@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -26,8 +27,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import kotlin.math.cos
-import kotlin.math.sin
 
 /**
  * May Medium send reports? The two answers for everything first, then each kind by itself, then what a report looks like at the developer's.
@@ -51,13 +50,13 @@ import kotlin.math.sin
                 Second(t("Don’t Allow", "Nicht erlauben"), modifier = Modifier.weight(1f)) { answer(emptySet()) }
             }
             Words(t("Or choose yourself", "Oder wähle selbst"), 17.sp, 600, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
-            for (k in Reports.Kind.entries) Row(Modifier.fillMaxWidth().tap(k.title()) { chosen = if (k in chosen) chosen - k else chosen + k }.semantics { stateDescription = if (k in chosen) t("On", "An") else t("Off", "Aus") }, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Words(k.title(), 15.sp, 600); Words(k.text(), 13.sp, color = Quiet) }
-                Switch(k in chosen)
+            for (g in Reports.Group.entries) Row(Modifier.fillMaxWidth().tap(g.title()) { chosen = g.turned(chosen) }.semantics { stateDescription = if (g.isOn(chosen)) t("On", "An") else t("Off", "Aus") }, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Words(g.title(), 15.sp, 600); Words(g.text(), 13.sp, color = Quiet) }
+                Switch(g.isOn(chosen))
             }
             Column(Modifier.padding(top = 8.dp), Arrangement.spacedBy(12.dp)) {
-                Fact("lock.fill", t("Never your name, account, passwords or files.", "Nie dein Name, Konto, Passwörter oder Dateien."))
-                Fact("globe", t("Stored at Sentry, a separate company, in the EU for 90 days at most. Only Medium’s developer reads it.", "Liegt bei Sentry, einem eigenen Unternehmen, in der EU, höchstens 90 Tage. Nur der Entwickler von Medium liest es."))
+                Fact("lock.fill", t("Never your name, account, passwords or files. A random number shows which reports belong together.", "Nie dein Name, Konto, Passwörter oder Dateien. Eine zufällige Nummer zeigt, welche Berichte zusammengehören."))
+                Fact("globe", t("Kept at Sentry in the EU for 90 days at most. The title (the error or your words) also goes to a private channel at Discord in the USA and stays until deleted. Only the developer reads them.", "Liegt bei Sentry in der EU, höchstens 90 Tage. Die Überschrift (der Fehler oder deine Worte) geht auch in einen privaten Kanal bei Discord in den USA und bleibt dort, bis sie gelöscht wird. Nur der Entwickler liest mit."))
                 Fact("arrow.counterclockwise", t("You can change it in Settings at any time.", "Du kannst es jederzeit in den Einstellungen ändern."))
             }
             Second(if (shows) t("Hide the example", "Beispiel ausblenden") else t("What a report looks like", "So sieht ein Bericht aus"), modifier = Modifier.fillMaxWidth()) { shows = !shows }
@@ -86,7 +85,7 @@ import kotlin.math.sin
     val room = LocalConfiguration.current.screenHeightDp.dp
     Column(Modifier.weight(1f, false).heightIn(max = room - 170.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(12.dp)) {
         Words(t("Send a report about it?", "Einen Bericht darüber senden?"), 22.sp, 700)
-        Words(t("It goes to Medium’s developer and lies at Sentry in the EU, for 90 days at most. This is all of it:", "Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage. Das ist der ganze Inhalt:"), 14.sp, color = Quiet)
+        Words(t("It goes to Medium’s developer and is stored by Sentry in the EU for 90 days at most. Its title also goes to the developer’s private channel at Discord (USA). This is all of it:", "Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage. Die Überschrift geht auch in den privaten Kanal des Entwicklers bei Discord (USA). Das ist der ganze Inhalt:"), 14.sp, color = Quiet)
         Lines(d)
         Words(t("Don’t ask again", "Nicht mehr fragen"), 14.sp, 600, modifier = Modifier.tap { Reports.offers(false); close() }.padding(vertical = 6.dp))
     }
@@ -113,7 +112,7 @@ import kotlin.math.sin
                 }
             androidx.compose.foundation.text.BasicTextField(words, { words = it.take(1000) }, Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Soft).padding(18.dp, 15.dp), textStyle = type(16.sp),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), decorationBox = { f -> Box { if (words.isEmpty()) Words(when (about) { "Idea" -> t("What would you like?", "Was wünschst du dir?"); "Likes something" -> t("What do you like?", "Was gefällt dir?"); else -> t("What happened? (optional)", "Was ist passiert? (freiwillig)") }, 16.sp, color = Quiet); f() } })
-            Words(if (Reports.opinion(about)) t("Included: only your words, Medium’s version and the version of Android.\nPlease write no names or passwords.", "Mit dabei: nur deine Worte, Mediums Version und die von Android.\nSchreib bitte keine Namen oder Passwörter dazu.") else t("Included: which phone, its graphics chip, power and heat, Medium’s version, last steps and settings.\nPlease write no names or passwords.", "Mit dabei: welches Handy, sein Grafikchip, Strom und Wärme, Mediums Version, letzte Schritte und Einstellungen.\nSchreib bitte keine Namen oder Passwörter dazu."), 13.sp, color = Quiet)
+            Words(if (Reports.opinion(about)) t("Included: only your words, Medium’s version and the version of Android.\nThe report is stored at Sentry (EU), its title with your words also at Discord (USA).\nPlease write no names or passwords.", "Mit dabei: nur deine Worte, Mediums Version und die von Android.\nDer Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).\nSchreib bitte keine Namen oder Passwörter dazu.") else t("Included: which phone, its graphics chip, power and heat, Medium’s version, last steps and settings.\nThe report is stored at Sentry (EU), its title with your words also at Discord (USA).\nPlease write no names or passwords.", "Mit dabei: welches Handy, sein Grafikchip, Strom und Wärme, Mediums Version, letzte Schritte und Einstellungen.\nDer Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).\nSchreib bitte keine Namen oder Passwörter dazu."), 13.sp, color = Quiet)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Second(t("Cancel", "Abbrechen"), modifier = Modifier.weight(1f)) { close() }
@@ -136,13 +135,10 @@ import kotlin.math.sin
 
 /** Sentry and Medium in white, and six dots between them that turn like a loading sign: two times round, then they rest. */
 @Composable private fun LinkPicture(size: Dp) = Row(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = t("From Medium to Sentry", "Von Medium zu Sentry") }, Arrangement.spacedBy(size * 0.55f, Alignment.CenterHorizontally)) {
-    val turn = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { if (!still) { kotlinx.coroutines.delay(500); repeat(12) { turn.animateTo(it + 1f, spring(0.75f, 260f)) } } }
-    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Icon("mark.sentry", size); Words("Sentry", 14.sp, 600) }
-    Canvas(Modifier.size(size)) {
-        val s = this.size.width
-        for (n in 0 until 6) { val k = if (n == 0) 0 else 6 - n; val a = Math.toRadians((n + turn.value) * 60.0 - 90)
-            drawCircle(Color.White.copy(1 - k * 0.11f), s * (0.065f - k * 0.0042f), Offset(s / 2 + (cos(a) * s * 0.34).toFloat(), s / 2 + (sin(a) * s * 0.34).toFloat())) }
-    }
+    // Comes over from Medium once and stays.
+    val way = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(Unit) { if (!still) { kotlinx.coroutines.delay(450); way.animateTo(1f, spring(0.75f, 120f)) } }
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.size(size), Alignment.Center) { Icon("mark.medium", size * 0.86f) }; Words("Medium", 14.sp, 600) }
+    Box(Modifier.size(size).graphicsLayer { translationX = (way.value - 1) * size.toPx() * 0.4f; alpha = 0.8f * way.value.coerceIn(0f, 1f) }, Alignment.Center) { Icon("arrow.right", size * 0.6f) }
+    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) { Icon("mark.sentry", size); Words("Sentry", 14.sp, 600) }
 }

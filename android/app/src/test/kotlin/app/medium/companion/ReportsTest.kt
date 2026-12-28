@@ -18,7 +18,7 @@ class ReportsTest {
     }
 
     /** Reports hold something new? Then raise `Reports.Words`, so that everybody is asked again, and change this line with it. */
-    @Test fun moreInReportsMeansAskingAgain() = assertEquals("4 error times place code app steam log after steps gpu driver hz power heat model cpu ram free versions engine settings number",
+    @Test fun moreInReportsMeansAskingAgain() = assertEquals("5 error times place code app steam log after steps gpu driver hz power heat model cpu ram free versions engine settings number discord",
         "${Reports.Words} " + Reports.names.joinToString(" ") { it.first })
 
     @Test fun onlyWhatIsListedLeaves() {
@@ -59,5 +59,11 @@ class ReportsTest {
         val s = sent.single(); assertEquals(mapOf("kind" to "speed", "model" to "Phone"), s.tags); assertEquals("n1", s.user!!.id); assertTrue(s.extras.isNullOrEmpty())
         assertEquals(1000.0, s.startTimestamp, .001); assertEquals(1031.0, s.timestamp!!, .001); assertEquals(listOf(12.0, 19.0), s.spans.map { it.timestamp!! - it.startTimestamp })
         assertTrue(s.spans.all { it.data.isNullOrEmpty() }); assertEquals(setOf("trace"), s.contexts.keys().toList().toSet() - "os")
+    }
+
+    /** Three choices stand for all kinds; the random number comes and goes with them. */
+    @Test fun threeChoicesCoverEveryKind() {
+        assertEquals(Reports.Kind.entries.toSet(), Reports.Group.entries.fold(emptySet<Reports.Kind>()) { all, g -> g.turned(all) })
+        assertEquals(setOf(Reports.Kind.Names), Reports.Group.Errors.turned(setOf(Reports.Kind.Crashes, Reports.Kind.Problems, Reports.Kind.Number, Reports.Kind.Names)))
     }
 }

@@ -71,7 +71,7 @@ public sealed class SettingsPage : Page
         (L("Ton beim Öffnen", "Opening sound"), "sound lautstärke volume stumm mute"), (L("Öffnen", "Opening"), "intro start animation"), (L("Hüllen und Discs", "Cases and discs"), "cover sticker design vinyl"),
         (L("Steam-Familie", "Steam family"), "family sharing geliehen lent"), (L("Handy", "Phone"), "android app qr"), (L("Sprache", "Language"), "deutsch english german"), (L("Preise", "Prices"), "land country währung currency euro dollar"),
         (L("Bei Angeboten Bescheid sagen", "Tell me about sales"), "wunschliste wishlist benachrichtigung notification rabatt discount"), (L("Neuigkeiten", "What’s New"), "changelog version"),
-        (L("Berichte an den Entwickler", "Reports to the developer"), "sentry absturz crash telemetrie telemetry daten data"), (L("Feedback und Probleme", "Feedback and problems"), "fehler melden bug report"),
+        (L("Berichte an den Entwickler", "Reports to the developer"), "sentry absturz crash telemetrie telemetry daten data"), (L("Feedback und Probleme", "Feedback and problems"), "fehler melden bug report"), (L("Medium auf Discord", "Medium on Discord"), "server community hilfe help"),
         (L("Wie Medium entsteht", "How Medium is made"), "ki ai claude"), (L("Spielbilder", "Game art"), "cache speicher storage"), (L("Daten von Medium", "Medium’s data"), "ordner folder logs"),
         (L("Leistung", "Performance"), "fps boost schneller speed"), (L("Spielen", "Playing"), "controller gamepad tasten keys"), (L("Shops", "Stores"), "steam epic gog launcher konto account anmelden sign in"),
     ];
@@ -349,6 +349,7 @@ public sealed class SettingsPage : Page
             Kit.Line(L("Daten von Medium", "Medium’s data"), Paths.Home, Kit.Button(L("Öffnen", "Open"), "folder", Look.Soft, () => Opener.Folder(Paths.Home), 13)));
         Versions();
         Add(Kit.Line(L("Feedback an den Entwickler", "Feedback for the developer"), L("Eine Idee, ein Lob oder etwas, das nicht klappt.", "An idea, praise or something that doesn’t work."), Kit.Button(L("Schreiben", "Write"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
+        Add(Kit.Line(L("Medium auf Discord", "Medium on Discord"), L("Fragen, Ideen und Leute zum Mitspielen.", "Questions, ideas and people to play with."), Kit.Button(L("Beitreten", "Join"), null, Look.Soft, () => Opener.Open("https://discord.gg/5yNquwsZMH"), 13)));
     }
 
     /// <summary>The answer of the last press on "Look Now".</summary>

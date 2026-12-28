@@ -69,7 +69,7 @@ struct SettingEntry: Identifiable, Hashable, Sendable {
             ]
         }
         if trackpad { out.append(r(.look, L("Tippen im Trackpad spüren"), "Haptik", "Haptics", "Vibration")) }
-        if !junior { out += [r(.look, L("Von einem Freund"), "Teilen", "Share", "Geschenk", "Gift"), r(.general, L("Feedback an den Entwickler"), "Idee", "Idea", "Kontakt", "Contact")] }
+        if !junior { out += [r(.look, L("Von einem Freund"), "Teilen", "Share", "Geschenk", "Gift"), r(.general, L("Feedback an den Entwickler"), "Idee", "Idea", "Kontakt", "Contact"), r(.general, L("Medium auf Discord"), "Server", "Community", "Hilfe", "Help")] }
         if !Discord.app.isEmpty, !junior { out.append(r(.general, L("Auf Discord zeigen, was du spielst"), "Status")) }
         return out
     }

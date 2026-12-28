@@ -868,6 +868,7 @@ struct GeneralSettings: View {
             if !store.family.isOn {
                 SettingsRow(title: L("Feedback an den Entwickler"), text: L("Eine Idee, ein Lob oder etwas, das nicht klappt.")) { Button("Schreiben …") { writes = true }.buttonStyle(SoftButtonStyle()) }
                     .sheet(isPresented: $writes) { ProblemSheet(topic: .idea) }
+                SettingsRow(title: L("Medium auf Discord"), text: L("Fragen, Ideen und Leute zum Mitspielen.")) { Button("Beitreten") { NSWorkspace.shared.open(URL(string: "https://discord.gg/5yNquwsZMH")!) }.buttonStyle(SoftButtonStyle()) }
             }
             SettingsRow(title: L("Willkommensbildschirm")) {
                 Button("Zeigen") { didOnboard = false }.buttonStyle(SoftButtonStyle())

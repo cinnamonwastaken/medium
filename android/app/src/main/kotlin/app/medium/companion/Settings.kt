@@ -97,9 +97,10 @@ import org.json.JSONObject
     Part("Feedback") {
         Say(t("Tell me what’s missing, what you like or what doesn’t work.", "Sag mir, was fehlt, was dir gefällt oder was nicht klappt."))
         Second(t("Write to the developer", "Dem Entwickler schreiben"), "flag") { Nav.telling = true }
+        Second(t("Medium on Discord", "Medium auf Discord"), "person.2") { web("https://discord.gg/5yNquwsZMH") }
     }
     Part(t("Privacy", "Datenschutz")) {
-        Say(t("Reports to the developer: ", "Berichte an den Entwickler: ") + if (Reports.said.kinds.isEmpty()) t("off. Medium sends nothing.", "aus. Medium schickt nichts.") else Reports.said.kinds.sorted().joinToString(", ") { it.title() })
+        Say(t("Reports to the developer: ", "Berichte an den Entwickler: ") + if (Reports.said.kinds.isEmpty()) t("off. Medium sends nothing.", "aus. Medium schickt nichts.") else Reports.Group.entries.filter { it.isOn(Reports.said.kinds) }.joinToString(", ") { it.title() })
         Second(t("Choose …", "Auswählen …")) { Nav.reports = true }
     }
     Part(t("About Medium", "Über Medium")) {

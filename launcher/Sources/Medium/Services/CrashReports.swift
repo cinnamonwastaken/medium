@@ -26,7 +26,7 @@ enum ReportKind: String, CaseIterable, Identifiable {
     var isOn: Bool { UserDefaults.standard.bool(forKey: rawValue) }
     /// Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
     /// and nothing new goes along before that. The same number in all three editions; a test notices a change of `CrashReports.tags` without it.
-    static let words = 4
+    static let words = 5
     static let asked = "reportKindsAsked\(words)"
     /// Said yes to what reports hold now. A yes from before does not cover it.
     static let more = "reportMore\(words)"
@@ -34,25 +34,27 @@ enum ReportKind: String, CaseIterable, Identifiable {
     /// Whether something is sent for it by itself; the others only add to those.
     var sends: Bool { self != .names && self != .number }
 
-    var title: String {
-        switch self {
-        case .crashes: L("Abstürze von Medium")
-        case .problems: L("Spiele und Installationen, die scheitern")
-        case .games: L("Wie flüssig Spiele laufen")
-        case .speed: L("Wie lange etwas dauert")
-        case .names: L("Name des Spiels")
-        case .number: L("Zufällige Nummer")
-        }
-    }
+}
+
+/// What the question offers: three choices instead of six switches (owner's wish). The random number goes along with every yes and is named in the text.
+/// The same three stand in windows/Medium/UI/UpdateViews.cs and android's Reports.kt.
+enum ReportGroup: CaseIterable, Identifiable {
+    case errors, performance, names
+    var id: Self { self }
+    var kinds: Set<ReportKind> { switch self { case .errors: [.crashes, .problems]; case .performance: [.games, .speed]; case .names: [.names] } }
+    var title: String { switch self { case .errors: L("Abstürze und Fehler"); case .performance: L("Leistung"); case .names: L("Name des Spiels") } }
     var text: String {
         switch self {
-        case .crashes: L("Der Fehler, die Stelle und welcher Mac es ist.")
-        case .problems: L("Auch wenn Medium hängt. Dazu Fehlerzeilen, Strom und Wärme.")
-        case .games: L("Nach jeder Runde: Bildrate, Ruckler und Spieldauer.")
-        case .speed: L("Medium öffnen, ein Spiel starten, langsame Seiten.")
+        case .errors: L("Was scheiterte, wo und auf welchem Mac, mit Strom und Wärme.")
+        case .performance: L("Bildrate, Ruckler, Spieldauer und wie lange etwas dauert.")
         case .names: L("Nur bei Spielen von Steam.")
-        case .number: L("Zeigt, welche Berichte zusammengehören.")
         }
+    }
+    static func on(_ kinds: Set<ReportKind>) -> [ReportGroup] { allCases.filter { !$0.kinds.isDisjoint(with: kinds) } }
+    func turned(_ on: Bool, in kinds: Set<ReportKind>) -> Set<ReportKind> {
+        var out = on ? kinds.union(self.kinds) : kinds.subtracting(self.kinds)
+        if out.contains(where: \.sends) { out.insert(.number) } else { out.remove(.number) }
+        return out
     }
 }
 
@@ -166,7 +168,7 @@ enum CrashReports {
         if let device = e.context?["device"] { kept["device"] = device.filter { ["model", "family", "arch"].contains($0.key) } }
         if let more = e.context?["medium"] { kept["medium"] = more }
         // An idea or praise: the words, the version and the system, nothing that ties it to other reports.
-        if e.tags?["kind"] == "byhand", e.tags?["about"].flatMap(Reports.Topic.init)?.isOpinion == true { e.user = nil; e.breadcrumbs = nil; e.tags = e.tags?.filter { ["kind", "about"].contains($0.key) }; kept["device"] = nil; kept["medium"]?["settings"] = nil; kept["medium"]?["steps"] = nil }
+        if e.tags?["kind"] == "byhand", e.tags?["about"].flatMap(Reports.Topic.init)?.isOpinion == true { e.user = nil; e.breadcrumbs = nil; e.tags = e.tags?.filter { ["kind", "about", "discord"].contains($0.key) }; kept["device"] = nil; kept["medium"]?["settings"] = nil; kept["medium"]?["steps"] = nil }
         // How long something took: what it was, on which kind of Mac, and nothing that happened meanwhile.
         if e.type == "transaction" {
             e.transaction = time?.rawValue; e.message = nil; e.breadcrumbs = nil; e.context = [:]
@@ -182,8 +184,8 @@ enum CrashReports {
         return e
     }
 
-    /// Everything a report of Medium's own may carry.
-    static let tags: Set<String> = ["kind", "chip", "ram", "hz", "power", "heat", "way", "app", "steam", "graphics", "limit", "metalfx", "retina", "instep", "code", "cause", "about", "free", "wine", "used", "after", "screens", "bits", "engine", "anticheat"]
+    /// Everything a report of Medium's own may carry. `discord`: the question that said so was answered, or everything was on show. Sentry sends its notice to Discord only for those.
+    static let tags: Set<String> = ["kind", "chip", "ram", "hz", "power", "heat", "way", "app", "steam", "graphics", "limit", "metalfx", "retina", "instep", "code", "cause", "about", "free", "wine", "used", "after", "screens", "bits", "engine", "anticheat", "discord"]
     static let numbers: Set<String> = ["fps", "low", "stutters", "early", "longest", "seconds"]
     static func strip(_ l: SentryLog) -> SentryLog? {
         guard l.body == Reports.round else { return nil }

@@ -32,7 +32,7 @@ flowchart LR
 | The Steam number of a friend, and of a game when you compare | Steam | the Friends page: who is online, shared games, achievements |
 | Language, country | Steam | texts and prices; taken from Windows |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
-| A report to the developer | Sentry (EU) | only the kinds you said yes to, or one you send yourself or agree to when something went wrong; [what is in it](../../PRIVACY.md#crash-reports) |
+| A report to the developer | Sentry (EU), its title also Discord (USA) | only the kinds you said yes to, or one you send yourself or agree to when something went wrong; [what is in it](../../PRIVACY.md#crash-reports) |
 | IP address | every store asked | unavoidable with any request |
 
 - The Shop and the wishlist are loaded shortly after the start, so that they open without waiting.

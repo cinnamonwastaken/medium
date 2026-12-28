@@ -1,6 +1,45 @@
 {
  "versions": [
   {
+   "version": "1.14.0",
+   "date": "2026-12-28",
+   "items": [
+    {
+     "icon": "sparkles",
+     "en": [
+      "A new icon",
+      "A shiny disc with the play sign in its middle, on Mac, Windows and Android."
+     ],
+     "de": [
+      "Ein neues Symbol",
+      "Eine schimmernde Disc mit dem Play-Zeichen in der Mitte, auf Mac, Windows und Android."
+     ]
+    },
+    {
+     "icon": "person.2",
+     "en": [
+      "Medium on Discord",
+      "A server for questions, ideas and people to play with. You find the link in the settings."
+     ],
+     "de": [
+      "Medium auf Discord",
+      "Ein Server für Fragen, Ideen und Leute zum Mitspielen. Den Link findest du in den Einstellungen."
+     ]
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "Reports: a notice at Discord",
+      "If you allow reports, their title also goes to the developer’s private channel at Discord, a company in the USA. That is new, so Medium asks you again, now with three choices instead of a long list. Without your yes nothing goes there."
+     ],
+     "de": [
+      "Berichte: eine Nachricht bei Discord",
+      "Wenn du Berichte erlaubst, geht ihre Überschrift auch in den privaten Kanal des Entwicklers bei Discord, einem Unternehmen in den USA. Das ist neu, deshalb fragt Medium dich noch einmal, jetzt mit drei Punkten statt einer langen Liste. Ohne dein Ja geht nichts dorthin."
+     ]
+    }
+   ]
+  },
+  {
    "version": "1.13.0",
    "date": "2026-12-28",
    "items": [

@@ -43,17 +43,20 @@ object Reports {
     // Not a secret: it only lets somebody send reports, not read them.
     private const val Address = "https://67a6e6dd5ac18666c6ebf81ad6ccd52f@o4512669631578112.ingest.de.sentry.io/4512669642522704"
 
-    enum class Kind { Crashes, Problems, Speed, Names, Number;
-        fun title() = when (this) {
-            Crashes -> t("Crashes of Medium", "Abstürze von Medium"); Problems -> t("Games and downloads that fail", "Spiele und Downloads, die scheitern")
-            Speed -> t("How long things take", "Wie lange etwas dauert"); Names -> t("Name of the game", "Name des Spiels"); Number -> t("Random number", "Zufällige Nummer")
-        }
+    enum class Kind { Crashes, Problems, Speed, Names, Number }
+
+    /** What the question offers: three choices (owner's wish). The random number goes along with every yes and is named in the text. The same three stand in launcher's CrashReports.swift and windows/Medium/UI/UpdateViews.cs. */
+    enum class Group(val kinds: Set<Kind>) { Errors(setOf(Kind.Crashes, Kind.Problems)), Performance(setOf(Kind.Speed)), Names(setOf(Kind.Names));
+        fun title() = when (this) { Errors -> t("Crashes and errors", "Abstürze und Fehler"); Performance -> t("Performance", "Leistung"); Names -> t("Name of the game", "Name des Spiels") }
         fun text() = when (this) {
-            Crashes -> t("The error, where it happened and which phone.", "Der Fehler, die Stelle und welches Handy es ist.")
-            Problems -> t("Also when Medium hangs. Adds error lines, power and heat.", "Auch wenn Medium hängt. Dazu Fehlerzeilen, Strom und Wärme.")
-            Speed -> t("Opening Medium, starting a game, slow pages.", "Medium öffnen, ein Spiel starten, langsame Seiten.")
+            Errors -> t("What failed, where and on which phone, with power and heat.", "Was scheiterte, wo und auf welchem Handy, mit Strom und Wärme.")
+            Performance -> t("How long opening, starting a game and pages take.", "Wie lange Öffnen, Spielstart und Seiten dauern.")
             Names -> t("Only for games from Steam.", "Nur bei Spielen von Steam.")
-            Number -> t("Shows which reports belong together.", "Zeigt, welche Berichte zusammengehören.")
+        }
+        fun isOn(all: Set<Kind>) = kinds.any { it in all }
+        fun turned(all: Set<Kind>): Set<Kind> {
+            val out = if (isOn(all)) all - kinds else all + kinds
+            return if (out.any { it == Kind.Crashes || it == Kind.Problems || it == Kind.Speed }) out + Kind.Number else out - Kind.Number
         }
     }
 
@@ -61,14 +64,14 @@ object Reports {
      * Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
      * and nothing new goes along before that. The same number in all three editions; ReportsTest notices a change of `names` without it.
      */
-    const val Words = 4
+    const val Words = 5
     /** What a report may hold, in the order it is shown. Nothing else leaves (`strip`). */
     val names: List<Pair<String, () -> String>> = listOf(
         "error" to { t("Message", "Meldung") }, "times" to { t("Times", "Zeiten") }, "place" to { t("Place in the program", "Stelle im Programm") }, "code" to { t("Error code", "Fehlercode") }, "app" to { t("Game", "Spiel") }, "steam" to { t("Steam number", "Steam-Nummer") },
         "log" to { t("Error lines", "Fehlerzeilen") }, "after" to { t("Time until then", "Zeit bis dahin") }, "steps" to { t("Last steps", "Letzte Schritte") },
         "gpu" to { t("Graphics chip", "Grafikchip") }, "driver" to { t("Driver", "Treiber") }, "hz" to { t("Display", "Bildschirm") }, "power" to { t("Power", "Strom") }, "heat" to { t("Heat", "Wärme") },
         "model" to { t("Phone", "Handy") }, "cpu" to { t("Processor", "Prozessor") }, "ram" to { t("Memory", "Arbeitsspeicher") }, "free" to { t("Free storage", "Freier Speicherplatz") },
-        "versions" to { t("Versions", "Versionen") }, "engine" to { t("Windows engine", "Windows-Engine") }, "settings" to { t("Settings", "Einstellungen") }, "number" to { t("Random number", "Zufällige Nummer") })
+        "versions" to { t("Versions", "Versionen") }, "engine" to { t("Windows engine", "Windows-Engine") }, "settings" to { t("Settings", "Einstellungen") }, "number" to { t("Random number", "Zufällige Nummer") }, "discord" to { t("Notice at Discord", "Nachricht bei Discord") })
     /** Only these go along with a problem, not with a crash. */
     private val onlyProblems = setOf("gpu", "driver", "hz", "power", "heat")
 
@@ -156,7 +159,7 @@ object Reports {
     fun opinion(about: String?) = about == "Idea" || about == "Likes something"
     fun byHand(about: String, words: String): Draft {
         val said = words.trim().replace(Regex("\\s+"), " "); val short = if (said.length > 90) said.take(90).trimEnd() + "…" else said.ifEmpty { "nothing written" }
-        if (opinion(about)) return Draft("Report ($about): $short", mapOf("kind" to "byhand"), mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }), listOf("byhand", UUID.randomUUID().toString()))
+        if (opinion(about)) return Draft("Report ($about): $short", mapOf("kind" to "byhand", "discord" to "yes"), mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }), listOf("byhand", UUID.randomUUID().toString()))
         return Draft((if (about.isEmpty()) "Report: " else "Report ($about): ") + short, phone() + power() + ("kind" to "byhand"),
             mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }, "steps" to Step.last(), "settings" to settings()), listOf("byhand", UUID.randomUUID().toString()))
     }
@@ -191,11 +194,11 @@ object Reports {
 
     // What goes along.
 
-    /** With every report. */
+    /** With every report. `discord`: the question that said so was answered, or everything was on show. Sentry sends its notice to Discord only for those. */
     fun phone(): Map<String, String> {
         val m = ActivityManager.MemoryInfo().also { App.now.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         return mapOf("model" to "${Build.MANUFACTURER} ${Build.MODEL}", "cpu" to "${Build.SOC_MANUFACTURER} ${Build.SOC_MODEL}", "ram" to "${Math.round(m.totalMem / 1073741824.0)} GB", "free" to free(App.now.filesDir.usableSpace),
-            "versions" to "Medium ${Update.version}, Android ${Build.VERSION.RELEASE}", "engine" to (Windows.packed(App.now)?.take(8) ?: "none"))
+            "versions" to "Medium ${Update.version}, Android ${Build.VERSION.RELEASE}", "engine" to (Windows.packed(App.now)?.take(8) ?: "none"), "discord" to "yes")
     }
     /** With a problem. */
     fun power(): Map<String, String> {

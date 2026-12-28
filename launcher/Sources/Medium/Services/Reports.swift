@@ -103,7 +103,7 @@ enum Trail: String {
         if hot { tags["heat"] = "hot" }
         let numbers: [String: Double] = ["fps": s.averageFPS, "low": s.onePercentLow, "stutters": s.stuttersPerMinute, "seconds": s.seconds,
                                          "early": Double(s.early ?? 0), "longest": s.longest ?? 0].mapValues { ($0 * 10).rounded() / 10 }
-        SentrySDK.logger.info(round, attributes: (tags as [String: Any]).merging(numbers) { $1 })
+        SentrySDK.logger.info(round, attributes: (tags.filter { $0.key != "discord" } as [String: Any]).merging(numbers) { $1 })
         guard s.rating == .rough else { return }
         tags["kind"] = "rough"
         send(ReportDraft(title: "", message: "A game ran unevenly", level: .warning, tags: tags, more: (numbers as [String: any Sendable]).merging(["curve": s.curve]) { $1 },
@@ -138,7 +138,7 @@ enum Trail: String {
     static func byHand(_ topic: Topic, words: String, game: Game?, session: PlaySession?, log: String) {
         CrashReports.byHand {
             var tags = topic.isOpinion ? [:] : about(game, named: true, full: true)
-            tags["kind"] = "byhand"; tags["about"] = topic.rawValue
+            tags["kind"] = "byhand"; tags["about"] = topic.rawValue; tags["discord"] = "yes"
             var more: [String: any Sendable] = topic.isOpinion ? [:] : ["settings": settings, "steps": Trail.steps]
             let said = CrashReports.clean(words.trimmingCharacters(in: .whitespacesAndNewlines), most: 1000) ?? ""
             if !said.isEmpty { more["words"] = said }
@@ -182,7 +182,7 @@ enum Trail: String {
         let power = PowerState.current, hz = NSScreen.main?.maximumFramesPerSecond ?? 0
         var t = ["chip": SystemInfo.chip.brand, "ram": "\(ProcessInfo.processInfo.physicalMemory >> 30) GB", "hz": String(hz),
                  "power": power.saveEnergy ? "saving" : power.onBattery ? "battery" : "plug", "heat": heat, "way": way]
-        if full { t["free"] = free(storage); t["wine"] = RosettaRuntime.wineInstalled ? RosettaRuntime.installedVersion ?? "?" : "none"
+        if full { t["discord"] = "yes"; t["free"] = free(storage); t["wine"] = RosettaRuntime.wineInstalled ? RosettaRuntime.installedVersion ?? "?" : "none"
             t["used"] = "\(used >> 20) MB"; t["after"] = "\(Int(Date.now.timeIntervalSince(opened))) s"
             t["screens"] = "\(NSScreen.screens.count)\(FullScreen.shared.isOn ? ", full screen" : "")" }
         guard let game else { return t }
@@ -214,7 +214,7 @@ enum Trail: String {
         guard all || kinds.contains(.problems) else {
             for k in ["hz", "power", "heat", "used", "after", "screens"] { tags[k] = nil }
             if !kinds.contains(.crashes) {   // only numbers
-                more = [:]; tags["free"] = nil; tags["wine"] = nil
+                more = [:]; tags["free"] = nil; tags["wine"] = nil; tags["discord"] = nil
                 if !kinds.contains(.games) {
                     more["times"] = times
                     return ReportDraft(title: "", message: "Start a game", tags: tags, more: more, group: [], key: "", number: number)

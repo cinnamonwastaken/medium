@@ -196,8 +196,8 @@ public sealed class ReportChoice
     /// <summary>What holds whatever is chosen. The same words stand in CrashReportViews.swift, android's ReportViews.kt and PRIVACY.md.</summary>
     private static (string Icon, string Text)[] Facts =>
     [
-        ("lock.fill", L("Nie dein Name, Konto, Passwörter oder Dateien.", "Never your name, account, passwords or files.")),
-        ("globe", L("Liegt bei Sentry, einem eigenen Unternehmen, in der EU, höchstens 90 Tage. Nur der Entwickler von Medium liest es.", "Stored at Sentry, a separate company, in the EU for 90 days at most. Only Medium’s developer reads it.")),
+        ("lock.fill", L("Nie dein Name, Konto, Passwörter oder Dateien. Eine zufällige Nummer zeigt, welche Berichte zusammengehören.", "Never your name, account, passwords or files. A random number shows which reports belong together.")),
+        ("globe", L("Liegt bei Sentry in der EU, höchstens 90 Tage. Die Überschrift (der Fehler oder deine Worte) geht auch in einen privaten Kanal bei Discord in den USA und bleibt dort, bis sie gelöscht wird. Nur der Entwickler liest mit.", "Kept at Sentry in the EU for 90 days at most. The title (the error or your words) also goes to a private channel at Discord in the USA and stays until deleted. Only the developer reads them.")),
         ("arrow.counterclockwise", L("Du kannst es jederzeit unter Einstellungen → Datenschutz ändern.", "You can change it under Settings → Privacy at any time.")),
     ];
     public const double Width = 640;
@@ -268,20 +268,21 @@ public sealed class ReportChoice
         get
         {
             var s = Settings.Now; var all = new List<string>();
-            if (s.CrashReports == true) all.Add(L("Abstürze von Medium", "Crashes of Medium"));
-            if (s.ReportProblems) all.Add(L("Spiele und Updates, die scheitern", "Games and updates that fail"));
-            if (s.ReportSpeed) all.Add(L("Wie lange etwas dauert", "How long things take"));
+            if (s.CrashReports == true || s.ReportProblems) all.Add(L("Abstürze und Fehler", "Crashes and errors"));
+            if (s.ReportSpeed) all.Add(L("Leistung", "Performance"));
             if (s.ReportNames) all.Add(L("Name des Spiels", "Name of the game"));
-            if (s.ReportNumbered) all.Add(L("Zufällige Nummer", "Random number"));
             return all.Count == 0 ? L("Aus. Medium schickt nichts.", "Off. Medium sends nothing.") : string.Join(", ", all);
         }
     }
-    private StackPanel Rows(Action? changed = null) => Kit.Col(10,
-        Kit.Line(L("Abstürze von Medium", "Crashes of Medium"), L("Der Fehler, die Stelle und welcher PC es ist.", "The error, where it happened and which PC."), Kit.Switch(Crashes, on => { Crashes = on; changed?.Invoke(); })),
-        Kit.Line(L("Spiele und Updates, die scheitern", "Games and updates that fail"), L("Dazu Fehlermeldung, Shop, Strom und Bildschirme.", "Adds the error message, store, power and displays."), Kit.Switch(Problems, on => { Problems = on; changed?.Invoke(); })),
-        Kit.Line(L("Wie lange etwas dauert", "How long things take"), L("Medium öffnen, ein Spiel starten, langsame Seiten.", "Opening Medium, starting a game, slow pages."), Kit.Switch(Speed, on => { Speed = on; changed?.Invoke(); })),
-        Kit.Line(L("Name des Spiels", "Name of the game"), L("Nur bei Spielen von Steam.", "Only for games from Steam."), Kit.Switch(Names, on => { Names = on; changed?.Invoke(); })),
-        Kit.Line(L("Zufällige Nummer", "Random number"), L("Zeigt, welche Berichte zusammengehören.", "Shows which reports belong together."), Kit.Switch(Number, on => { Number = on; changed?.Invoke(); })));
+    /// <summary>Three choices instead of five switches (owner's wish). The random number goes along with every yes and is named in the text. The same three stand in launcher's CrashReports.swift and android's Reports.kt.</summary>
+    private StackPanel Rows(Action? changed = null)
+    {
+        void Now() { Number = Crashes || Problems || Speed; changed?.Invoke(); }
+        return Kit.Col(10,
+            Kit.Line(L("Abstürze und Fehler", "Crashes and errors"), L("Was scheiterte, wo und auf welchem PC, mit Strom und Bildschirmen.", "What failed, where and on which PC, with power and displays."), Kit.Switch(Crashes || Problems, on => { Crashes = Problems = on; Now(); })),
+            Kit.Line(L("Leistung", "Performance"), L("Wie lange Öffnen, Spielstart und Seiten dauern.", "How long opening, starting a game and pages take."), Kit.Switch(Speed, on => { Speed = on; Now(); })),
+            Kit.Line(L("Name des Spiels", "Name of the game"), L("Nur bei Spielen von Steam.", "Only for games from Steam."), Kit.Switch(Names, on => { Names = on; Now(); })));
+    }
     public ReportChoice All() { Crashes = Problems = Names = Number = Speed = true; return this; }
     public void Save(bool answered = true)
     {
@@ -290,13 +291,14 @@ public sealed class ReportChoice
     }
 }
 
-/// <summary>Sentry and Medium in white, and six dots between them that turn like a loading sign.</summary>
+/// <summary>Medium and Sentry in white, and an arrow between them: that is the way a report goes.</summary>
 public sealed class LinkPicture : StackPanel
 {
-    private readonly RotateTransform turn = new();
+    private readonly TranslateTransform way = new();
+    private readonly Icon arrow; private readonly double size;
     public LinkPicture(double size, bool named = false)
     {
-        Orientation = Orientation.Horizontal; Spacing = size * 0.62;
+        this.size = size; Orientation = Orientation.Horizontal; Spacing = size * 0.62;
         Avalonia.Automation.AutomationProperties.SetName(this, L("Von Medium zu Sentry", "From Medium to Sentry"));
         Control Side(string name, Icon mark)
         {
@@ -304,30 +306,23 @@ public sealed class LinkPicture : StackPanel
             var picture = new Panel { Width = size, Height = size, Children = { mark } }; if (!named) return picture;
             var t = Kit.T(name, 15, FontWeight.SemiBold); t.HorizontalAlignment = HorizontalAlignment.Center; return Kit.Col(10, picture, t);
         }
-        var ring = new Canvas { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, RenderTransform = turn };
-        for (var n = 0; n < 6; n++)
-        {
-            // The first is the brightest and largest, the rest fall off behind it.
-            double k = n == 0 ? 0 : 6 - n, d = size * (0.13 - k * 0.0085), a = n * Math.PI / 3;
-            var dot = new Avalonia.Controls.Shapes.Ellipse { Width = d, Height = d, Fill = Brushes.White, Opacity = 1 - k * 0.11 };
-            Canvas.SetLeft(dot, size / 2 + Math.Sin(a) * size * 0.34 - d / 2); Canvas.SetTop(dot, size / 2 - Math.Cos(a) * size * 0.34 - d / 2); ring.Children.Add(dot);
-        }
-        Children.Add(Side("Sentry", new Icon("mark.sentry", size)));
-        Children.Add(ring);
         var clear = new LinearGradientBrush { StartPoint = new(0, 0, Avalonia.RelativeUnit.Relative), EndPoint = new(1, 1, Avalonia.RelativeUnit.Relative), GradientStops = { new(Color.FromArgb(242, 255, 255, 255), 0), new(Color.FromArgb(128, 255, 255, 255), 1) } };
+        arrow = new Icon("arrow.right", size * 0.6) { Opacity = 0.8, RenderTransform = way, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         Children.Add(Side("Medium", new Icon("mark.medium", size * 0.86).With(i => i.SetValue(Avalonia.Controls.Documents.TextElement.ForegroundProperty, clear))));
+        Children.Add(new Panel { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, Children = { arrow } });
+        Children.Add(Side("Sentry", new Icon("mark.sentry", size)));
     }
-    /// <summary>Two times round, a step at a time, then they rest.</summary>
+    /// <summary>Comes over from Medium once and stays.</summary>
     protected override void OnAttachedToVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);
         if (!Clock.Moves) return;
-        var t = -0.5;
+        var t = -0.45; arrow.Opacity = 0;
         Clock.Run(dt =>
         {
-            t += dt; var steps = Math.Clamp(t / 0.472, 0, 12); var part = Math.Min(1, (steps - Math.Floor(steps)) / 0.8);
-            turn.Angle = steps >= 12 ? 0 : (Math.Floor(steps) + 1 - Math.Pow(1 - part, 3)) * 60;
-            return steps < 12 && TopLevel.GetTopLevel(this) is not null;
+            t += dt; var k = 1 - Math.Pow(1 - Math.Clamp(t / 0.6, 0, 1), 3);
+            way.X = (k - 1) * size * 0.4; arrow.Opacity = 0.8 * k;
+            return k < 1 && TopLevel.GetTopLevel(this) is not null;
         });
     }
 }
@@ -384,7 +379,7 @@ public sealed class TroubleOffer : Dialog
         answers.HorizontalAlignment = HorizontalAlignment.Right;
         var rows = ReportChoice.Lines(d);
         return Kit.Col(14, Kit.T(d.Title, 15, FontWeight.SemiBold, 1, true),
-            Kit.T(L("Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage.\nDas ist der ganze Inhalt:", "It goes to Medium’s developer and is stored by Sentry in the EU for 90 days at most.\nThis is everything in it:"), 13.5, FontWeight.Normal, 0.7, true),
+            Kit.T(L("Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage. Die Überschrift geht auch in den privaten Kanal des Entwicklers bei Discord (USA).\nDas ist der ganze Inhalt:", "It goes to Medium’s developer and is stored by Sentry in the EU for 90 days at most. Its title also goes to the developer’s private channel at Discord (USA).\nThis is everything in it:"), 13.5, FontWeight.Normal, 0.7, true),
             new ScrollViewer { MaxHeight = 270, Content = rows.Margin(0, 4, 14, 22),
                 OpacityMask = new LinearGradientBrush { StartPoint = new(0, 0, Avalonia.RelativeUnit.Relative), EndPoint = new(0, 1, Avalonia.RelativeUnit.Relative), GradientStops = { new(Colors.White, 0), new(Colors.White, 0.9), new(Colors.Transparent, 1) } } },
             new Grid { Children = { never, answers }, Margin = new(0, 6, 0, 0) });
@@ -431,7 +426,7 @@ public sealed class ProblemDialog : Dialog
             s.Words.Watermark = topic switch { "idea" => L("Was wünschst du dir?", "What would you like?"), "good" => L("Was gefällt dir?", "What do you like?"), _ => L("Was ist passiert? (freiwillig)", "What happened? (optional)") };
             with.Text = opinion ? L("Nur deine Worte und die Versionen von Medium und Windows gehen mit.", "Only your words and the versions of Medium and Windows go along.")
                 : game is { Store: Store.Steam } ? L("Der Name des Spiels und technische Angaben gehen mit.", "The game’s name and technical details go along.") : L("Technische Angaben gehen mit.", "Technical details go along.");
-            with.Text += "\n" + L("Bitte keine Namen oder Passwörter.", "Please no names or passwords.");
+            with.Text += "\n" + L("Der Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).", "The report is stored at Sentry (EU), its title with your words also at Discord (USA).") + "\n" + L("Bitte keine Namen oder Passwörter.", "Please no names or passwords.");
             more.Text = L("Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.", "Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.");
             which.IsVisible = !opinion; if (opinion) more.IsVisible = false;
             send.Opacity = Ready() ? 1 : 0.4;

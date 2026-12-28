@@ -2,6 +2,12 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.14.0 (2026-12-28)
+
+- **A new icon**: A shiny disc with the play sign in its middle, on Mac, Windows and Android.
+- **Medium on Discord**: A server for questions, ideas and people to play with. You find the link in the settings.
+- **Reports: a notice at Discord**: If you allow reports, their title also goes to the developer’s private channel at Discord, a company in the USA. That is new, so Medium asks you again, now with three choices instead of a long list. Without your yes nothing goes there.
+
 ## 1.13.0 (2026-12-28)
 
 - **Buy inside Medium’s own window**: Beside Steam’s page stand the game and how far you are: Shop, Cart, Payment, Done. Once Steam says the game is yours, one press installs it. New on Windows.

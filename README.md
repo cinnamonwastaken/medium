@@ -1,4 +1,4 @@
-![Medium: all your games in one place, for Mac and Windows](docs/banner.png)
+![Medium: all your games in one place, for Mac, PC and Android](docs/banner.png)
 
 # Medium
 
@@ -11,6 +11,8 @@
 > **Thank you** to everyone behind Wine, DXMT, DXVK, FEX and the many other open projects Medium is built on: [the people behind it](#special-thanks).
 >
 > Medium is not affiliated with or endorsed by Anthropic.
+
+**Questions, ideas or people to play with?** [Join Medium on Discord](https://discord.gg/5yNquwsZMH).
 
 A home for your games with covers, discs and a full-screen mode, in two editions:
 

@@ -18,7 +18,7 @@ struct CrashReportSheet: View {
 
     var body: some View {
         // In a small window the middle scrolls and the answers stay in sight.
-        SheetFrame("", width: 640, height: room < 960 ? min(room - 40, chosen == before ? 792 : 860) : nil, showsFooter: chosen != before) {
+        SheetFrame("", width: 640, height: room < 960 ? min(room - 40, chosen == before ? 724 : 792) : nil, showsFooter: chosen != before) {
             VStack(spacing: 0) {
                 LinkPicture(size: 60, named: true)
                 Text(ReportFact.title).font(.ui(30, .bold)).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader).padding(.top, 16)
@@ -45,8 +45,8 @@ struct ReportFact: Identifiable {
     static var title: String { L("Darf Medium Fehlerberichte senden?") }
     static var sentry: String { L("Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet.") }
     static var all: [ReportFact] {
-        [ReportFact(symbol: "lock.fill", text: L("Nie dein Name, Konto, Passwörter oder Dateien.")),
-         ReportFact(symbol: "globe", text: L("Liegt bei Sentry, einem eigenen Unternehmen, in der EU, höchstens 90 Tage. Nur der Entwickler von Medium liest es.")),
+        [ReportFact(symbol: "lock.fill", text: L("Nie dein Name, Konto, Passwörter oder Dateien. Eine zufällige Nummer zeigt, welche Berichte zusammengehören.")),
+         ReportFact(symbol: "globe", text: L("Liegt bei Sentry in der EU, höchstens 90 Tage. Die Überschrift (der Fehler oder deine Worte) geht auch in einen privaten Kanal bei Discord in den USA und bleibt dort, bis sie gelöscht wird. Nur der Entwickler liest mit.")),
          ReportFact(symbol: "arrow.counterclockwise", text: L("Du kannst es jederzeit unter Einstellungen → Datenschutz ändern."))]
     }
 }
@@ -67,39 +67,29 @@ struct ReportLines: View {
     }
 }
 
-/// Sentry and Medium in white, and six dots between them that turn like a loading sign.
+/// Medium and Sentry in white, and an arrow between them: that is the way a report goes.
 struct LinkPicture: View {
     var size: CGFloat
     var named = false
-    @State private var turns = 0.0
+    @State private var there = false
     @Environment(\.lessMotion) private var lessMotion
 
     var body: some View {
         HStack(alignment: .top, spacing: size * 0.62) {
-            side("Sentry") { Icon("mark.sentry").font(.ui(size / 1.22)).foregroundStyle(.white) }
-            ZStack {
-                ForEach(0..<6, id: \.self) { n in
-                    // The first is the brightest and largest, the rest fall off behind it.
-                    let k = n == 0 ? 0 : Double(6 - n)
-                    Circle().fill(.white.opacity(1 - k * 0.11)).frame(width: size * (0.13 - k * 0.0085), height: size * (0.13 - k * 0.0085))
-                        .offset(y: -size * 0.34).rotationEffect(.degrees(Double(n) * 60))
-                }
-            }
-            .frame(width: size, height: size).rotationEffect(.degrees(turns * 60))
             side("Medium") {
                 Icon("mark.medium").font(.ui(size * 0.86 / 1.22))
                     .foregroundStyle(LinearGradient(colors: [.white.opacity(0.95), .white.opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing))
             }
+            Icon("arrow.right").font(.ui(size * 0.6 / 1.22)).foregroundStyle(.white.opacity(0.8)).frame(width: size, height: size)
+                .offset(x: there ? 0 : -size * 0.4).opacity(there ? 1 : 0)
+            side("Sentry") { Icon("mark.sentry").font(.ui(size / 1.22)).foregroundStyle(.white) }
         }
         .accessibilityElement(children: .ignore).accessibilityLabel("Von Medium zu Sentry")
-        // Two times round, a step at a time, then they rest.
+        // Comes over from Medium once and stays.
         .task {
-            guard !lessMotion else { return }
-            try? await Task.sleep(for: .milliseconds(500))
-            for _ in 0..<12 where !Task.isCancelled {
-                withAnimation(.spring(duration: 0.42, bounce: 0.25)) { turns += 1 }
-                try? await Task.sleep(for: .milliseconds(472))
-            }
+            guard !lessMotion else { there = true; return }
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(.spring(duration: 0.7, bounce: 0.25)) { there = true }
         }
     }
 
@@ -125,8 +115,8 @@ struct ReportPage: View {
                 Button { answer([]) } label: { Text("Nicht erlauben") }.buttonStyle(SoftButtonStyle(wide: true))
             }
             Text("Oder wähle selbst").font(.ui(17, .semibold)).accessibilityAddTraits(.isHeader).padding(.top, 8)
-            ForEach(ReportKind.allCases) { k in
-                SettingsToggle(title: k.title, text: k.text, isOn: Binding { chosen.contains(k) } set: { if $0 { chosen.insert(k) } else { chosen.remove(k) } })
+            ForEach(ReportGroup.allCases) { g in
+                SettingsToggle(title: g.title, text: g.text, isOn: Binding { !g.kinds.isDisjoint(with: chosen) } set: { chosen = g.turned($0, in: chosen) })
             }
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(ReportFact.all) { f in
@@ -217,7 +207,7 @@ struct CrashReportSettings: View {
 
     var body: some View {
         Group {
-            SettingsRow(title: L("Berichte an den Entwickler"), text: on.isEmpty ? L("Aus. Medium schickt nichts.") : on.map(\.title).joined(separator: ", ")) {
+            SettingsRow(title: L("Berichte an den Entwickler"), text: on.isEmpty ? L("Aus. Medium schickt nichts.") : ReportGroup.on(Set(on)).map(\.title).joined(separator: ", ")) {
                 Button("Auswählen …") { choosing = true }.buttonStyle(SoftButtonStyle())
             }
             if let number {
@@ -246,7 +236,7 @@ struct ReportOfferSheet: View {
         SheetFrame(sent ? L("Der Bericht ist unterwegs") : L("Einen Bericht darüber senden?"), subtitle: draft.title, width: 640) {
             if !sent {
                 VStack(alignment: .leading, spacing: 18) {
-                    Text("Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage.\nDas ist der ganze Inhalt:")
+                    Text("Er geht an den Entwickler von Medium und liegt bei Sentry in der EU, höchstens 90 Tage. Die Überschrift geht auch in den privaten Kanal des Entwicklers bei Discord (USA).\nDas ist der ganze Inhalt:")
                         .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
                     ScrollView {
                         ReportLines(draft: draft).padding(.vertical, 14)
@@ -310,7 +300,7 @@ struct ProblemSheet: View {
                         }
                         .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(along + "\n" + L("Bitte keine Namen oder Passwörter.")).fixedSize(horizontal: false, vertical: true)
+                        Text(along + "\n" + L("Der Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).") + "\n" + L("Bitte keine Namen oder Passwörter.")).fixedSize(horizontal: false, vertical: true)
                         if !opinion {
                             Button { withAnimation(.smooth(duration: 0.25)) { lists.toggle() } } label: { Text("Welche?").font(.ui(14, .semibold)).foregroundStyle(.white).contentShape(Rectangle()) }
                                 .buttonStyle(.plain).accessibilityValue(lists ? L("Geöffnet") : L("Geschlossen"))
