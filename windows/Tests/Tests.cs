@@ -1352,6 +1352,20 @@ public class WorkshopTests
     public void Pictures_only_from_Steam(string? address) => Assert.Null(Workshop.Picture(address));
 }
 
+public class ShopStepTests
+{
+    // The same list stands in launcher/Tests/MediumTests/ShopStepTests.swift.
+    [Theory]
+    [InlineData("https://store.steampowered.com/app/620/", ShopStep.Shop, ShopStep.Shop)] [InlineData("https://store.steampowered.com/cart/", ShopStep.Shop, ShopStep.Cart)] [InlineData("https://store.steampowered.com/login/?redir=cart", ShopStep.Cart, ShopStep.Cart)]
+    [InlineData("https://checkout.steampowered.com/checkout/?purchasetype=self", ShopStep.Cart, ShopStep.Payment)] [InlineData("https://checkout.steampowered.com/login/?checkout=1", ShopStep.Cart, ShopStep.Payment)] [InlineData("https://www.paypal.com/checkoutnow", ShopStep.Payment, ShopStep.Payment)]
+    [InlineData("https://bank.example/3ds", ShopStep.Payment, ShopStep.Payment)] [InlineData("https://help.steampowered.com/", ShopStep.Payment, ShopStep.Payment)] [InlineData("https://studio.example/", ShopStep.Shop, ShopStep.Shop)] [InlineData("https://store.steampowered.com/", ShopStep.Payment, ShopStep.Shop)]
+    [InlineData("https://store.steampowered.com.evil.example/cart", ShopStep.Shop, ShopStep.Shop)] [InlineData("https://store.steampowered.com/", ShopStep.Done, ShopStep.Done)]
+    public void Steps_come_from_the_address(string address, ShopStep was, ShopStep now) => Assert.Equal(now, ShopSteps.At(address, was));
+    [Theory] [InlineData("https://www.paypal.com/", true)] [InlineData("http://store.steampowered.com/", false)] [InlineData("steam://install/620", false)] [InlineData("file:///C:/Windows/notepad.exe", false)] [InlineData("javascript:alert(1)", false)] [InlineData("ms-settings:", false)]
+    public void Only_secure_pages_open(string address, bool may) => Assert.Equal(may, ShopWeb.Allowed(address));
+    [Fact] public void Without_an_engine_the_browser_takes_over() { if (!OperatingSystem.IsWindows()) Assert.False(ShopWeb.Available); }
+}
+
 public class SmallThingsTests
 {
     [Theory]

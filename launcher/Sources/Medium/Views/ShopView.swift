@@ -376,15 +376,19 @@ struct SteamShopSheet: View {
     @Environment(\.dismiss) private var dismiss
     var address: URL
     var shopName = "Steam"
+    /// The game somebody is about to buy; nil for any other page.
+    var entry: CatalogEntry?
 
-    init(appID: Int, name: String) { address = URL(string: "https://store.steampowered.com/app/\(appID)/?l=\(Preferences.steamLanguage)")! }
+    init(_ e: CatalogEntry) { entry = e; address = URL(string: "https://store.steampowered.com/app/\(e.appID ?? 0)/?l=\(Preferences.steamLanguage)")! }
     init(_ v: WebVisit) { address = v.url; shopName = v.title }
 
     /// With a controller in hand.
     private var byPad: Bool { Couch.shared.on && ControllerMonitor.hasPad }
     @State private var page: ShopPage?
-
     @State private var parentHere = false
+    @State private var asksToLeave = false
+    /// As large as the window behind it allows.
+    @State private var size = CGSize(width: 1120, height: 760)
 
     var body: some View {
         if store.family.isOn, !parentHere {
@@ -392,35 +396,109 @@ struct SteamShopSheet: View {
         } else { shop }
     }
 
+    /// Corners that match: the page and the cover are as round as the sheet minus the space between them.
+    private static let gap: CGFloat = 14, inner: CGFloat = 14
+    private var step: ShopStep { page?.step ?? .shop }
+    /// Esc keeps the action it was given first, so the page is looked up when it is pressed.
+    private final class Now { var page: ShopPage? }
+    @State private var now = Now()
+    private func leave() { if now.page?.step == .payment { asksToLeave = true } else { dismiss() } }
+
     private var shop: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 14) {
-                button(L("Zurück"), "chevron.left") { page?.web.goBack() }.disabled(page?.canGoBack != true)
-                button(L("Neu laden"), "arrow.clockwise") { page?.web.reload() }
-                HStack(spacing: 6) {
-                    Icon(page?.secure == true ? "lock.fill" : "lock.open").font(.system(size: 11)).foregroundStyle(.white).accessibilityHidden(true)
-                    Text(page?.host ?? "").textSelection(.enabled)
+        VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 20) {
+                if let entry { side(entry).frame(width: 190) }
+                VStack(spacing: 12) {
+                    bar
+                    if let page { ShopWeb(web: page.web) { leave() }.clipShape(RoundedRectangle(cornerRadius: Self.inner, style: .continuous)) }
+                    if let problem = page?.problem { Label(problem, icon: "exclamationmark.triangle").foregroundStyle(.white) }
                 }
-                if page?.loading == true { ProgressView().controlSize(.small) }
-                Spacer()
-                Text("Du kaufst direkt bei \(shopName). Medium sieht deine Daten nicht.").foregroundStyle(QuietStyle()).lineLimit(1)
-                Button("Fertig") { dismiss() }.buttonStyle(SoftButtonStyle()).keyboardShortcut(.cancelAction)
             }
-            if let page { ShopWeb(web: page.web) { dismiss() }.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous)) }
             if byPad {
                 HStack(spacing: 30) {
-                    PadHint(key: .stick, text: L("Zeiger bewegen")); PadHint(key: .confirm, text: L("Klicken")); PadHint(key: .back, text: L("Zurück")) { PadInput.shared.click($0) }; PadHint(key: .menu, text: L("Schließen")) { _ in dismiss() }
+                    PadHint(key: .stick, text: L("Zeiger bewegen")); PadHint(key: .confirm, text: L("Klicken")); PadHint(key: .back, text: L("Zurück")) { PadInput.shared.click($0) }; PadHint(key: .menu, text: L("Schließen")) { _ in leave() }
                     PadHint(key: .rightStick, text: L("Blättern"))
                 }
             }
-            if let problem = page?.problem { Label(problem, icon: "exclamationmark.triangle").foregroundStyle(.white) }
         }
-        .font(.ui(14)).padding(18)
-        .frame(minWidth: 1000, idealWidth: 1120, minHeight: 600, idealHeight: 760)
-        .onAppear { if page == nil { page = ShopPage(address) } }
+        .font(.ui(14)).padding(Self.gap)
+        .frame(width: size.width, height: size.height)
+        .presentationBackground { SheetSurface() }
+        .background { RoundSheet(radius: Self.inner + Self.gap) }
+        .interactiveDismissDisabled(step == .payment)
+        .confirmationDialog("Beim Bezahlen schließen?", isPresented: $asksToLeave) {
+            Button("Schließen", role: .destructive) { dismiss() }
+            Button("Weiter bezahlen", role: .cancel) {}
+        } message: { Text("Ist die Zahlung gerade unterwegs, geht sie vielleicht nicht durch.") }
+        .onAppear {
+            if let w = NSApp.windows.filter({ $0.isVisible && $0.sheetParent == nil && $0.canBecomeMain }).max(by: { $0.frame.width < $1.frame.width })?.contentLayoutRect.size {
+                size = CGSize(width: min(max(w.width - 60, 900), 1360), height: min(max(w.height - 56, 560), 940))
+            }
+            if page == nil { page = ShopPage(address); now.page = page }
+        }
+        .task(id: step) { await watch() }
         .onDisappear {
             page?.web.stopLoading()
             Task { await store.refreshSteam() }   // what was bought shows up at once
+        }
+    }
+
+    private var bar: some View {
+        HStack(spacing: 14) {
+            button(L("Zurück"), "chevron.left") { page?.web.goBack() }.disabled(page?.canGoBack != true).opacity(page?.canGoBack == true ? 1 : 0.35)
+            button(L("Neu laden"), "arrow.clockwise") { page?.web.reload() }
+            HStack(spacing: 6) {
+                Icon(page?.secure == true ? "lock.fill" : "lock.open").font(.system(size: 11)).foregroundStyle(.white).accessibilityHidden(true)
+                Text(page?.host ?? "").lineLimit(1).truncationMode(.head).textSelection(.enabled)
+            }
+            if page?.loading == true { ProgressView().controlSize(.small) }
+            Spacer()
+            if entry == nil { Text("Du kaufst direkt bei \(shopName). Medium sieht deine Daten nicht.").foregroundStyle(QuietStyle()).lineLimit(1) }
+            Button("Schließen", action: leave).buttonStyle(SoftButtonStyle()).keyboardShortcut(.cancelAction)
+        }
+    }
+
+    /// Medium's part: the game and how far the purchase is.
+    private func side(_ entry: CatalogEntry) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PosterArt(source: entry.art, name: entry.name).frame(width: 190, height: 285).clipShape(RoundedRectangle(cornerRadius: Self.inner, style: .continuous)).accessibilityHidden(true)
+            Text(entry.name).font(.ui(19, .bold)).lineLimit(3).fixedSize(horizontal: false, vertical: true).padding(.top, 16).padding(.leading, 6).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 11) {
+                ForEach(ShopStep.allCases, id: \.self) { s in
+                    let now = s == step
+                    HStack(spacing: 9) {
+                        ZStack { if s < step || step == .done { Icon("checkmark").font(.system(size: 13)).transition(.opacity) } }.frame(width: 16)
+                        Text(s.title).font(.ui(15, now ? .bold : .medium))
+                    }
+                    .foregroundStyle(.white).opacity(now ? 1 : s < step ? 0.7 : 0.42)
+                    .accessibilityElement(children: .combine).accessibilityAddTraits(now ? .isSelected : [])
+                }
+            }
+            .animation(.smooth(duration: 0.25), value: step).padding(.top, 18).padding(.leading, 6)
+            Spacer(minLength: 16)
+            if step == .done {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Das Spiel gehört jetzt dir.").foregroundStyle(.white).fixedSize(horizontal: false, vertical: true)
+                    InstallButton(entry: owned(entry)) { dismiss() }
+                }
+                .padding([.leading, .bottom], 6)
+                .transition(.opacity)
+            } else {
+                Text("Du kaufst direkt bei Steam.\nMedium sieht keine Details.").font(.ui(13)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true).padding([.leading, .bottom], 6)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+    private func owned(_ e: CatalogEntry) -> CatalogEntry { e.appID.flatMap(store.steamApp).map(store.entry) ?? e }
+
+    /// While somebody pays, Medium asks Steam now and then whether the game is theirs. The page itself is never read.
+    private func watch() async {
+        guard step == .payment, let id = entry?.appID, store.steamApp(id) == nil else { return }
+        for _ in 0..<60 {
+            guard (try? await Task.sleep(for: .seconds(15))) != nil else { return }
+            await store.refreshSteam()
+            if Task.isCancelled { return }
+            if store.steamApp(id) != nil { page?.bought(); return }
         }
     }
 
@@ -439,6 +517,12 @@ private struct ShopWeb: NSViewRepresentable {
         return web
     }
     func updateNSView(_ v: WKWebView, context: Context) {}
+    func sizeThatFits(_ p: ProposedViewSize, nsView: WKWebView, context: Context) -> CGSize? {
+        guard let w = p.width, let h = p.height, w.isFinite, h.isFinite else { return nil }
+        // Steam's pages are made for about 1000 points; in a narrower frame they stand a little smaller, like a browser's own zoom.
+        let zoom = min(1, max(0.75, w / 1000)); if abs(nsView.pageZoom - zoom) > 0.01 { nsView.pageZoom = zoom }
+        return CGSize(width: w, height: h)
+    }
     static func dismantleNSView(_ v: WKWebView, coordinator: PadPointer) { coordinator.end() }
 }
 
@@ -452,6 +536,8 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var canGoBack = false
     private(set) var loading = true
     private(set) var problem: String?
+    private(set) var step = ShopStep.shop
+    func bought() { step = .done }
 
     init(_ address: URL) {
         let c = WKWebViewConfiguration()
@@ -466,7 +552,7 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     static func forget() async { try? await WKWebsiteDataStore.remove(forIdentifier: storeID) }
 
     private func read() {
-        host = web.url?.host() ?? ""; secure = web.hasOnlySecureContent; canGoBack = web.canGoBack; loading = web.isLoading
+        step = .at(web.url, was: step); host = web.url?.host() ?? ""; secure = web.hasOnlySecureContent; canGoBack = web.canGoBack; loading = web.isLoading
     }
 
     /// Payment leads to other sites (PayPal, banks), so any secure page may open; the address always shows.
@@ -488,4 +574,24 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         if a.request.url?.scheme == "https" { v.load(a.request) }
         return nil
     }
+}
+
+/// macOS rounds its sheets as it likes and takes no wish from SwiftUI, so the sheet's window is cut here: its corners can match what lies in it.
+private struct RoundSheet: NSViewRepresentable {
+    var radius: CGFloat
+
+    final class Cut: NSView {
+        var radius: CGFloat = 0
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let w = window, w !== FullScreen.shared.window, let frame = w.contentView?.superview else { return }
+            w.isOpaque = false; w.backgroundColor = .clear
+            frame.wantsLayer = true
+            frame.layer?.cornerRadius = radius; frame.layer?.cornerCurve = .continuous; frame.layer?.masksToBounds = true
+            w.invalidateShadow()
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+    func makeNSView(context: Context) -> Cut { let v = Cut(); v.radius = radius; return v }
+    func updateNSView(_ v: Cut, context: Context) {}
 }

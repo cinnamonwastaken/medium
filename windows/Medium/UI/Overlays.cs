@@ -256,7 +256,7 @@ public class Dialog : Panel
         }
         // What does not fit a small window scrolls; the buttons always stay in sight. The rim is for what grows below the mouse.
         var inner = new Border { Padding = new(14), Child = content };
-        var long_ = new Scroller(inner) { Margin = new(-14) };
+        var long_ = new Scroller(inner) { Margin = new(-14), InCard = true };
         // Title and buttons keep their own height, the middle gets what is left.
         var body = new Grid { RowDefinitions = new("Auto,*,Auto") };
         void Stand(Control what, int at) { Grid.SetRow(what, at); body.Children.Add(what); }

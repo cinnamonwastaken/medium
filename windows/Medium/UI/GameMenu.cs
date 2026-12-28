@@ -22,7 +22,7 @@ public static class GameMenu
         else if (g.SteamId is { } id)
         {
             all.Add((lib.IsWished(id) ? "heart.fill" : "heart", lib.IsWished(id) ? L("Von der Wunschliste nehmen", "Remove from Wishlist") : L("Auf die Wunschliste", "Add to Wishlist"), () => lib.Wish(id)));
-            all.Add(("bag", L("Bei Steam ansehen", "View on Steam"), () => Opener.Open($"https://store.steampowered.com/app/{id}")));
+            all.Add(("bag", L("Bei Steam ansehen", "View on Steam"), () => ShopWindow.Open(g)));
         }
         if (all.Count > 0) w.Show(Dialog.Menu(g.Name, all));
     }

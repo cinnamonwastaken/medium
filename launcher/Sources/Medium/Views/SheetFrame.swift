@@ -20,7 +20,6 @@ struct SheetFrame<Content: View, Footer: View>: View {
     /// false: there is nothing to press at the bottom right now.
     var showsFooter: Bool
     /// Something is hidden above or below: only then the content fades out there.
-    @State private var more = (above: CGFloat(0), below: CGFloat(0))
     var content: Content
     var footer: Footer
 
@@ -51,17 +50,7 @@ struct SheetFrame<Content: View, Footer: View>: View {
             } else {
                 ScrollView { rows.padding(.top, 8).padding(.bottom, 32) }
                     .scrollBounceBehavior(.basedOnSize)
-                    .onScrollGeometryChange(for: [CGFloat].self) { g in
-                        // In steps, so scrolling on does not build the sheet anew.
-                        [g.contentOffset.y, g.contentSize.height - g.containerSize.height - g.contentOffset.y].map { min(max(($0 / 6).rounded() * 6, 0), 36) }
-                    } action: { _, m in more = (m[0], m[1]) }
-                    .mask {
-                        VStack(spacing: 0) {
-                            LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: more.above)
-                            Color.black
-                            LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: more.below)
-                        }
-                    }
+                    .fadesAtEnds()
                     .keyScrolls()
             }
             if Footer.self != EmptyView.self, showsFooter {
@@ -195,5 +184,32 @@ struct PlainTextField: View {
             .contentShape(Rectangle())
             .onTapGesture { focused = true }
             .onAppear { if starts { focused = true } }
+    }
+}
+
+extension View {
+    /// For a scroll view: it dissolves at an end only while something goes on there, so the first and the last line stand clear.
+    /// `beside`: how far its content may stick out at the sides.
+    func fadesAtEnds(_ beside: CGFloat = 0) -> some View { modifier(EndFade(beside: beside)) }
+}
+
+private struct EndFade: ViewModifier {
+    var beside: CGFloat
+    @State private var more: (above: CGFloat, below: CGFloat) = (0, 0)
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: [CGFloat].self) { g in
+                // In steps, so scrolling on does not build the sheet anew.
+                [g.contentOffset.y, g.contentSize.height - g.containerSize.height - g.contentOffset.y].map { min(max(($0 / 6).rounded() * 6, 0), 36) }
+            } action: { _, m in more = (m[0], m[1]) }
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: more.above)
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: more.below)
+                }
+                .padding(.horizontal, -beside)
+            }
     }
 }

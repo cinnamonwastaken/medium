@@ -2,6 +2,12 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.13.0 (2026-12-28)
+
+- **Buy inside Medium’s own window**: Beside Steam’s page stand the game and how far you are: Shop, Cart, Payment, Done. Once Steam says the game is yours, one press installs it. New on Windows.
+- **Steam’s page stays Steam’s page**: Medium changes nothing on it and does not read it, only its address, which you always see. Closing while you pay asks first.
+- **Lists end cleanly**: In pop-ups such as this one the last lines stay readable, and text no longer stops at a hard edge.
+
 ## 1.12.0 (2026-12-28)
 
 - **Steam’s Workshop inside Medium**: See what players made for a game on its page: search it, open it, subscribe. Steam downloads it by itself. Tell me if something about it does not work for you.

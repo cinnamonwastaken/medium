@@ -104,7 +104,7 @@ public sealed class App : Application
             d.MainWindow = w;
             // Windows shuts down or signs off: the power plan goes back before Medium is ended.
             d.ShutdownRequested += (_, _) => Boost.End();
-            if (OperatingSystem.IsWindows()) { Program.Listen(text => { w.ComeForward(); if (text is not null) w.Arrive(text); }); _ = Task.Run(() => { Arrivals.Register(Environment.ProcessPath); if (Setup.Here) Setup.Register(); }); }
+            if (OperatingSystem.IsWindows()) { Program.Listen(text => { w.ComeForward(); if (text is not null) w.Arrive(text); }); _ = Task.Run(() => { ShopWeb.Clean(); Arrivals.Register(Environment.ProcessPath); if (Setup.Here) Setup.Register(); }); }
             if (Program.First is { } first) w.Arrive(first);
         }
         base.OnFrameworkInitializationCompleted();

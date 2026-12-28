@@ -170,7 +170,7 @@ struct SteamSuggestionView: View {
                 AlikePart(appID: id)
             }
         }
-        .sheet(isPresented: $buying) { SteamShopSheet(appID: entry.appID ?? 0, name: entry.name) }
+        .sheet(isPresented: $buying) { SteamShopSheet(entry) }
         .task(id: entry.appID) {
             details = nil; item = nil
             guard let id = entry.appID else { return }

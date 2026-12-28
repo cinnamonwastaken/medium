@@ -8,7 +8,8 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Medium</AssemblyName>
     <RootNamespace>Medium</RootNamespace>
-    <Version>1.12.0</Version>
+    <Version>1.13.0</Version>
+    <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>   <!-- no .xml beside the one file -->
     <Product>Medium</Product>
     <Company>Medium</Company>
     <Description>Medium</Description>
@@ -41,6 +42,9 @@
   <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="11.3.22" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="11.3.22" />
+    <!-- Only the managed part and the x64 loader; the package's own build steps are for WPF, WinForms and C++. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" ExcludeAssets="compile;runtime;build;buildTransitive;buildMultitargeting;contentFiles;analyzers" GeneratePathProperty="true" NoWarn="NU1701" />
+    <Reference Include="$(PkgMicrosoft_Web_WebView2)/lib_manual/netcoreapp3.0/Microsoft.Web.WebView2.Core.dll" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
     <PackageReference Include="Sentry" Version="7.1.0" />
   </ItemGroup>

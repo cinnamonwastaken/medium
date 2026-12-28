@@ -59,7 +59,7 @@ public static class SteamAccount
         Secrets.Write("steam-refresh", null);
         Secrets.Write("steam-access", null);
         Settings.Now.SteamId = Settings.Now.SteamAccount = "";
-        DropOwned(); WishPage.Forget(); FriendsPage.Forget();
+        DropOwned(); WishPage.Forget(); FriendsPage.Forget(); ShopWeb.Forget();
         Settings.Save();
     }
 

@@ -575,10 +575,24 @@ public sealed class Scroller : ScrollViewer
         ScrollChanged += (_, _) => { if (!gliding) Aim = Here; Melt(); };
         if (!sideways) SizeChanged += (_, _) => Melt();
     }
+    /// <summary>In a pop-up there is no bar to stay clear of: it fades at an end only while something goes on there, and the first and the last line stand clear.</summary>
+    public bool InCard { get; init; }
+    private void MeltInCard()
+    {
+        double Step(double more) => Math.Clamp(Math.Round(more / 6) * 6, 0, 36);
+        double above = Step(Offset.Y), below = Step(Most - Offset.Y);
+        if (above + below < 1 || Bounds.Height < 100) { OpacityMask = null; ends = default; return; }
+        var now = (above, below, Bounds.Height);
+        if (OpacityMask is not null && now == ends) return;
+        ends = now;
+        OpacityMask = Backdrop.Down((above > 0 ? Colors.Transparent : Colors.Black, 0), (Colors.Black, above / Bounds.Height), (Colors.Black, 1 - below / Bounds.Height), (below > 0 ? Colors.Transparent : Colors.Black, 1));
+    }
+    private (double, double, double) ends;
     /// <summary>What scrolls up fades away before it reaches the bar's words.</summary>
     private void Melt()
     {
         if (Sideways) return;
+        if (InCard) { MeltInCard(); return; }
         var foot = MainWindow.Now?.BigPicture == true && Offset.Y < Most - 2;
         if (Offset.Y < 2 && !foot || Bounds.Height < 200) { OpacityMask = null; return; }
         var now = (Offset.Y < 2, foot, Bounds.Height);

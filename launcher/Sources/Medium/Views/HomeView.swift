@@ -421,15 +421,16 @@ private struct AgeSealButton: View {
 }
 
 /// Gets a game the user has. Its page takes over where there is something to decide first.
-private struct InstallButton: View {
+struct InstallButton: View {
     @Environment(LibraryStore.self) private var store
     @Environment(Navigation.self) private var nav
     var entry: CatalogEntry
+    var also: () -> Void = {}
 
     var body: some View {
         let busy = store.busy.contains("steam-install")
         Button(busy ? "Steam wird installiert …" : "Installieren", icon: "tray.and.arrow.down") {
-            Haptics.thump()
+            Haptics.thump(); also()
             Task {
                 guard let id = entry.appID, store.canRunWindows, let bottle = store.steamHome?.id,
                       await store.details(for: id)?.nativeMac != true else { return nav.open(entry) }
@@ -450,7 +451,7 @@ private struct BuyButton: View {
     var body: some View {
         Button(entry.tag.map { $0.price.isEmpty ? L("Kaufen") : L("Kaufen · \($0.price)") } ?? L("Kaufen"), icon: "bag") { Haptics.thump(); buying = true }
             .buttonStyle(PrimaryCapsuleButtonStyle())
-            .sheet(isPresented: $buying) { SteamShopSheet(appID: entry.appID ?? 0, name: entry.name) }
+            .sheet(isPresented: $buying) { SteamShopSheet(entry) }
     }
 }
 

@@ -10,11 +10,11 @@ struct UpdateSheet: View {
         SheetFrame(L("Medium \(release?.version ?? "") ist da"), subtitle: release?.size.formatted(.byteCount(style: .file)), width: 500) {
             VStack(alignment: .leading, spacing: 16) {
                 if let news = release?.news, !news.isEmpty {
-                    if news.count > 5 { ScrollView { points(news) }.scrollIndicators(.never).keyScrolls().frame(height: 330) } else { points(news) }
+                    if news.count > 5 { ScrollView { points(news) }.scrollIndicators(.never).fadesAtEnds().keyScrolls().frame(height: 330) } else { points(news) }
                 } else if let text = release?.text, !text.isEmpty {
                     // Long notes scroll: the sheet is as tall as its content.
                     if text.count > 500 || text.filter(\.isNewline).count > 9 {
-                        ScrollView { notes(text) }.keyScrolls().frame(height: 220)
+                        ScrollView { notes(text) }.fadesAtEnds().keyScrolls().frame(height: 220)
                     } else {
                         notes(text)
                     }
@@ -153,7 +153,8 @@ struct ChangelogList: View {
 struct ChangelogSheet: View {
     var body: some View {
         SheetFrame(L("Neuigkeiten"), width: 560, height: 560) {
-            ScrollView { ChangelogList(versions: Changelog.shared.versions).padding(.bottom, 20).frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.never).keyScrolls()
+            // The frame scrolls by itself.
+            ChangelogList(versions: Changelog.shared.versions)
         }
     }
 }

@@ -361,7 +361,7 @@ struct WelcomeView: View {
                 }
                 .scrollIndicators(.never)
                 .scrollClipDisabled()   // the pills reach out past the words' edge
-                .fadesOutBelow()
+                .fadesAtEnds(24)
             }
         case .company: single(L("Allein oder mit anderen?"), Taste.Company.allCases, \.title, { _ in "" }, $store.taste.company)
         case .pace: single(L("Wie lange spielst du am Stück?"), Taste.Pace.allCases, \.title, \.detail, $store.taste.pace)
@@ -396,7 +396,7 @@ struct WelcomeView: View {
                 }
                 .padding(.horizontal, 14).padding(.bottom, 24)
             }
-            .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).fadesOutBelow().padding(.horizontal, -14)
+            .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).fadesAtEnds(24).padding(.horizontal, -14)
         case .picks: picks
         }
     }
@@ -417,14 +417,14 @@ struct WelcomeView: View {
         ScrollView {
             Question(title: Letter.title) { Letter() }.padding(.horizontal, 14).padding(.bottom, 24)
         }
-        .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).fadesOutBelow().padding(.horizontal, -14)
+        .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).fadesAtEnds(24).padding(.horizontal, -14)
     }
 
     /// What is new since the version read about last. Asked for by hand: the newest.
     private var news: some View {
         let new = Changelog.fresh ?? Array(Changelog.shared.versions.prefix(1))
         return Question(title: L("Neu in Medium \(new.first?.version ?? "")")) {
-            ScrollView { ChangelogList(versions: new, names: new.count > 1).padding(.vertical, 10) }.scrollIndicators(.never).fadesOutBelow()
+            ScrollView { ChangelogList(versions: new, names: new.count > 1).padding(.vertical, 10) }.scrollIndicators(.never).fadesAtEnds(24)
         }
     }
 
@@ -557,7 +557,7 @@ struct WelcomeView: View {
                     ProgressView().controlSize(.small)
                 } else if !found.isEmpty {
                     CoverChoices(entries: found, takesFocus: true, dealt: true) { _ in false } pick: { e in if meant { finish(); nav.open(e) } }
-                        .fadesOutBelow()
+                        .fadesAtEnds(24)
                 }
                 if !store.canRunWindows, !store.runtimeInstall.isBusy, !store.rosetta.isBusy {
                     Text("Ohne Windows-Unterstützung starten noch keine Spiele. Du findest sie jederzeit in den Einstellungen.")
@@ -569,19 +569,6 @@ struct WelcomeView: View {
             searching = true
             await store.refreshPicks()
             searching = false
-        }
-    }
-}
-
-private extension View {
-    /// Covers that go on below dissolve instead of being cut.
-    func fadesOutBelow() -> some View {
-        mask {
-            VStack(spacing: 0) {
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
-            }
-            .padding(.horizontal, -24)
         }
     }
 }

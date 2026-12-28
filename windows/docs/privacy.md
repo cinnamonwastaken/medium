@@ -27,6 +27,8 @@ flowchart LR
 | Search text | Steam | while you type in the search |
 | Your sign-in token | Steam only | owned games, wishlist, achievements, Workshop |
 | The number of a game with a Workshop, what you search there, what you subscribe to or end | Steam, with your sign-in | its Workshop on the game's page and in its window |
+| What you do on Steam's shop page | Steam, and whoever you pay with (such as PayPal or your bank) | when you press "Buy" or "Store Page". Medium shows the page as it is and reads only its address; while you are at the payment step it asks Steam every 15 seconds whether the game is yours |
+| Addresses of pages in that window | Microsoft, as with Edge | the window is Windows' own WebView2, whose SmartScreen warns of dangerous pages |
 | The Steam number of a friend, and of a game when you compare | Steam | the Friends page: who is online, shared games, achievements |
 | Language, country | Steam | texts and prices; taken from Windows |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |
@@ -37,7 +39,8 @@ flowchart LR
 - With "Tell me about sales" on (off at first), Medium asks Steam for the prices of your wishes every three hours while it is open and no game runs. The message comes from Windows on this PC, not from a server.
 - The look for updates can be switched off: Settings → General.
 - Every kind of report is off until you say yes, and can be switched off again there.
-- All requests are encrypted (https). Cookies are neither kept nor sent, except the token Steam itself asks for when renewing the sign-in.
+- The shop window keeps its own cookies and its own sign-in in `%LOCALAPPDATA%\Medium\Shop`, apart from your browser. Settings → Stores → "Steam's shop in Medium" → "Forget" removes them, and so does disconnecting Steam. It saves no passwords and no card numbers, and its crash reports are not sent to Microsoft.
+- All requests are encrypted (https). Outside that window, cookies are neither kept nor sent, except the token Steam itself asks for when renewing the sign-in.
 - Medium identifies itself as `Medium/1.0 (Windows)`, and as `Medium` when it looks for updates, without anything about you.
 - The Steam sign-in appears in your account's device list as "Medium (Windows)".
 - Without a paired phone, or a pairing code on the screen, Medium does not listen in the network. The keys of paired phones are encrypted by Windows (`phones.secret`). More: [the Android app](../../PRIVACY.md#the-android-app).

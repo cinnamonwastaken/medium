@@ -239,11 +239,12 @@ public sealed class MainWindow : Window
         // Once the covers stand.
         DispatcherTimer.RunOnce(() => { if (!over.Children.Any()) NewsDialog.Come(); }, TimeSpan.FromSeconds(1.2));
     }
+    /// <summary>The pop-up that lies in front.</summary>
+    public Dialog? Front => over.Children.OfType<Dialog>().LastOrDefault();
 #if DEBUG
     /// <summary>For pictures: the opening in one of its ways, and what follows it.</summary>
     public Opening ShowOpening(OpeningStyle style) { var o = new Opening(style); over.Children.Add(o); caption.IsVisible = false; return o; }
     public void EndOpening() { if (over.Children.OfType<Opening>().FirstOrDefault() is { } o) Open(o); }
-    public Dialog? Front => over.Children.OfType<Dialog>().LastOrDefault();
     public void SkipOpening() { over.Children.Clear(); caption.IsVisible = !BigPicture; _ = Prepare(250); }
 #endif
 

@@ -77,6 +77,7 @@ Inside `Medium.exe`, unchanged from nuget.org. The full licence texts are in `Li
 | [HarfBuzz](https://github.com/harfbuzz/harfbuzz) | Google, Behdad Esfahbod and many others | text shaping | Old MIT |
 | [ANGLE](https://github.com/google/angle) | The ANGLE Project Authors | access to the graphics chip | BSD-3-Clause |
 | [QRCoder](https://github.com/Shane32/QRCoder) | Raffael Herrmann, © 2013-2025; Shane Krueger, © 2024-2025 | the codes for the Steam sign-in and for pairing a phone | MIT |
+| [WebView2 SDK](https://aka.ms/webview) | Microsoft Corporation | Steam's shop inside Medium; the web engine itself comes with Windows | BSD-3-Clause |
 | [Sentry](https://github.com/getsentry) for Cocoa, .NET and Android | Functional Software, Inc. (Sentry) and contributors | reports to the developer, only after you say yes. The Sentry name and mark belong to Functional Software, Inc.; Medium shows them only to name the service | MIT |
 | [MicroCom](https://github.com/kekekeks/MicroCom) | Nikita Tsukanov, © 2021 | part of Avalonia | MIT |
 | [Tmds.DBus](https://github.com/tmds/Tmds.DBus) | Tom Deseyn and others | part of Avalonia | MIT |

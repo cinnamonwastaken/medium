@@ -107,7 +107,7 @@ public sealed class GamePage : Page
         {
             var price = item?.PriceText ?? "";
             white = item is { Free: true, Price: null } ? Kit.Button(L("Kostenlos spielen", "Play for Free"), "tray.and.arrow.down", Look.White, () => Launcher.Install(game), 15)
-                : Kit.Button(price == "" || item!.Soon ? L("Bei Steam ansehen", "View on Steam") : L("Kaufen", "Buy") + " · " + price, "bag", Look.White, () => Opener.Open($"https://store.steampowered.com/app/{id}"), 15);
+                : Kit.Button(price == "" || item!.Soon ? L("Bei Steam ansehen", "View on Steam") : L("Kaufen", "Buy") + " · " + price, "bag", Look.White, () => ShopWindow.Open(game), 15);
             buttons.Children.Add(white);
             if (item?.Price is { Discount: > 0 } p) buttons.Children.Add(Kit.Row(7, Tiles.Percent(p.Discount), p.Before is null ? null : Tiles.Old(p.Before)).Margin(2, 0, 4, 0));
             buttons.Children.Add(Kit.IconButton(lib.IsWished(id) ? "heart.fill" : "heart", lib.IsWished(id) ? L("Von der Wunschliste nehmen", "Remove from Wishlist") : L("Auf die Wunschliste", "Add to Wishlist"), () => { beat = !lib.IsWished(id); if (beat) Case?.Lift(); lib.Wish(id); Paint(); }));
@@ -131,7 +131,7 @@ public sealed class GamePage : Page
         var id = game.SteamId;
         Window.Show(Dialog.Menu(L("Auf Steam", "On Steam"),
         [
-            ("bag", L("Shop-Seite", "Store Page"), () => Opener.Open($"https://store.steampowered.com/app/{id}")),
+            ("bag", L("Shop-Seite", "Store Page"), () => ShopWindow.Open(game)),
             ("person.2", L("Community-Hub", "Community Hub"), () => Opener.Open($"https://steamcommunity.com/app/{id}")),
             ("book", L("Anleitungen", "Guides"), () => Opener.Open($"https://steamcommunity.com/app/{id}/guides")),
             ("trophy", L("Erfolge", "Achievements"), () => Opener.Open($"https://steamcommunity.com/stats/{id}/achievements"))

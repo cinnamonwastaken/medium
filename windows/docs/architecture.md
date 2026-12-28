@@ -55,6 +55,7 @@ flowchart TB
 | `Core/Region.cs` | the country prices are shown for, exchange rates |
 | `Core/Updates.cs`, `UI/UpdateViews.cs` | look, check, unpack, swap; the pop-up |
 | `Core/Setup.cs` | installing, removing, handing over to the installed copy |
+| `UI/ShopWeb.cs`, `Pages/ShopWindow.cs`, `Core/ShopStep.cs` | Steam's shop inside Medium: the web page, the frame around it, how far the purchase is |
 | `Core/Reports.cs` | reports to Sentry: what each kind may contain, what is taken out |
 | `Core/Phones.cs`, `UI/PhoneLink.cs` | talking to the Android app ([protocol](../../android/PROTOCOL.md)) |
 | `UI/Introduction.cs` | the introduction, "What fits today?", collections |

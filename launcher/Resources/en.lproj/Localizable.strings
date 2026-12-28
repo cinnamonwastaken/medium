@@ -1999,3 +1999,10 @@
 "Noch %lld %%. Lade ihn bald auf." = "%lld%% left. Charge it soon.";
 "Vor leerem Controller warnen" = "Warn about a low controller battery";
 "Einmal, wenn sein Akku im Spiel fast leer ist." = "Once, when its battery is almost empty during a game.";
+"Warenkorb" = "Cart";
+"Bezahlen" = "Payment";
+"Beim Bezahlen schließen?" = "Close While Paying?";
+"Weiter bezahlen" = "Keep Paying";
+"Ist die Zahlung gerade unterwegs, geht sie vielleicht nicht durch." = "If the payment is on its way right now, it may not go through.";
+"Das Spiel gehört jetzt dir." = "The game is yours now.";
+"Du kaufst direkt bei Steam.\nMedium sieht keine Details." = "You buy directly from Steam.\nMedium sees no details.";

@@ -150,6 +150,9 @@ public static class Shots
                 case "news": Settings.Now.LetterRead = true; Settings.Now.SeenNews = rest; NewsDialog.Come(); break;
                 case "answers": Settings.Now.SteamId ??= "1"; if (Settings.Now.SteamId == "") Settings.Now.SteamId = "1"; Answer = m => System.IO.File.Exists($"{rest}/{m.Split('/')[^1]}.json") ? Json.Parse(System.IO.File.ReadAllBytes($"{rest}/{m.Split('/')[^1]}.json")) : null; break;
                 case "workshop": w.Show(new WorkshopDialog(w.Page!.Subject!, rest == "" ? null : Workshop.Parse(Answer!("QueryFiles")).Items[int.Parse(rest)])); break;
+                case "engine": Console.WriteLine($"engine: {ShopWeb.Available}"); System.IO.File.WriteAllText(rest, ShopWeb.Available.ToString()); break;
+                case "down": foreach (var v in w.GetVisualDescendants().OfType<Scroller>().Where(x => x.InCard)) v.Offset = v.Offset.WithY(double.Parse(rest)); break;
+                case "buy": w.Show(new ShopWindow(w.Page!.Subject!, rest)); break;
                 case "menu": GameMenu.Show(w.Page!.Subject!); break;
                 case "reports": w.Show(new ReportQuestion()); break;
                 case "face": w.Show(new Designer(Library.Now[rest]!, side: Designer.Side.Front)); break;
