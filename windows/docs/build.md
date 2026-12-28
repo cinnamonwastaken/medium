@@ -103,6 +103,7 @@ burst library 9 60
 `Medium-Setup.exe` is `Medium.exe` under another name; `Core/Setup.cs` does the rest, without an administrator.
 
 - It puts Medium into `%LOCALAPPDATA%\Programs\Medium`, one shortcut on the desktop, one in the start menu, and an entry in Windows' list of apps.
+- Opened by hand it shows a window of its own (`UI/SetupWindow.cs`): install, update or install again, with the icon on the desktop as a choice. Its size is pinned on purpose: without that the window came up empty in tests.
 - There is one place only: updates swap the file there. A loose `Medium.exe` from 1.6.0 on hands over to an installed one that is newer, or replaces an older one.
 - 1.5.0 and older know nothing of it. Whoever used one runs the installer once and deletes the old file.
 - `Medium-Windows.zip` stays: older versions update from it.

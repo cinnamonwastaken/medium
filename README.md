@@ -50,11 +50,14 @@ From Medium 1.0.4 on (Android app: 0.5.0 on), all three look for a new version b
 - **When it opens, and once an hour while it is open,** Medium asks GitHub for one small file, `medium-update.json`, from the newest release. It sends no version and no id.
 - If something newer is there, Medium tells you. **Nothing installs without your press.** You can also choose "later" or skip that version.
 - The download must have the size and SHA-256 that the release names, or it is thrown away. The list comes from the same release, so this catches damaged files, not a taken-over account.
-- **Switch it off:** Mac: Settings → General. Windows: Settings → General. Android: Settings.
+- **Switch it off:** Mac and Windows: Settings → Medium. Android: Settings.
 - **1.0.3 and older (Android: 0.3.0 and older) cannot do this.** Download the new version by hand, once.
 
 > [!NOTE]
 > Not tried yet: a real update from GitHub, the swap on a real Windows PC, and replacing the Mac app in Applications.
+
+**Installing on the Mac:** drag Medium onto Applications in the disk image, or open it right there: it offers to move into Applications itself. macOS asks
+once before that; Medium then takes the "downloaded" mark off its own installed copy, so that it is not asked about again.
 
 ## Your computer will warn you, and why
 

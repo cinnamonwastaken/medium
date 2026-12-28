@@ -28,8 +28,8 @@ one doesn't have to, Windows does that itself.
 
 ## Updates
 
-From 1.0.4 on Medium asks GitHub at most once a day whether there is a new version. It sends nothing about you or the PC. Nothing installs
-without your press. You can switch it off in Settings → General. **1.0.3 and older cannot do this: download the new version by hand, once.**
+From 1.0.4 on Medium asks GitHub at every start and once an hour whether there is a new version. It sends nothing about you or the PC. Nothing installs
+without your press. You can switch it off in Settings → Medium. **1.0.3 and older cannot do this: download the new version by hand, once.**
 A real update on a real PC is not tried yet. Details: [docs/build.md](docs/build.md).
 
 ## What it does
