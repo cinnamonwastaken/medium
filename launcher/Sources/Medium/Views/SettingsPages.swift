@@ -159,6 +159,7 @@ struct LookSettings: View {
                 }
             }
             .frame(height: 32)
+            .isSetting("Themes")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 6), spacing: 10) { ForEach(themes) { theme($0) } }.padding(.leading, -8)
         }
         .task(id: all.saved.map(\.id)) { await draw() }
@@ -292,10 +293,14 @@ struct ControllerSettings: View {
     @Environment(Navigation.self) private var nav
     private let monitor = ControllerMonitor.shared
     @AppStorage(Preferences.Key.couch) private var couch = true
+    @AppStorage(Preferences.Key.warnPad) private var warnPad = false
+    @State private var noNotices = false
 
     var body: some View {
         SettingsCard {
             SettingsToggle(title: L("Couch-Modus startet von selbst"), text: L("Sobald du einen Controller verbindest: Big Picture, auf dem Fernseher auch mit dessen Ton."), isOn: $couch)
+            SettingsToggle(title: L("Vor leerem Controller warnen"), text: noNotices ? L("macOS erlaubt Medium keine Mitteilungen. Das änderst du in den Systemeinstellungen unter Mitteilungen.") : L("Einmal, wenn sein Akku im Spiel fast leer ist."), isOn: $warnPad)
+                .onChange(of: warnPad) { if warnPad { Task { noNotices = await !Shop.askToTell() } } }
             ForEach(monitor.pads) { pad in
                 SettingsRow(title: pad.name, text: pad.charging ? L("Verbunden, lädt gerade") : L("Verbunden")) {
                     if let b = pad.battery {

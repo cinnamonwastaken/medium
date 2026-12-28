@@ -394,6 +394,7 @@ public sealed class CoverFlow : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (e.GetCurrentPoint(this).Properties.IsRightButtonPressed && press is null && At(e.GetPosition(this)) is { } under) { e.Handled = true; GameMenu.Show(games[under]); return; }
         if (games.Count == 0 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
         press = last = e.GetPosition(this); lastTime = e.Timestamp; dragging = false; e.Pointer.Capture(this); e.Handled = true;
     }

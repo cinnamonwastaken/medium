@@ -2,6 +2,16 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.12.0 (2026-12-28)
+
+- **Steam’s Workshop inside Medium**: See what players made for a game on its page: search it, open it, subscribe. Steam downloads it by itself. Tell me if something about it does not work for you.
+- **Search in the settings**: Type what you are looking for, and Medium takes you straight to it. Other words work too: “fps” finds the frame limit on the Mac.
+- **A clearer feedback window**: Choose Idea, Praise or Problem and write as much as you like. What goes along now stands in one line.
+- **Covers stay sharp on the Mac**: Covers could stay blurry until Medium was opened again. They now get sharp by themselves.
+- **Small things on Windows**: Search forgives typing mistakes and knows “gta” and “portal 2”. A right click on a game opens its menu. The screen stays on while you play, and Medium opens where you left it.
+- **Before your controller dies**: Medium can tell you once when a controller’s battery is almost empty. On the Mac you switch it on under Controllers.
+- **One new question**: If you allow it, Medium tells the developer how long opening, starting games and slow pages take. It never says which game. It is off until you say yes.
+
 ## 1.11.0 (2026-12-28)
 
 - **How Medium is made**: Medium is a hobby project made with AI, and it stands on the work of many others. A short letter now says so before you start. You can read it again in Settings → Privacy.

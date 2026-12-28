@@ -103,6 +103,7 @@ final class CoverStageView: NSView {
             discTask?.cancel()
             loading.values.forEach { $0.cancel() }; loading = [:]
             previews?.cancel()
+            CoverPictures.shared.hold(nil, for: self)
             return
         }
         link = displayLink(target: self, selector: #selector(tick))
@@ -495,13 +496,14 @@ final class CoverStageView: NSView {
     private func load(around first: Int, _ last: Int) {
         guard window != nil, !entries.isEmpty else { return }
         let half = (last - first) / 2 + 3
-        CoverPictures.shared.hold(max(last - first, 2 * half) + 5, height: pictureHeight)
         let end = held ? Int(position.rounded()) : target
         var wanted: Set<String> = [], loads = false
+        var shown: Set<String> = []
         func want(_ i: Int) {
             guard entries.indices.contains(i) else { return }
             let e = entries[i], key = known(i, e).0
-            guard CoverPictures.shared[key] == nil else { return }
+            shown.insert(key)
+            guard CoverPictures.shared.isWanted(key) else { return }
             wanted.insert(key)
             guard loads, loading[key] == nil, loading.count < 3 else { return }   // each one done makes room for the next
             loading[key] = Task { [weak self, pictureHeight] in
@@ -517,6 +519,7 @@ final class CoverStageView: NSView {
             for step in 0...half { want(end + step); if step > 0 { want(end - step) } }
             if abs(velocity) < 8, first <= last { for i in first...last { want(i) } }
             if !start { for (key, task) in loading where !wanted.contains(key) { task.cancel(); loading[key] = nil } }
+            if !start { CoverPictures.shared.hold(shown, for: self) }
         }
     }
 
@@ -723,12 +726,21 @@ final class CoverPictures {
     nonisolated static let upper = CGRect(x: 0, y: (reflection + apart) / size.height, width: 1, height: 1 - (reflection + apart) / size.height)
     nonisolated static let lower = CGRect(x: margin / size.width, y: 0, width: 2 / 3 / size.width, height: reflection / size.height)
 
-    private let cache = NSCache<NSString, CGImage>()
+    private var ready: [String: (image: CGImage, used: Int)] = [:]
+    /// What each row of covers shows or is about to: never thrown away for another row's sake. With one limit for all, two rows of
+    /// different sizes emptied each other's shelf and drew without end.
+    private var needed: [ObjectIdentifier: Set<String>] = [:]
+    private var clock = 0
+    /// A few more, for the way back.
+    private static let spare = 8
+    /// Pictures that could not be made, and when to try again: asked for at once, they kept the Mac busy for nothing.
+    private var failed: [String: ContinuousClock.Instant] = [:]
+    /// How many were drawn so far (tests).
+    private(set) var made = 0
     /// A case without its cover yet: solid, so the ones behind it don't show.
     private(set) var empty: CGImage?
 
     private init() {
-        cache.totalCostLimit = 80 << 20
         empty = Self.draw(nil, wide: false, name: nil, height: 360, design: CaseDesign())?.cg
     }
 
@@ -736,7 +748,9 @@ final class CoverPictures {
     private(set) var version = 0
 
     static func key(_ e: CatalogEntry, _ height: Int) -> String { "\(Designs.shared.of(e).code) \(Designs.shared.shown(on: e).map { "(\(Sticker.text($0)))" } ?? "") \(height) \(e.appID ?? 0) \(e.cover?.path ?? "") \(e.appID == nil ? e.name : "")" }
-    subscript(key: String) -> CGImage? { cache.object(forKey: key as NSString) }
+    subscript(key: String) -> CGImage? { ready[key]?.image }
+    /// Not there, and worth asking for.
+    func isWanted(_ key: String) -> Bool { ready[key] == nil && failed[key].map { ContinuousClock.now > $0 } ?? true }
 
     func load(_ e: CatalogEntry, _ height: Int) async {
         let key = Self.key(e, height)
@@ -749,19 +763,30 @@ final class CoverPictures {
         let wide = found.map { art.header.contains($0.url) } ?? false
         let name = e.name, design = Designs.shared.of(e), on = Designs.shared.shown(on: e)
         let drawn = await Task.detached(priority: .medium) { Self.draw(source, wide: wide, name: name, height: CGFloat(height), design: design, stickers: on) }.value
-        guard let cg = drawn?.cg else { return }
-        cache.setObject(cg, forKey: key as NSString, cost: cg.bytesPerRow * cg.height)
+        made += 1
+        guard let cg = drawn?.cg else { failed[key] = .now + .seconds(20); return }
+        failed[key] = nil; clock += 1; ready[key] = (cg, clock)
+        trim()
     }
 
-    /// Room for what the window shows and a little more: fewer would load again and again, and Core Animation
-    /// keeps a second copy of each.
-    func hold(_ count: Int, height: Int) {
-        let h = Double(height) * 2, bytes = Int(h * Self.size.width * h * Self.size.height) * 4 * count
-        if cache.totalCostLimit != bytes { cache.totalCostLimit = bytes }
+    /// Tells what a row of covers needs now; nil when it is gone.
+    func hold(_ keys: Set<String>?, for row: AnyObject) {
+        let id = ObjectIdentifier(row)
+        guard needed[id] != keys else { return }
+        needed[id] = keys
+        clock += 1
+        for k in keys ?? [] { ready[k]?.used = clock }
+        trim()
     }
-    func makeRoom() { cache.removeAllObjects() }
+    private func trim() {
+        let kept = needed.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+        let free = ready.filter { !kept.contains($0.key) }
+        guard free.count > Self.spare else { return }
+        for (k, _) in free.sorted(by: { $0.value.used < $1.value.used }).prefix(free.count - Self.spare) { ready[k] = nil }
+    }
+    func makeRoom() { ready = [:] }
     /// After a new design or cover.
-    func clear() { version += 1; cache.removeAllObjects(); small = [:]; let design = CaseDesign(style: Designs.shared.common.style, color: Designs.shared.common.color); empty = Self.draw(nil, wide: false, name: nil, height: 360, design: design)?.cg }
+    func clear() { version += 1; ready = [:]; failed = [:]; small = [:]; let design = CaseDesign(style: Designs.shared.common.style, color: Designs.shared.common.color); empty = Self.draw(nil, wide: false, name: nil, height: 360, design: design)?.cg }
 
     /// About 150 KB each, kept for as long as Medium runs.
     private var small: [ArtSource: CGImage] = [:]

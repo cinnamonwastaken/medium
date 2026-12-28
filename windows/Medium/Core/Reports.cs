@@ -15,29 +15,37 @@ public static partial class Reports
     private static IDisposable? running;
     private static readonly Lock gate = new();
 
-    private static (bool Crashes, bool Problems) kinds;
+    private static (bool Crashes, bool Problems, bool Speed) kinds;
+    /// <summary>Times may go out.</summary>
+    internal static bool Times => running is not null && kinds.Speed;
 
     /// <summary>At the start, and whenever a switch turns.</summary>
-    public static void Follow() => Follow((Settings.Now.CrashReports == true, Settings.Now.ReportProblems));
-    private static void Follow((bool Crashes, bool Problems) wanted)
+    public static void Follow() => Follow((Settings.Now.CrashReports == true, Settings.Now.ReportProblems, Settings.Now.ReportSpeed));
+    private static void Follow((bool Crashes, bool Problems, bool Speed) wanted)
     {
         lock (gate)
         {
-            if (wanted == kinds && (running is not null) == (wanted.Crashes || wanted.Problems)) return;
+            if (wanted == kinds && (running is not null) == (wanted.Crashes || wanted.Problems || wanted.Speed)) return;
             running?.Dispose(); running = null; kinds = wanted;
-            if (wanted.Crashes || wanted.Problems) running = Begin();
+            if (wanted.Crashes || wanted.Problems || wanted.Speed) running = Begin();
         }
     }
     /// <summary>
     /// Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
     /// and nothing new goes along before that. The same number in all three editions; a test notices a change of `Tags` without it.
     /// </summary>
-    public const int Words = 3;
+    public const int Words = 4;
     /// <summary>What a report from this PC looks like at the developer's. What happened is made up, everything else is real.</summary>
-    public static Draft Example(bool crashes, bool problems, bool names, bool number)
+    public static Draft Example(bool crashes, bool problems, bool names, bool number, bool speed = false)
     {
-        var all = !crashes && !problems; var tags = Pc.Tags; var more = new Dictionary<string, object> { ["steps"] = new[] { "Opens, 95 s before", "Play, 9 s before", "GameEnds, 1 s before" }, ["settings"] = Pc.Settings };
+        var all = !crashes && !problems && !speed; var tags = Pc.Tags; var more = new Dictionary<string, object> { ["steps"] = new[] { "Opens, 95 s before", "Play, 9 s before", "GameEnds, 1 s before" }, ["settings"] = Pc.Settings };
         var n = all || number ? Number ?? "3f6c1b52-8a0e-4d7b-9c41-2e5d90a7f418" : "";
+        if (all || speed) more["times"] = new[] { "Open Medium, 1.9 s", "Start a game, 11.2 s (Prepare 0.3 s, Store 10.9 s)", "Open a page, Shop, 0.4 s" };
+        if (!all && !problems && !crashes)
+        {
+            foreach (var k in tags.Keys.Except(["cpu", "ram", "gpu"]).ToArray()) tags.Remove(k);
+            more.Remove("steps"); more.Remove("settings"); return new("Start a game", null, tags, more, []) { Number = n };
+        }
         if (!all && !problems) { more["error"] = "System.InvalidOperationException: Sequence contains no elements"; more["places"] = new[] { "Medium.CoverFlow.Move()", "Medium.HomePage.Draw()" }; return new(Draft.Crash, null, tags, more, []) { Number = n }; }
         foreach (var (k, v) in Pc.Moment) tags[k] = v;
         tags["code"] = "0xC0000005"; tags["store"] = "Steam"; more["error"] = "The specified module could not be found.";
@@ -48,7 +56,7 @@ public static partial class Reports
     public static void Chosen(bool answered)
     {
         var s = Settings.Now; s.ReportWords = Words;
-        s.ReportMore = answered && (s.CrashReports == true || s.ReportProblems);
+        s.ReportMore = answered && (s.CrashReports == true || s.ReportProblems || s.ReportSpeed);
         // Rolled only after a yes, made of nothing, gone with a no.
         if (!s.ReportNumbered) s.ReportNumber = ""; else if (s.ReportNumber == "") s.ReportNumber = Roll();
         Settings.Save(false); Follow();
@@ -79,6 +87,8 @@ public static partial class Reports
         // Tasks nobody waited for: nearly always a lost connection.
         o.DisableUnobservedTaskExceptionCapture();
         o.AddExceptionFilterForType<OperationCanceledException>(); o.AddExceptionFilterForType<HttpRequestException>(); o.AddExceptionFilterForType<TimeoutException>();
+        // Only what `Timing` made itself: it goes past this switch, and nothing is measured by Sentry.
+        o.SetBeforeSendTransaction((t, _) => Strip(t, Settings.Now is { ReportSpeed: true, ReportWords: >= Words } ? Pc.Tags : null, Number));
         o.SetBeforeSend((e, _) => Strip(e) is { } clean ? Add(clean, Number, Settings.Now is { ReportMore: true, ReportWords: >= Words }) : null);
     }
 
@@ -196,6 +206,16 @@ public static partial class Reports
             return e;
         }
         catch (Exception) { return null; }
+    }
+    /// <summary>How long something took: what it was, on which kind of PC, and nothing that happened meanwhile. Without `pc` it was not allowed.</summary>
+    internal static SentryTransaction? Strip(SentryTransaction t, IDictionary<string, string>? pc, string? number)
+    {
+        if (pc is null || !Timing.Kinds.ContainsKey(t.Name) || t.Spans.Any(s => !Timing.Steps.Contains(s.Description))) return null;
+        t.User = number is null ? new() : new SentryUser { Id = number }; t.Request = new();
+        foreach (var k in t.Contexts.Keys.Where(k => k is not ("os" or "runtime" or "trace")).ToArray()) t.Contexts.Remove(k);
+        foreach (var k in t.Tags.Keys.Where(k => k != "kind").ToArray()) t.UnsetTag(k);
+        foreach (var k in new[] { "cpu", "ram", "gpu" }) if (pc.TryGetValue(k, out var v)) t.SetTag(k, v);
+        return t;
     }
     /// <summary>What goes along since 1.7.0, only with a yes to it.</summary>
     internal static SentryEvent Add(SentryEvent e, string? number, bool more)

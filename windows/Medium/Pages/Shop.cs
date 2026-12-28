@@ -218,8 +218,7 @@ public sealed class SearchPage : Page
         var now = (stop = new()).Token;
         found.Children.Clear();
         if (text.Length == 0) return;
-        var plain = Plain(text);
-        var own = Library.Now.Games.Where(g => Plain(g.Name).Contains(plain) && plain != "").OrderByDescending(g => Plain(g.Name).StartsWith(plain)).ThenByDescending(g => g.LastPlayed ?? DateTime.MinValue).Take(20).ToList();
+        var own = SearchName.Find(text, Library.Now.Games).Take(20).ToList();
         if (own.Count > 0) found.Children.Add(new Shelf(L("Deine Spiele", "Your Games"), own.Select(g => Tiles.Cover(g))));
         try
         {

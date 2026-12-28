@@ -71,12 +71,22 @@ final class Navigation {
         Stop(item: item, gameID: gameID, steamAppID: steamAppID, showsPage: showsPage, settingsPage: settingsPage)
     }
 
+    /// What the page is called where only times are kept: never which game or collection.
+    private var pageWord: String {
+        if searching { return "Search" }
+        if showsPage { return "Game" }
+        return switch item {
+        case .home: "Home"; case .shop: "Shop"; case .wishes: "Wishlist"; case .friends: "Friends"; case .settings: "Settings"; case .downloads: "Downloads"
+        default: "Library"
+        }
+    }
     var isHome: Bool { item == .home && !searching }
     var canGoBack: Bool { searching || item != .home }
 
     private func turn(_ duration: Double = 0.4, _ change: () -> Void) {
         FullScreen.shared.hold()
         withAnimation(.smooth(duration: duration)) { change(); steps += 1 }
+        Timing.turned(to: pageWord)
     }
 
     /// Every step forward goes through here, so that Back always finds its way.
@@ -146,6 +156,13 @@ final class Navigation {
     func open(game id: Game.ID) { move { item = .allGames; gameID = id; showsPage = true } }
     func open(steam id: SteamApp.ID) { move { item = .steam; steamAppID = id; showsPage = true } }
     func open(settings page: SettingsPage?) { move { item = .settings; settingsPage = page; showsPage = false } }
+    /// The setting a search led to: its page scrolls there and lights it up once.
+    private(set) var sought: SettingEntry?
+    func open(setting s: SettingEntry) {
+        if item == .settings, !searching { withAnimation(.smooth(duration: 0.25)) { settingsPage = s.page } } else { open(settings: s.page) }
+        sought = s
+    }
+    func found(_ s: SettingEntry) { if sought == s { sought = nil } }
 
     func open(_ e: CatalogEntry) {
         if let id = e.gameID { open(game: id) } else if let id = e.appID { open(steam: id) }

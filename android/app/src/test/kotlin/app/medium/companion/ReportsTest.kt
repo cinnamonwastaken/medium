@@ -18,7 +18,7 @@ class ReportsTest {
     }
 
     /** Reports hold something new? Then raise `Reports.Words`, so that everybody is asked again, and change this line with it. */
-    @Test fun moreInReportsMeansAskingAgain() = assertEquals("3 error place code app steam log after steps gpu driver hz power heat model cpu ram free versions engine settings number",
+    @Test fun moreInReportsMeansAskingAgain() = assertEquals("4 error times place code app steam log after steps gpu driver hz power heat model cpu ram free versions engine settings number",
         "${Reports.Words} " + Reports.names.joinToString(" ") { it.first })
 
     @Test fun onlyWhatIsListedLeaves() {
@@ -46,5 +46,18 @@ class ReportsTest {
         val log = "0024:err:module:import_dll Library a.dll not found\n0024:err:module:import_dll Library a.dll not found\ninfo:  hello\nerr:   readMonitorEdidFromKey: Failed to get EDID reg key size\nwine: Unhandled page fault on read access to 0000000000000010\nerr:steam:x secret"
         assertEquals(listOf("err:module:import_dll Library a.dll not found", "wine: Unhandled page fault on read access to 0x10"), Reports.errors(log))
         assertEquals("0800.78", Chip.driver("OpenGL ES 3.2 V@0800.78 (GIT@abc)")); assertEquals("v1.r38p1", Chip.driver("OpenGL ES 3.2 v1.r38p1-01eac0"))
+    }
+
+    /** Only what Medium measured itself leaves. */
+    @Test fun timesSayWhatTookLong() {
+        val sent = mutableListOf<io.sentry.protocol.SentryTransaction>()
+        io.sentry.Sentry.init { o -> o.dsn = "http://k@127.0.0.1:47992/1"; o.tracesSampleRate = 1.0
+            o.beforeSendTransaction = io.sentry.SentryOptions.BeforeSendTransactionCallback { x, _ -> x.setTag("app", "Hades"); x.setExtra("a", "b"); Reports.strip(x, mapOf("model" to "Phone", "free" to "x"), "n1")?.also { sent += it } } }
+        Timing.make("Start a game", 1_000_000, 1_031_000, true, arrayOf(Timing.Part("Windows", 1_000_000, 1_012_000), Timing.Part("Game", 1_012_000, 1_031_000)))
+        Timing.make("Start a game", 1_000_000, 1_031_000, true, arrayOf(Timing.Part("Hades", 1_000_000, 1_012_000)))
+        io.sentry.Sentry.flush(3000); io.sentry.Sentry.close()
+        val s = sent.single(); assertEquals(mapOf("kind" to "speed", "model" to "Phone"), s.tags); assertEquals("n1", s.user!!.id); assertTrue(s.extras.isNullOrEmpty())
+        assertEquals(1000.0, s.startTimestamp, .001); assertEquals(1031.0, s.timestamp!!, .001); assertEquals(listOf(12.0, 19.0), s.spans.map { it.timestamp!! - it.startTimestamp })
+        assertTrue(s.spans.all { it.data.isNullOrEmpty() }); assertEquals(setOf("trace"), s.contexts.keys().toList().toSet() - "os")
     }
 }

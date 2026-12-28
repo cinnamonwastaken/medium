@@ -128,6 +128,10 @@ fun known(name: String) = runCatching { shape(name) }.isSuccess
     if (icon != null) Icon(icon, 18.dp)
     Words(text, 15.sp, 500, lines = 1)
 }
+/** `Second` in white: the one to press, beside a second one of the same size. */
+@Composable fun Bright(text: String, modifier: Modifier = Modifier, act: () -> Unit) = Row(modifier.tap(act = act).height(46.dp).clip(CircleShape).background(Color.White).padding(horizontal = 20.dp), Arrangement.Center, Alignment.CenterVertically) {
+    Words(text, 15.sp, 600, Color.Black, lines = 1)
+}
 @Composable fun Round(icon: String, label: String, size: Dp = 46.dp, modifier: Modifier = Modifier, ground: Color = Soft, act: () -> Unit) = Box(modifier.tap(label, act = act).size(size).clip(CircleShape).background(ground), Alignment.Center) { Icon(icon, size * 0.44f) }
 
 /** Choices as words; the chosen one is bright, a short line slides below it. */

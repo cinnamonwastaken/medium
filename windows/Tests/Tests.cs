@@ -870,10 +870,19 @@ public class PhoneTests
 
 public class ReportTests
 {
+    // Owner's wish: whoever pressed "Allow All" is asked again as soon as reports hold more, not when they change a switch.
+    [Fact]
+    public void Allow_all_is_asked_again_when_reports_hold_more()
+    {
+        var s = new Settings { CrashReports = true, ReportProblems = true, ReportNames = true, ReportSpeed = true, ReportNumbered = true, ReportMore = true, ReportWords = Reports.Words - 1 };
+        Assert.False(s.ReportsAnswered);
+        s.ReportWords = Reports.Words; Assert.True(s.ReportsAnswered);
+        s.ReportNames = false; Assert.True(s.ReportsAnswered);
+    }
     /// <summary>Reports hold something new? Then raise `Reports.Words`, so that everybody is asked again, and change this line with it.</summary>
     [Fact]
     public void More_in_reports_means_asking_again() =>
-        Assert.Equal("3 kind store code app steam about gpu driver cpu ram free used after screens power", $"{Reports.Words} {string.Join(' ', Reports.Tags)}");
+        Assert.Equal("4 kind store code app steam about gpu driver cpu ram free used after screens power", $"{Reports.Words} {string.Join(' ', Reports.Tags)}");
     /// <summary>The example in the question shows nothing that could not leave, and says it all.</summary>
     [Fact]
     public void The_example_is_a_true_one()
@@ -1292,4 +1301,77 @@ public class DiscordStatusTests
         var r = Updates.Parse(Encoding.UTF8.GetBytes("""{"format":1,"news":[{"icon":"flag","en":["A","One."],"de":["B","Eins."],"in":["mac","windows","android"]},{"icon":"star","en":["Mac","x"],"de":["Mac","x"],"in":["mac"]},{"icon":"../x","en":["C","y"],"de":["D","z"]},{"icon":"bolt","en":["only one"],"de":["E","z"]}],"windows":{"version":"9.0.0","file":"Medium-Windows.zip","size":5,"sha256":"SUM"}}""".Replace("SUM", new string('a', 64))))!;
         Assert.Equal(["flag", "../x"], r.News.Take(2).Select(n => n.Icon)); Assert.DoesNotContain(r.News, n => n.Title == "Mac");
     }
+}
+
+public class SettingsSearchTests
+{
+    private static readonly SettingsPage.Entry[] all = [new("look", "Look", "Background", null), new("general", "General", "Language", "Takes effect at once."), new("speed", "Performance", "Windows Game Mode", "On. Windows uses it for games by itself."), new("play", "Playing", "Phone", "With the app: start games.")];
+    [Fact] public void A_title_comes_before_a_sentence() => Assert.Equal(["Windows Game Mode", "Phone"], SettingsPage.Find(all, "gam").Select(e => e.Title));
+    [Fact] public void Finds_several_words_in_any_order() => Assert.Equal("Windows Game Mode", Assert.Single(SettingsPage.Find(all, "mode win")).Title);
+    [Fact] public void Finds_nothing_for_blanks_and_nonsense() { Assert.Empty(SettingsPage.Find(all, "  ")); Assert.Empty(SettingsPage.Find(all, "qqq")); }
+}
+
+public class TimingTests
+{
+    private static readonly DateTimeOffset now = DateTimeOffset.UtcNow;
+    private static readonly Dictionary<string, string> pc = new() { ["cpu"] = "Ryzen", ["ram"] = "32 GB", ["gpu"] = "RTX", ["used"] = "1" };
+    /// <summary>Only what Medium measured itself leaves, and only with a yes.</summary>
+    [Fact] public void Says_what_took_long_and_nothing_else()
+    {
+        var t = Timing.Make("Start a game", now.AddSeconds(-9), now, true, ("Prepare", now.AddSeconds(-9), now.AddSeconds(-8)), ("Store", now.AddSeconds(-8), now));
+        t.SetTag("app", "Hades"); t.Contexts["medium"] = "x"; t.Contexts["device"] = "x";
+        var s = Reports.Strip(t, pc, "n")!;
+        Assert.Equal(["cpu", "gpu", "kind", "ram"], s.Tags.Keys.Order()); Assert.Equal("n", s.User.Id); Assert.Equal(2, s.Spans.Count);
+        Assert.DoesNotContain("medium", s.Contexts.Keys); Assert.DoesNotContain("device", s.Contexts.Keys);
+        Assert.Null(Reports.Strip(t, null, null));
+        Assert.Null(Reports.Strip(Timing.Make("Start a game", now.AddSeconds(-1), now, true, ("Hades", now, now.AddSeconds(1))), pc, null));
+        Assert.Contains("times", Reports.Example(false, false, false, false, true).More.Keys); Assert.All(Reports.Example(false, false, false, false, true).Tags.Keys, k => Assert.Contains(k, new[] { "cpu", "gpu", "ram" }));
+    }
+}
+
+public class WorkshopTests
+{
+    private const string Answer = """
+    {"response":{"total":61,"publishedfiledetails":[
+     {"result":1,"publishedfileid":"123","title":"Better Boats","file_description":"[h1]Boats[/h1]\r\n[list][*]One[*]Two[/list][url=https://x.y]Link[/url][img]https://a.b/c.png[/img]","preview_url":"https://images.steamusercontent.com/ugc/1/A/","subscriptions":1200,"file_size":"2048","time_updated":1700000000,"tags":[{"tag":"boat","display_name":"Boat"}],"vote_data":{"votes_up":90,"votes_down":10},"num_children":2},
+     {"result":1,"publishedfileid":"124","title":"Adults","content_descriptorids":[3]},
+     {"result":9,"publishedfileid":"125","title":"Gone"},{"result":1,"publishedfileid":"x/../y","title":"Odd"}]}}
+    """;
+    [Fact] public void Reads_items()
+    {
+        var (items, total) = Workshop.Parse(Json.Parse(Encoding.UTF8.GetBytes(Answer)));
+        var i = Assert.Single(items);
+        Assert.Equal(61, total); Assert.Equal(("Better Boats", 1200L, 2048L, 90, true), (i.Title, i.Subscribers, i.Bytes, i.Liked, i.NeedsOthers));
+        Assert.Equal("Boats\n• One\n• Two\nLink", i.Words); Assert.Equal(["Boat"], i.Tags);
+        Assert.StartsWith("https://images.steamusercontent.com/ugc/1/A/?imw=640", i.Picture);
+        // What the user has can always be ended.
+        Assert.Equal(["123", "124"], Workshop.Parse(Json.Parse(Encoding.UTF8.GetBytes(Answer)), true).Items.Select(x => x.Id));
+        Assert.Empty(Workshop.Parse(null).Items);
+    }
+    [Theory, InlineData("https://evil.example/steamusercontent.com/a.png"), InlineData("http://images.steamusercontent.com/a"), InlineData(null)]
+    public void Pictures_only_from_Steam(string? address) => Assert.Null(Workshop.Picture(address));
+}
+
+public class SmallThingsTests
+{
+    [Theory]
+    [InlineData("ultrakil", "ULTRAKILL", Fit.Prefix), InlineData("ultrakyll", "ULTRAKILL", Fit.Fuzzy), InlineData("gta", "Grand Theft Auto V", Fit.Initials), InlineData("gta 5", "Grand Theft Auto V", Fit.Initials)]
+    [InlineData("portal 2", "Portal II", Fit.Exact), InlineData("left4dead", "Left 4 Dead 2", Fit.Prefix), InlineData("gotter", "Götter", Fit.Exact), InlineData("goetter", "Götter", Fit.Exact), InlineData("stalker", "S.T.A.L.K.E.R.: Shadow of Chernobyl", Fit.Prefix)]
+    public void Search_forgives(string typed, string name, Fit fit) => Assert.Equal(fit, new SearchName(typed).In(new(name)));
+    [Fact] public void Search_does_not_find_everything()
+    {
+        Assert.Null(new SearchName("zelda").In(new("Portal 2"))); Assert.Null(new SearchName("").In(new("Portal 2"))); Assert.Null(new SearchName("...").In(new("Portal 2")));
+        Game G(string n) => new() { Id = n, Name = n };
+        // A guess only helps while nothing really fits.
+        Assert.Equal(["Portal", "Portal 2"], SearchName.Find("portal", [G("Portal 2"), G("Mortal Kombat"), G("Portal")]).Select(g => g.Name));
+    }
+    [Fact] public void A_window_comes_back_only_to_a_screen_that_is_there()
+    {
+        var main = new PixelRect(0, 0, 1920, 1080); var second = new PixelRect(1920, 0, 1920, 1080);
+        Assert.True(MainWindow.On(new(-8, -8), main)); Assert.True(MainWindow.On(new(2000, 40), second)); Assert.False(MainWindow.On(new(2000, 40), main));
+        Assert.Equal(new PixelPoint(680, 280), MainWindow.Inside(new(1500, 900), new(1240, 800), main));
+        Assert.Equal(new PixelPoint(0, 0), MainWindow.Inside(new(-8, -8), new(3000, 2000), main));
+    }
+    [Theory, InlineData(1, 0, false), InlineData(2, 1, true), InlineData(3, 0, true), InlineData(3, 2, false), InlineData(0, 0, false), InlineData(255, 0, false)]
+    public void A_controller_is_low_only_on_batteries(int kind, int level, bool low) => Assert.Equal(low, Pad.IsLow(kind, level));
 }

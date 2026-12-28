@@ -824,6 +824,8 @@ private extension CatalogEntry {
 
 /// The one white capsule of a page, for its main action (Spielen, Installieren …).
 struct PrimaryCapsuleButtonStyle: ButtonStyle {
+    /// As wide as there is room.
+    var wide = false
     @Environment(\.isEnabled) private var isEnabled
     @AppStorage(Preferences.Key.accent) private var accent = Accent.game
     @Environment(\.controlSize) private var size
@@ -837,7 +839,7 @@ struct PrimaryCapsuleButtonStyle: ButtonStyle {
             .lineLimit(1).fixedSize()
             .foregroundStyle(rival ? .white : accent.ink)
             .padding(.horizontal, large ? 32 : 24)
-            .frame(height: large ? 48 : 40)
+            .frame(maxWidth: wide ? .infinity : nil).frame(height: large ? 48 : 40)
             .background(rival ? .white.opacity(0.2) : accent.fill, in: Capsule())
             .animation(.smooth(duration: 0.18), value: rival)
             .keyStop(look: .grow, rival: $rival)

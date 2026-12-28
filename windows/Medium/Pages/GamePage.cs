@@ -207,6 +207,7 @@ public sealed class GamePage : Page
             body.Children.Add(new Shelf(L("Bilder", "Pictures"), some.Select((x, i) => (Control)new Tap(Kit.Art(x.Small, 260, 146, 12), Look.Picture, () => Window.Show(new Gallery(some, i)))), 14, null, 0));
         }
         await Task.Delay(30);   // a part per picture, not all in one
+        if (a?.Workshop == true && SteamAccount.User is not null) _ = Players(id, body.Children.Count);
         if (await trophies is { Length: > 0 } list) { await Window.Calm(); body.Children.Add(Trophies(list, id)); await Task.Delay(30); }
         if (await news is { Length: > 0 } posts)
         {
@@ -219,6 +220,18 @@ public sealed class GamePage : Page
             }
             body.Children.Add(Part(L("Neuigkeiten", "News"), col));
         }
+    }
+    /// <summary>A look into the game's Workshop; it comes when Steam answers and holds nothing else up.</summary>
+    private async Task Players(int id, int at)
+    {
+        var page = await Workshop.Page(id, Workshop.Order.Popular, "", 1); await Window.Calm();
+        if (page is { Items.Count: 0 } || SteamAccount.User is null) return;
+        Control inside = page is { } p
+            ? new Shelf("Workshop", [.. p.Items.Take(8).Select(i => (Control)WorkshopDialog.Tile(i, 230, false, () => Window.Show(new WorkshopDialog(game, i)))),
+                new Tap(Kit.T(L("Alle anzeigen", "Show All"), 14.5, FontWeight.SemiBold).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.VerticalAlignment = VerticalAlignment.Center; }), Look.Soft, () => Window.Show(new WorkshopDialog(game))) { Width = 150, Height = 144, Corner = 12, VerticalAlignment = VerticalAlignment.Top }], 14, null, 0)
+            : Part("Workshop", Kit.Col(12, Kit.T(L("Steam gibt den Workshop gerade nicht heraus.", "Steam does not hand out the Workshop right now."), 14, FontWeight.Normal, 0.62),
+                Kit.Button(L("Auf Steam ansehen", "View on Steam"), null, Look.Soft, () => Opener.Open($"https://steamcommunity.com/app/{id}/workshop/"), 13.5).With(b => { b.Height = 38; b.HorizontalAlignment = HorizontalAlignment.Left; })));
+        body.Children.Insert(Math.Min(at, body.Children.Count), inside.Appear());
     }
     /// <summary>Is this price a good one? Today's against the lowest ever.</summary>
     private async Task Worth(int id, Price price)

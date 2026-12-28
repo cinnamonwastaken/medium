@@ -117,6 +117,13 @@ enum Trail: String {
         var id: Self { self }
         /// No problem: the Mac and Medium's last steps say nothing about it, so they stay here.
         var isOpinion: Bool { self == .idea || self == .good }
+        /// One word for the choice in the window.
+        var word: String {
+            switch self {
+            case .idea: L("Idee"); case .good: L("Lob"); case .look: L("Aussehen"); case .engine: L("Spiele"); case .stuck: L("Absturz")
+            case .start: L("Startet nicht"); case .stutter: L("Ruckelt"); case .picture: L("Bild"); case .sound: L("Ton"); case .controls: L("Steuerung"); case .other: L("Anderes")
+            }
+        }
         var title: String {
             switch self {
             case .idea: L("Ich habe eine Idee"); case .good: L("Mir gefällt etwas")
@@ -200,13 +207,19 @@ enum Trail: String {
         ["limit \(p.fpsLimit)", "metalfx \(p.metalFXUpscaling ? "on" : "off")", "retina \(p.retina ? "on" : "off")", "in step \(p.outOfStep == true ? "off" : "on")", "hud \(p.metalHUD ? "on" : "off")"]
     }
     /// What a report from this Mac looks like at the developer's. What happened is made up, everything else is real.
+    private static let times = ["Open Medium, 1.9 s", "Start a game, 11.2 s (Prepare 2.1 s, Steam 9.1 s)", "Open a page, Shop, 0.4 s"]
     static func example(_ kinds: Set<ReportKind>) -> ReportDraft {
         let all = !kinds.contains { $0.sends }, number = all || kinds.contains(.number) ? ReportNumber.now ?? "3f6c1b52-8a0e-4d7b-9c41-2e5d90a7f418" : nil
         var tags = about(nil, full: true), more: [String: any Sendable] = ["steps": ["opens, 95 s before", "play, 9 s before", "gameEnds, 1 s before"], "settings": settings]
         guard all || kinds.contains(.problems) else {
             for k in ["hz", "power", "heat", "used", "after", "screens"] { tags[k] = nil }
-            if !kinds.contains(.crashes) {   // only how games ran
+            if !kinds.contains(.crashes) {   // only numbers
                 more = [:]; tags["free"] = nil; tags["wine"] = nil
+                if !kinds.contains(.games) {
+                    more["times"] = times
+                    return ReportDraft(title: "", message: "Start a game", tags: tags, more: more, group: [], key: "", number: number)
+                }
+                if kinds.contains(.speed) { more["times"] = times }
                 more["round"] = ["58 fps", "41 fps in the slowest 1 %", "3 stutters a minute", "2400 s"]
                 return ReportDraft(title: "", message: "A round was played", tags: tags, more: more, group: [], key: "", number: number)
             }
@@ -215,6 +228,7 @@ enum Trail: String {
         }
         tags["code"] = "0xC0000005"; tags["graphics"] = "d3d11"; tags["bits"] = "x64"; tags["engine"] = "unity"
         if all || kinds.contains(.names) { tags["app"] = L("Name des Spiels"); tags["steam"] = "123456" }
+        if all || kinds.contains(.speed) { more["times"] = times }
         more["log"] = ["err:module:import_dll Library vcruntime140.dll not found"]; more["play"] = play(GameProfile())
         return ReportDraft(title: "", message: Problem.ended.rawValue, tags: tags, more: more, group: [], key: "", number: number)
     }

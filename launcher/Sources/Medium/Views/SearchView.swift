@@ -41,6 +41,7 @@ struct SearchView: View {
             switch p.target {
             case .page(let place): nav.go(place)
             case .settings(let page): nav.open(settings: page)
+            case .setting(let s): nav.open(setting: s)
             case .bigPicture: nav.closeSearch(); nav.enterBigPicture()
             case .addGame: nav.closeSearch(); nav.showAddGame = true
             }
@@ -294,6 +295,9 @@ struct SearchField: NSViewRepresentable {
     var open: () -> Void
     var play: () -> Void
     var close: () -> Void
+    var size: CGFloat = 28
+    /// Has the keys as soon as it is there.
+    var starts = true
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -302,10 +306,11 @@ struct SearchField: NSViewRepresentable {
         f.isBordered = false
         f.drawsBackground = false
         f.focusRingType = .none
-        f.font = Typeface.font(28, .medium)
+        f.font = Typeface.font(size, .medium)
+        f.starts = starts
         f.textColor = .white
         f.placeholderAttributedString = NSAttributedString(string: prompt, attributes: [
-            .font: Typeface.font(28, .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.4)])
+            .font: Typeface.font(size, .medium), .foregroundColor: NSColor.white.withAlphaComponent(0.4)])
         f.cell?.wraps = false   // usesSingleLineMode cuts this typeface off at the top
         f.cell?.isScrollable = true
         f.isAutomaticTextCompletionEnabled = false
@@ -327,9 +332,11 @@ struct SearchField: NSViewRepresentable {
 
     final class Field: NSTextField {
         var play: () -> Void = {}
+        var starts = true
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            guard starts else { return }
             // After the page behind has settled its own focus.
             DispatchQueue.main.async { [weak self] in
                 guard let self, let window, currentEditor() == nil else { return }

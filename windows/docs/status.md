@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-28, version 1.11.0
+← [Medium for Windows](../README.md) · as of 2026-12-28, version 1.12.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -62,7 +62,7 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.11.0 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.12.0 (below): tests and pictures on a Mac only
 - [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
 - [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
 - [ ] The launchers new in 1.8.0 with the real programs: Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming
@@ -128,6 +128,9 @@ and the first disc moved; now that happens while the opening's finished word sta
 |---|---|
 | `Medium-Setup.exe` installs Medium, with an icon on the desktop ([build.md](build.md#the-installer)) | in Wine: installing, a newer version over a running one, an old copy handing over; **not on real Windows, removing not at all** |
 | Minecraft and HoYoPlay's games ([stores-and-launching.md](stores-and-launching.md)) | tests with a made-up registry; **not with the real launchers** |
+| Steam's Workshop on a game's page: look, search, subscribe (1.12.0) | tests with made-up answers, pictures on a Mac; **never with a real Steam account**, and Steam does not document the subscribing |
+| Search that forgives typing mistakes, right click on a game, the window's old place, the screen stays on during a game, a message about a low controller battery (1.12.0) | tests, pictures on a Mac; **the last three not on real Windows**, and no real controller |
+| Search in the settings; the feedback window with tiles; how long opening, starting a game and slow pages take, sent only with a yes of its own (1.12.0) | tests, pictures on a Mac, what leaves read with a receiver on this Mac; **not on real Windows** |
 | How Medium is made, before the start; feedback to the developer; a look for updates at every start and every hour, the pop-up as a list with icons (1.11.0) | tests, pictures, the pop-up opened by itself in a copy that thought it was old; **not on a real Windows PC** |
 | Discord status (hidden, no app number yet) | tests against a stand-in; **never with the real Discord** |
 | Steam's sign-in renews itself (`Origin` header, a second way), every question to the account is tried again with the sign-ins of shop and community; messages about sales; own cover first in Customize (1.10.0) | tests, pictures, the message sent once in Wine; **not with a real account** |

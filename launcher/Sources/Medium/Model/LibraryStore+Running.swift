@@ -59,7 +59,7 @@ extension LibraryStore {
     /// Gives up on a start. Steam goes again when it only came for this game; otherwise the game is ended should it still come.
     func cancelStart(_ id: Game.ID) {
         guard launching.contains(id), let g = games.first(where: { $0.id == id }) else { return }
-        launching.remove(id); slowStarts.remove(id)
+        launching.remove(id); slowStarts.remove(id); Timing.forget(id)
         let asked = steamStarts.removeValue(forKey: id) != nil
         guard asked, usesRosetta, let b = bottle(g.bottleID) else { return }
         cancelled[id] = .now

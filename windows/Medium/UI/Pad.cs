@@ -12,6 +12,30 @@ public sealed partial class Pad
     [LibraryImport("xinput1_4.dll", EntryPoint = "XInputGetState")] private static partial uint Get14(uint player, out State state);
     [LibraryImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")] private static partial uint Get9(uint player, out State state);
 
+    [StructLayout(LayoutKind.Sequential)] private struct Battery { public byte Kind, Level; }
+    [LibraryImport("xinput1_4.dll", EntryPoint = "XInputGetBatteryInformation")] private static partial uint GetBattery(uint player, byte what, out Battery battery);
+    private readonly DispatcherTimer power = new() { Interval = TimeSpan.FromMinutes(1) };
+    private readonly bool[] told = new bool[4];
+    /// <summary>Kind 2 and 3 are batteries, 1 is a cable; level 0 is empty, 1 low.</summary>
+    public static bool IsLow(int kind, int level) => kind is 2 or 3 && level <= 1;
+    /// <summary>Also while a game is in front: that is when it matters. Once for each controller until it has power again.</summary>
+    private async void Batteries()
+    {
+        if (none || older || !Settings.Now.TellBattery) return;
+        try
+        {
+            var low = await Task.Run(() => Enumerable.Range(0, 4).Select(n => GetBattery((uint)n, 0, out var b) == 0 && b.Kind != 0 ? IsLow(b.Kind, b.Level) : (bool?)null).ToArray());
+            for (var n = 0; n < 4; n++)
+            {
+                if (low[n] is false) told[n] = false;
+                if (low[n] is not true || told[n]) continue;
+                told[n] = true;
+                Notice.Send(Text.L("Controller fast leer", "Controller Battery Low"), Text.L("Lade ihn bald auf oder wechsle die Batterien.", "Charge it soon or change its batteries."), () => { });
+            }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { power.Stop(); }
+    }
+
     public bool Connected { get; private set; }
     public event Action<PadButton>? Pressed;
     public event Action<Way>? Moved;
@@ -31,6 +55,7 @@ public sealed partial class Pad
         none = !OperatingSystem.IsWindows();   // a phone works everywhere
         timer.Tick += (_, _) => Look();
         timer.Interval = TimeSpan.FromSeconds(1); timer.Start();
+        if (!none) { power.Tick += (_, _) => Batteries(); power.Start(); }
     }
     /// <summary>While a game is in front its buttons are none of Medium's business.</summary>
     public void Front(bool yes) { front = yes; before = 0xFFFF; held = null; if (yes) timer.Start(); else timer.Stop(); }

@@ -105,7 +105,7 @@ public static class Kit
     /// <summary>`detail` may change its words later.</summary>
     public static Control LineOf(string title, TextBlock? detail, Control right, Func<Control, Control>? around = null)
     {
-        var g = new TwoSides { MinHeight = 46 };
+        var g = new TwoSides { MinHeight = 46, Title = title, Detail = detail?.Text };
         if (detail is not null)   // an empty line takes no room
         {
             void Fit() => detail.IsVisible = detail.Text is { Length: > 0 };
@@ -214,6 +214,18 @@ public static class Kit
 /// <summary>Words left and a control right; without the room for both, the control goes below.</summary>
 public sealed class TwoSides : Panel
 {
+    /// <summary>Its words, for the search in the settings.</summary>
+    public string Title { get; init; } = "";
+    public string? Detail { get; init; }
+    /// <summary>Lights the line up, 0 to 1: the search went here.</summary>
+    public double Lit
+    {
+        set
+        {
+            if (Children.Count < 3) Children.Add(new Border { CornerRadius = new(14), Background = Kit.White(0.16), ZIndex = -1, IsHitTestVisible = false });
+            Children[2].Opacity = value;
+        }
+    }
     private bool stacked;
     protected override Size MeasureOverride(Size s)
     {
@@ -231,6 +243,7 @@ public sealed class TwoSides : Panel
         double w = right.DesiredSize.Width, h = right.DesiredSize.Height;
         if (stacked) { words.Arrange(new(0, 0, s.Width, words.DesiredSize.Height)); right.Arrange(new(0, s.Height - h, w, h)); }
         else { words.Arrange(new(0, 0, s.Width - w, s.Height)); right.Arrange(new(s.Width - w, (s.Height - h) / 2, w, h)); }
+        if (Children.Count > 2) Children[2].Arrange(new Rect(s).Inflate(new Thickness(14, 5)));
         return s;
     }
 }
@@ -335,6 +348,7 @@ public class Tap : Panel
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        if (Game is { } g && Steers is null && e.GetCurrentPoint(this).Properties.IsRightButtonPressed) { e.Handled = true; GameMenu.Show(g); return; }
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || Press is null) return;
         if (May?.Invoke(e.ClickCount) == false) { e.Handled = true; return; }
         down = true; e.Handled = true; Paint();

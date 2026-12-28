@@ -451,6 +451,7 @@ final class LibraryStore {
         cooled[id] = nil
         if !mended.contains(id) { repairs[id] = nil }
         launching.insert(id)
+        Timing.starts(id)
         startCount += 1
         let turn = startCount
         startTurn[id] = turn
@@ -469,6 +470,7 @@ final class LibraryStore {
             } catch {
                 guard startTurn[id] == turn else { return }
                 launching.remove(id)
+                Timing.runs(id, ok: false)
                 modify(id) { $0.lastResult = .failed(error.localizedDescription) }
                 if usesRosetta { await diagnose(id) }
                 Reports.problem(.start, error, game: game, cause: diagnoses[id]?.fix, log: await recentLog(id))
@@ -480,6 +482,7 @@ final class LibraryStore {
     private func startWithRosetta(_ game: Game, bottle: Bottle, current: () -> Bool) async throws {
         await steamGone(in: bottle.id)
         if game.steamAppID != nil, !SteamLocal.hasSteam(bottle) {
+            Timing.forget(game.id)
             await installSteamClient(in: bottle.id)
             guard SteamLocal.hasSteam(bottle) else { throw RosettaError.noSteam }
         }
@@ -510,6 +513,7 @@ final class LibraryStore {
         // The process is the Steam client, not the game: Steam's log says when the game runs.
         steamStarts[game.id] = .now
         Trail.step(.steamStarts)
+        Timing.handedToSteam(game.id)
         steamRequest[bottle.id] = ["-silent", "-applaunch", String(game.steamAppID ?? 0)]
         watchSteam(expecting: 200)
     }
@@ -560,6 +564,7 @@ final class LibraryStore {
                 steamStarts[g.id] = nil; slowStarts.remove(g.id)
                 steamRequest[g.bottleID] = nil
                 launching.remove(g.id)
+                Timing.runs(g.id)
                 watchThermals()
                 modify(g.id) { $0.lastPlayed = .now; $0.lastResult = .ok }
                 if let t = cancelled.removeValue(forKey: g.id), t.timeIntervalSinceNow > -300 { stop(g.id) }
@@ -585,10 +590,12 @@ final class LibraryStore {
             // Steam may be waiting for an answer (cloud saves, an update): said after a while, and given up later.
             guard var t = steamStarts[g.id] else { continue }
             // Steam still fetches its own files: the time to wait for the game begins after that.
+            if steamSettingUp { Timing.forget(g.id) }
             if steamSettingUp, t.timeIntervalSinceNow < -60 { t = .now.addingTimeInterval(-60); steamStarts[g.id] = t }
             if t.timeIntervalSinceNow < -45, !slowStarts.contains(g.id) { slowStarts.insert(g.id) }
             if t.timeIntervalSinceNow < -240 {
                 steamStarts[g.id] = nil; slowStarts.remove(g.id); launching.remove(g.id); steamRequest[g.bottleID] = nil
+                Timing.runs(g.id, ok: false)
                 Task { Reports.problem(.steam, game: g, log: await recentLog(g.id)) }
                 modify(g.id) { $0.lastResult = .failed(L("Steam hat das Spiel nicht gestartet. Öffne das Fenster von Steam: Oft wartet dort eine Frage.")) }
             }
@@ -639,6 +646,7 @@ final class LibraryStore {
     private func track(_ p: Process, id: Game.ID) {
         running[id] = p
         startedAt[id] = .now
+        Timing.runs(id)
         watchThermals()
         p.terminationHandler = { [weak self] proc in
             let status = proc.terminationStatus

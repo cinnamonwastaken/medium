@@ -15,7 +15,9 @@ enum ReportKind: String, CaseIterable, Identifiable {
     case problems = "reportProblems"
     /// How evenly games ran, in numbers.
     case games = "reportGames"
-    /// Which game it was, for the two above.
+    /// How long Medium takes to open, to start a game and to show a page.
+    case speed = "reportSpeed"
+    /// Which game it was, for problems and rounds.
     case names = "reportNames"
     /// A random number, so that fifty reports of one Mac can be told from one report of fifty.
     case number = "reportNumbered"
@@ -24,7 +26,7 @@ enum ReportKind: String, CaseIterable, Identifiable {
     var isOn: Bool { UserDefaults.standard.bool(forKey: rawValue) }
     /// Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
     /// and nothing new goes along before that. The same number in all three editions; a test notices a change of `CrashReports.tags` without it.
-    static let words = 3
+    static let words = 4
     static let asked = "reportKindsAsked\(words)"
     /// Said yes to what reports hold now. A yes from before does not cover it.
     static let more = "reportMore\(words)"
@@ -37,6 +39,7 @@ enum ReportKind: String, CaseIterable, Identifiable {
         case .crashes: L("Abstürze von Medium")
         case .problems: L("Spiele und Installationen, die scheitern")
         case .games: L("Wie flüssig Spiele laufen")
+        case .speed: L("Wie lange etwas dauert")
         case .names: L("Name des Spiels")
         case .number: L("Zufällige Nummer")
         }
@@ -46,6 +49,7 @@ enum ReportKind: String, CaseIterable, Identifiable {
         case .crashes: L("Der Fehler, die Stelle und welcher Mac es ist.")
         case .problems: L("Auch wenn Medium hängt. Dazu Fehlerzeilen, Strom und Wärme.")
         case .games: L("Nach jeder Runde: Bildrate, Ruckler und Spieldauer.")
+        case .speed: L("Medium öffnen, ein Spiel starten, langsame Seiten.")
         case .names: L("Nur bei Spielen von Steam.")
         case .number: L("Zeigt, welche Berichte zusammengehören.")
         }
@@ -120,6 +124,9 @@ enum CrashReports {
         o.enableAutoBreadcrumbTracking = false
         o.enableAutoSessionTracking = false
         o.enableAutoPerformanceTracing = false
+        o.enableFileIOTracing = false
+        o.enableCoreDataTracing = false
+        o.tracesSampleRate = kinds.contains(.speed) ? 1 : nil   // only what `Timing` measures
         o.enableAppHangTracking = kinds.contains(.problems)
         o.appHangTimeoutInterval = 3
         o.enableLogs = kinds.contains(.games)
@@ -143,6 +150,7 @@ enum CrashReports {
 
     /// Only what names the place in the code, the version and the system stays.
     static func strip(_ e: Event, number: String? = ReportNumber.now) -> Event {
+        let time = e.transaction.flatMap(Timing.What.init), about = e.type == "transaction" ? e.context?["trace"] : nil
         // Sentry puts in a number of its own where there is none: only Medium's may leave, and only with a yes.
         e.user = number.map { User(userId: $0) }; e.serverName = nil; e.request = nil; e.extra = nil; e.transaction = nil; e.modules = nil
         // Medium's own reports say what they are; every other text goes.
@@ -159,6 +167,12 @@ enum CrashReports {
         if let more = e.context?["medium"] { kept["medium"] = more }
         // An idea or praise: the words, the version and the system, nothing that ties it to other reports.
         if e.tags?["kind"] == "byhand", e.tags?["about"].flatMap(Reports.Topic.init)?.isOpinion == true { e.user = nil; e.breadcrumbs = nil; e.tags = e.tags?.filter { ["kind", "about"].contains($0.key) }; kept["device"] = nil; kept["medium"]?["settings"] = nil; kept["medium"]?["steps"] = nil }
+        // How long something took: what it was, on which kind of Mac, and nothing that happened meanwhile.
+        if e.type == "transaction" {
+            e.transaction = time?.rawValue; e.message = nil; e.breadcrumbs = nil; e.context = [:]
+            e.tags = e.tags?.filter { ["kind", "chip", "ram", "way"].contains($0.key) }
+            kept["medium"] = nil; kept["trace"] = about?.filter { ["trace_id", "span_id", "op", "status", "type", "origin", "sampled"].contains($0.key) }
+        }
         e.context = kept
         for x in e.exceptions ?? [] { x.value = clean(x.value); x.mechanism?.data = nil; x.mechanism?.desc = nil; strip(x.stacktrace) }
         if e.tags?["kind"] == "byhand" { e.threads = nil; e.stacktrace = nil }   // where Medium stood says nothing here and hides the words

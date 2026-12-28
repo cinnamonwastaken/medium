@@ -61,7 +61,7 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     /** What went wrong, for the developer. Sent with a yes given before; without one a button beside the message shows it first. */
     private var draft by mutableStateOf<Draft?>(null); private var reads by mutableStateOf(false); private var telling by mutableStateOf(false)
     fun failed(what: String, code: Int, error: Throwable?, lacks: String?, seconds: Long, asks: Boolean) = runCatching {
-        Step.note(Step.Fails)
+        Step.note(Step.Fails); Timing.runs(false)
         val d = Reports.problem(what, error, name to app, code.takeIf { it > 0 }?.toString(), Reports.errors(Reports.tail(java.io.File(activity.filesDir, "wine.log")) + "\n" + Windows.errors12(activity)), lacks, seconds.takeIf { it > 0 }?.let { "$it s" }, asks = false)
         if (asks) ui { draft = d }
     }.let { }

@@ -116,7 +116,7 @@ import Sentry
 
 /// Reports hold something new? Then raise `ReportKind.words`, so that everybody is asked again, and change this line with it.
 @Test func moreInReportsMeansAskingAgain() {
-    #expect(ReportKind.words == 3 && CrashReports.tags.sorted().joined(separator: " ")
+    #expect(ReportKind.words == 4 && CrashReports.tags.sorted().joined(separator: " ")
         == "about after anticheat app bits cause chip code engine free graphics heat hz instep kind limit metalfx power ram retina screens steam used way wine")
 }
 
@@ -125,4 +125,17 @@ import Sentry
     let d = Reports.example([]), shown = d.lines.map(\.text).joined(separator: "\n")
     for (k, v) in d.tags { #expect(CrashReports.tags.contains(k) && shown.contains(v)) }
     #expect(d.tags["steam"] != nil && Reports.example([.crashes, .problems]).tags["steam"] == nil && Reports.example([.crashes, .names]).tags["used"] == nil)
+}
+
+/// Only what Medium measured itself leaves, without what the Mac was doing meanwhile.
+@Test @MainActor func timesSayWhatTookLongAndNothingElse() {
+    let e = Event(level: .info); e.type = "transaction"; e.transaction = "Start a game"
+    e.tags = ["kind": "speed", "chip": "Apple M5", "app": "Hades", "steam": "1145360", "way": "rosetta"]
+    e.context = ["trace": ["op": "game.start", "trace_id": "a", "data": ["thread.name": "main"]], "medium": ["settings": "x"], "device": ["model": "Mac17,2", "name": "Ann"]]
+    let s = CrashReports.strip(e, number: nil)
+    #expect(s.transaction == "Start a game" && s.tags == ["kind": "speed", "chip": "Apple M5", "way": "rosetta"])
+    #expect(s.context?["trace"]?["op"] as? String == "game.start" && s.context?["trace"]?["data"] == nil && s.context?["medium"] == nil && s.context?["device"]?["name"] == nil)
+    let other = Event(level: .info); other.type = "transaction"; other.transaction = "/Users/ann"
+    #expect(CrashReports.strip(other, number: nil).transaction == nil)
+    let d = Reports.example([.speed]); #expect(d.lines.contains { $0.text.contains("Open Medium") } && d.tags["app"] == nil)
 }

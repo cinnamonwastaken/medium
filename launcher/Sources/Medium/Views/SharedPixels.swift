@@ -6,9 +6,12 @@ import IOSurface
 enum SharedPixels {
     private nonisolated(unsafe) static let key = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 1)
 
+    /// Tests: as if macOS had no shared memory to give.
+    nonisolated(unsafe) static var refused = false
+
     /// Draws into shared memory. The picture can be used like any other; `contents` finds the memory behind it.
     static func picture(_ width: Int, _ height: Int, space: CGColorSpace = CGColorSpace(name: CGColorSpace.sRGB)!, _ draw: (CGContext) -> Void) -> CGImage? {
-        guard width > 0, height > 0,
+        guard !refused, width > 0, height > 0,
               let s = IOSurface(properties: [.width: width, .height: height, .bytesPerElement: 4, .pixelFormat: 0x42475241 /* BGRA */]) else { return nil }
         let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue, size = s.bytesPerRow * height
         s.lock(options: [], seed: nil)

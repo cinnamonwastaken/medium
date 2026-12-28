@@ -45,9 +45,9 @@ import kotlin.math.sin
                 Words(t("May Medium send\nerror reports?", "Darf Medium\nFehlerberichte senden?"), 25.sp, 700, center = true, modifier = Modifier.semantics { heading() })
                 Words(t("They help the developer fix what breaks.\nNothing is sent without your consent.", "Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet."), 14.sp, color = Quiet, center = true)
             }
-            // Yes and no look the same: nobody is to be led to a yes.
+            // Yes is the white one (owner's wish); no is as large, beside it, and just as quick.
             Row(Modifier.fillMaxWidth().padding(top = 2.dp), Arrangement.spacedBy(12.dp)) {
-                Second(t("Allow All", "Alles erlauben"), modifier = Modifier.weight(1f)) { answer(Reports.Kind.entries.toSet()) }
+                Bright(t("Allow All", "Alles erlauben"), modifier = Modifier.weight(1f)) { answer(Reports.Kind.entries.toSet()) }
                 Second(t("Don’t Allow", "Nicht erlauben"), modifier = Modifier.weight(1f)) { answer(emptySet()) }
             }
             Words(t("Or choose yourself", "Oder wähle selbst"), 17.sp, 600, modifier = Modifier.padding(top = 8.dp).semantics { heading() })

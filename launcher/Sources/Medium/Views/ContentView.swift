@@ -230,6 +230,7 @@ struct ContentView: View {
         WordHandover.shared.spot = nil
         WordHandover.shared.isComing = welcomes && !isShort && !(asked && !Showing.startsAtHello)
         built = true
+        Timing.homeStands()
     }
 
     /// Pages that share one view (the settings pages, a catalogue's games) switch inside it.

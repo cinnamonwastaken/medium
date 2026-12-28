@@ -59,7 +59,7 @@ object Nav {
     /** Moves on when the shop's prices are old. */
     var fresh by mutableIntStateOf(0); private set
     private var since = System.currentTimeMillis()
-    fun go(to: Tab) { tab = to; if (to == Tab.Shop && System.currentTimeMillis() - since > 1_800_000) { since = System.currentTimeMillis(); fresh++ } }
+    fun go(to: Tab) { if (to != tab) Timing.turned(if (to == Tab.Pad) "Controller" else to.name); tab = to; if (to == Tab.Shop && System.currentTimeMillis() - since > 1_800_000) { since = System.currentTimeMillis(); fresh++ } }
     var page by mutableStateOf<Page?>(null)
     var friend by mutableStateOf<Friend?>(null)
     var playing by mutableStateOf(false)
@@ -91,8 +91,8 @@ object Nav {
     val layers = mutableStateMapOf<String, Float>()
     var height = 1f
     var over by mutableIntStateOf(0)
-    fun open(app: Int?, name: String) { page = Page(app, Here.all().firstOrNull { it.app != null && it.app == app }, name) }
-    fun open(g: Game) { page = Page(g.app, g, g.name) }
+    fun open(app: Int?, name: String) { Timing.turned("Game"); page = Page(app, Here.all().firstOrNull { it.app != null && it.app == app }, name) }
+    fun open(g: Game) { Timing.turned("Game"); page = Page(g.app, g, g.name) }
 }
 
 class MainActivity : ComponentActivity() {
@@ -110,6 +110,7 @@ class MainActivity : ComponentActivity() {
         // On a phone held sideways the pages would be a few lines high. The controller turns by itself.
         if (resources.configuration.smallestScreenWidthDp < 600) requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         setContent { Root() }
+        Timing.homeComes()
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); follow(intent) }
     override fun onStart() { super.onStart(); Here.load(); Link.start(); Me.front(true) }

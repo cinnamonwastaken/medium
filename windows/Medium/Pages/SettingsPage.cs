@@ -1,3 +1,4 @@
+using Avalonia;
 using System.Reflection;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -13,6 +14,7 @@ public sealed class SettingsPage : Page
     public string Topic { get; private set; }
     private readonly StackPanel topics = Kit.Col(3), body = Kit.Col(20);
     private readonly Scroller list;
+    private readonly TextBox seek = Kit.Field(L("Suchen", "Search"), 14);
     private static Settings S => Settings.Now;
     public SettingsPage(string topic = "look")
     {
@@ -21,16 +23,22 @@ public sealed class SettingsPage : Page
         var g = new Grid { ColumnDefinitions = new("200,56,*"), MaxWidth = 900 };
         topics.VerticalAlignment = VerticalAlignment.Top;
         var right = list = new Scroller(body.With(b => b.Margin = new(0, 88, 14, 70))); Grid.SetColumn(right, 2);
-        g.Children.Add(topics.Margin(0, 92, 0, 0)); g.Children.Add(right);
+        var glass = new Icon("magnifyingglass", 15) { Margin = new(13, 0, 9, 0), Opacity = 0.75 };
+        var box = new Border { CornerRadius = new(10), Height = 36, Background = Kit.White(0.08), Child = new DockPanel { Children = { glass, seek } } };
+        seek.Padding = new(0); seek.MinHeight = 0; seek.VerticalAlignment = VerticalAlignment.Center;
+        seek.GotFocus += (_, _) => box.Background = Kit.White(0.15); seek.LostFocus += (_, _) => box.Background = Kit.White(0.08);
+        var tap = new Tap(box, Look.Bare, () => seek.Focus()) { Corner = 10 };
+        seek.TextChanged += (_, _) => Find();
+        g.Children.Add(Kit.Col(16, tap, topics).With(c => { c.VerticalAlignment = VerticalAlignment.Top; c.Margin = new(0, 88, 0, 0); })); g.Children.Add(right);
         Children.Add(g.With(x => x.Margin = new(48, 0)));
         Fill();
     }
     public override Page Fresh() => new SettingsPage(Topic);
     public override void Came() { Updater.Changed += Found; Library.Now.Changed += News; Window.Pad.Changed += Controller; PhoneLink.Now.Changed += Controller; }
     public override void Left() { Updater.Changed -= Found; Library.Now.Changed -= News; Window.Pad.Changed -= Controller; PhoneLink.Now.Changed -= Controller; }
-    private void News() { if (Topic is "stores" or "stats" or "storage") Show(false); }
-    private void Found() { if (Topic == "general") Show(false); }
-    private void Controller() { if (Topic == "play") Show(false); }
+    private void News() { if (Searching) return; if (Topic is "stores" or "stats" or "storage") Show(false); }
+    private void Found() { if (Searching) return; if (Topic == "general") Show(false); }
+    private void Controller() { if (Searching) return; if (Topic == "play") Show(false); }
     /// <summary>Right goes from the list into its topic, left back to the list.</summary>
     public override void Edge(Way way)
     {
@@ -45,17 +53,105 @@ public sealed class SettingsPage : Page
         topics.Children.Clear();
         foreach (var (id, name) in new[] { ("look", L("Aussehen", "Look")), ("speed", L("Leistung", "Performance")), ("play", L("Spielen", "Playing")), ("taste", L("Dein Geschmack", "Your Taste")), ("stats", L("Statistik", "Statistics")), ("storage", L("Speicher", "Storage")), ("stores", L("Shops", "Stores")), ("privacy", L("Datenschutz", "Privacy")), ("general", L("Allgemein", "General")), ("about", L("Über Medium", "About Medium")) })
         {
-            var t = new Tap(Kit.T(name, 14.5, FontWeight.SemiBold), Look.Bare, null) { Height = 36, Corner = 10, Inset = new(13, 0), On = id == Topic };
-            t.Press = () => { Topic = id; foreach (var o in topics.Children.OfType<Tap>()) o.On = o == t; list.Jump(0); Show(); body.Appear(0.3, 14); };
+            var t = new Tap(Kit.T(name, 14.5, FontWeight.SemiBold), Look.Bare, null) { Height = 36, Corner = 10, Inset = new(13, 0), On = id == Topic, Tag = id };
+            t.Press = () => { seek.Text = ""; Topic = id; foreach (var o in topics.Children.OfType<Tap>()) o.On = o == t; list.Jump(0); Show(); body.Appear(0.3, 14); };
             topics.Children.Add(t);
         }
         Show();
+    }
+    /// <summary>One line of the settings, as the search finds it.</summary>
+    public sealed record Entry(string Topic, string Place, string Title, string? Detail);
+    private List<Entry>? index;
+    private List<Entry> hits = [];
+    private int chosen;
+    /// <summary>Other words people look for, in both languages. The rest is read from the pages themselves, so nothing can be forgotten.</summary>
+    private static readonly (string Title, string Words)[] also =
+    [
+        (L("Hintergrund", "Background"), "wallpaper bild picture"), (L("Textgröße", "Text size"), "schrift font groß large"), (L("Bewegung", "Motion"), "animation animationen reduce"),
+        (L("Ton beim Öffnen", "Opening sound"), "sound lautstärke volume stumm mute"), (L("Öffnen", "Opening"), "intro start animation"), (L("Hüllen und Discs", "Cases and discs"), "cover sticker design vinyl"),
+        (L("Steam-Familie", "Steam family"), "family sharing geliehen lent"), (L("Handy", "Phone"), "android app qr"), (L("Sprache", "Language"), "deutsch english german"), (L("Preise", "Prices"), "land country währung currency euro dollar"),
+        (L("Bei Angeboten Bescheid sagen", "Tell me about sales"), "wunschliste wishlist benachrichtigung notification rabatt discount"), (L("Neuigkeiten", "What’s New"), "changelog version"),
+        (L("Berichte an den Entwickler", "Reports to the developer"), "sentry absturz crash telemetrie telemetry daten data"), (L("Feedback und Probleme", "Feedback and problems"), "fehler melden bug report"),
+        (L("Wie Medium entsteht", "How Medium is made"), "ki ai claude"), (L("Spielbilder", "Game art"), "cache speicher storage"), (L("Daten von Medium", "Medium’s data"), "ordner folder logs"),
+        (L("Leistung", "Performance"), "fps boost schneller speed"), (L("Spielen", "Playing"), "controller gamepad tasten keys"), (L("Shops", "Stores"), "steam epic gog launcher konto account anmelden sign in"),
+    ];
+
+    /// <summary>Builds each topic once without showing it and reads its lines.</summary>
+    public List<Entry> Index()
+    {
+        var (was, all) = (Topic, new List<Entry>());
+        foreach (var t in topics.Children.OfType<Tap>())
+        {
+            Topic = (string)t.Tag!; var name = ((TextBlock)t.Content).Text ?? "";
+            all.Add(new(Topic, L("Einstellungen", "Settings"), name, null));
+            Show();
+            foreach (var l in Lines(body)) if (l.Title != "" && !all.Any(a => a.Topic == Topic && a.Title == l.Title)) all.Add(new(Topic, name, l.Title, l.Detail));
+        }
+        Topic = was;
+        return all;
+    }
+    private static IEnumerable<TwoSides> Lines(Control c) => c is TwoSides t ? [t] : c is Panel p ? p.Children.SelectMany(Lines) : c is Border { Child: { } i } ? Lines(i) : [];
+    /// <summary>Every typed word has to begin a word: first in the title, then in other words for it, last in its sentence.</summary>
+    public static List<Entry> Find(IEnumerable<Entry> all, string text)
+    {
+        static string[] Words(string s) => s.ToLowerInvariant().Split([' ', '-', '.', ',', ':', '(', ')', '/', '„', '“', '”'], StringSplitOptions.RemoveEmptyEntries);
+        var typed = Words(text); if (typed.Length == 0) return [];
+        bool Has(string words) { var w = Words(words); return typed.All(t => w.Any(x => x.StartsWith(t))); }
+        int Rank(Entry e) => Has(e.Title) ? 0 : Has(e.Title + " " + string.Join(" ", also.Where(a => a.Title == e.Title).Select(a => a.Words))) ? 1 : Has(e.Title + " " + e.Detail) ? 2 : 9;
+        return [.. all.Select(e => (Entry: e, Rank: Rank(e))).Where(x => x.Rank < 9).OrderBy(x => x.Rank).Select(x => x.Entry).Take(12)];
+    }
+    private bool Searching => !string.IsNullOrWhiteSpace(seek.Text);
+    private void Find()
+    {
+        foreach (var o in topics.Children.OfType<Tap>()) o.On = !Searching && (string)o.Tag! == Topic;
+        if (!Searching) { Show(); return; }
+        hits = Find(index ??= Index(), seek.Text!); chosen = 0;
+        list.Jump(0); Hits();
+    }
+    private void Hits()
+    {
+        body.Children.Clear(); body.Spacing = 2;
+        for (var i = 0; i < hits.Count; i++)
+        {
+            var e = hits[i];
+            var row = new Grid { ColumnDefinitions = new("*,Auto"), Children = { Kit.T(e.Title, 15, FontWeight.SemiBold), Kit.T(e.Place, 13, FontWeight.Medium, 0.6).With(t => Grid.SetColumn(t, 1)) } };
+            body.Children.Add(new Tap(row, Look.Bare, () => Open(e)) { Corner = 12, Inset = new(14, 12), On = i == chosen, Margin = new(-14, 0) });
+        }
+        if (hits.Count == 0) Add(Kit.T(L($"Keine Einstellung passt zu „{seek.Text!.Trim()}“.", $"No setting matches “{seek.Text!.Trim()}”."), 15, FontWeight.Medium, 0.7, true));
+    }
+    /// <summary>Goes to the setting and lights it up once.</summary>
+    private void Open(Entry e)
+    {
+        Topic = e.Topic; seek.Text = ""; Window.FocusManager?.ClearFocus();
+        foreach (var o in topics.Children.OfType<Tap>()) o.On = (string)o.Tag! == Topic;
+        list.Jump(0); Show();
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            if (Lines(body).FirstOrDefault(l => l.Title == e.Title) is not { } line || line.TranslatePoint(default, body) is not { } at) return;
+            list.Go(at.Y + 88 - list.Bounds.Height * 0.4);
+            Clock.Glide(0.25, t => line.Lit = t, async () => { await Task.Delay(1300); Clock.Glide(0.7, t => line.Lit = 1 - t); });
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+    public override bool Typed(Avalonia.Input.Key key)
+    {
+        if (!Searching) return false;
+        switch (key)
+        {
+            case Avalonia.Input.Key.Escape: seek.Text = ""; return true;
+            case Avalonia.Input.Key.Enter: if (chosen < hits.Count) Open(hits[chosen]); return true;
+            case Avalonia.Input.Key.Down or Avalonia.Input.Key.Up:
+                chosen = Math.Clamp(chosen + (key == Avalonia.Input.Key.Down ? 1 : -1), 0, Math.Max(0, hits.Count - 1));
+                foreach (var (t, i) in body.Children.OfType<Tap>().Select((t, i) => (t, i))) t.On = i == chosen;
+                return true;
+            default: return false;
+        }
     }
     private static void Set(Action change) { change(); Settings.Save(); }
     private void Add(params Control?[] all) { foreach (var c in all) if (c is not null) body.Children.Add(c); }
 
     private void Show(bool fresh = true)
     {
+        if (!fresh && Searching) return;
         var chosen = !fresh && KeyCursor.Current is { } now && body.IsVisualAncestorOf(now) ? body.GetVisualDescendants().OfType<Tap>().ToList().IndexOf(now) : -1;
         if (chosen >= 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && body.GetVisualDescendants().OfType<Tap>().ElementAtOrDefault(chosen) is { } same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
         body.Children.Clear(); body.Spacing = 20;
@@ -222,6 +318,7 @@ public sealed class SettingsPage : Page
             Discord.App == "" ? null : Kit.Line(L("Auf Discord zeigen, was du spielst", "Show what you play on Discord"), L("Name, Bild und Spielzeit, solange das Spiel läuft und Discord offen ist.", "Its name, picture and play time, while it runs and Discord is open."), Kit.Switch(S.DiscordStatus, on => { S.DiscordStatus = on; Settings.Save(false); Discord.Look(); })),
             Kit.Line(L("Big Picture mit Controller", "Big Picture with a controller"), L("Öffnet sich, sobald du einen Controller verbindest.", "Opens as soon as you connect a controller."), Kit.Switch(S.BigPictureOnPad, on => { S.BigPictureOnPad = on; Settings.Save(false); })),
             Kit.Line("Controller", Window.Pad.Connected ? L("Verbunden", "Connected") : L("Keiner verbunden. Xbox-Controller gehen sofort, andere über Steam.", "None connected. Xbox controllers work right away, others through Steam."), new Panel()),
+            Kit.Line(L("Vor leerem Controller warnen", "Warn about a low controller battery"), L("Windows meldet sich einmal, wenn der Akku fast leer ist, auch im Spiel.", "Windows tells you once when its battery is almost empty, also during a game."), Kit.Switch(S.TellBattery, on => { S.TellBattery = on; Settings.Save(false); })),
             Kit.Line(L("Handy", "Phone"), L("Mit der Medium-App für Android: Spiele starten, stöbern und das Handy als Controller benutzen.", "With the Medium app for Android: start games, browse, and use the phone as a controller."), Kit.Button(L("Verbinden", "Connect"), "qrcode", Look.Soft, () => Window.Show(new PhonePairing()), 13)));
         foreach (var p in PhoneLink.Now.Phones.ToList())
             Add(Kit.Line(p.Name, PhoneLink.Now.IsConnected(p) ? L("Verbunden", "Connected") : L("Gekoppelt", "Paired"), Kit.Button(L("Entfernen", "Remove"), null, Look.Soft, () => PhoneLink.Now.Forget(p), 13)));

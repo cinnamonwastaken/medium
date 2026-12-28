@@ -46,6 +46,8 @@ public static class Shots
         Console.WriteLine(FormattableString.Invariant($"{name}: page built in {built:0} ms, {beats.Count} beats, first at {beats.FirstOrDefault():0} ms, longest {string.Join(" ", gaps.OrderDescending().Take(4).Select(g => g.ToString("0")))} ms (the first at beat {Array.IndexOf(gaps, gaps.DefaultIfEmpty().Max()) + 1}); compiled {System.Runtime.JitInfo.GetCompiledMethodCount() - made} methods in {(System.Runtime.JitInfo.GetCompilationTime() - spent).TotalMilliseconds:0} ms, swept {GC.CollectionCount(0) - swept}; start {string.Join(" ", gaps.Take(9).Select(g => g.ToString("0")))}"));
     }
 
+    /// <summary>What Steam's account answers in a picture: `answers folder` reads QueryFiles.json and so on from there.</summary>
+    public static Func<string, System.Text.Json.Nodes.JsonNode?>? Answer { get; private set; }
     public static bool Wanted(string[] args) => args is ["--shots", _, _];
     public static int Run(string[] args)
     {
@@ -146,6 +148,9 @@ public static class Shots
                 case "letter": w.Show(new LetterDialog(rest == "first" ? NewsDialog.Come : null)); break;
                 case "people": w.Show(new Dialog(null, Letter.Thanks(), 640, ("Done", null))); break;
                 case "news": Settings.Now.LetterRead = true; Settings.Now.SeenNews = rest; NewsDialog.Come(); break;
+                case "answers": Settings.Now.SteamId ??= "1"; if (Settings.Now.SteamId == "") Settings.Now.SteamId = "1"; Answer = m => System.IO.File.Exists($"{rest}/{m.Split('/')[^1]}.json") ? Json.Parse(System.IO.File.ReadAllBytes($"{rest}/{m.Split('/')[^1]}.json")) : null; break;
+                case "workshop": w.Show(new WorkshopDialog(w.Page!.Subject!, rest == "" ? null : Workshop.Parse(Answer!("QueryFiles")).Items[int.Parse(rest)])); break;
+                case "menu": GameMenu.Show(w.Page!.Subject!); break;
                 case "reports": w.Show(new ReportQuestion()); break;
                 case "face": w.Show(new Designer(Library.Now[rest]!, side: Designer.Side.Front)); break;
                 case "notice": Console.WriteLine($"notice: {Notice.Tell([.. (await SteamShop.Items([.. rest.Split(' ').Select(int.Parse)]) ?? [])])}"); break;
@@ -171,6 +176,7 @@ public static class Shots
                     t.RaiseEvent(new PointerReleasedEventArgs(t, mouse, w, b, at + 20, new(RawInputModifiers.None, PointerUpdateKind.LeftButtonReleased), KeyModifiers.None, MouseButton.Left)); break;
                 }
                 case "sticker": Console.WriteLine($"sticker: {StickerBook.Add(rest)}"); break;
+                case "type": { var box = (w.Front as Visual ?? w.Page!).GetVisualDescendants().OfType<TextBox>().First(); box.Focus(); box.Text = rest; break; }
                 case "stickers": Console.WriteLine($"stickers: {string.Join(" | ", Settings.Now.Stickers.Select(p => p.Key + " " + p.Value))}"); break;
                 case "key": { var s = rest.Split(' '); for (var n = s.Length > 1 ? int.Parse(s[1]) : 1; n > 0; n--) { w.Keys(w, new KeyEventArgs { Key = Enum.Parse<Key>(s[0]) }); await Task.Delay(60); } break; }
                 case "press":

@@ -97,7 +97,7 @@ public sealed record ShopItem
     public Game Game => new() { Id = $"steam:{Id}", Name = Name, Store = Store.Steam, SteamId = Id, Owned = false, Link = $"steam://rungameid/{Id}" };
 }
 
-public sealed record Details(string About, string[] Genres, (string Small, string Full)[] Shots, string Released, string[] Developers);
+public sealed record Details(string About, string[] Genres, (string Small, string Full)[] Shots, string Released, string[] Developers, bool Workshop = false);
 public sealed record NewsItem(string Id, string Title, DateTime Date, bool Patch, string Text, string Link);
 public sealed record Achievement(string Name, string Detail, string? Icon, double Share, bool Unlocked, DateTime? When);
 
@@ -232,7 +232,9 @@ public static partial class SteamShop
         return new Details(WebUtility.HtmlDecode(Markup().Replace(d.At("short_description").Str() ?? "", "")),
             [.. d.At("genres").List().Select(g => g.At("description").Str() ?? "").Where(g => g != "")],
             [.. d.At("screenshots").List().Select(s => (s.At("path_thumbnail").Str() ?? "", s.At("path_full").Str() ?? "")).Where(s => Web.Https(s.Item1) && Web.Https(s.Item2))],
-            d.At("release_date", "date").Str() ?? "", [.. d.At("developers").List().Select(x => x.Str() ?? "")]);
+            d.At("release_date", "date").Str() ?? "", [.. d.At("developers").List().Select(x => x.Str() ?? "")],
+            // Steam names it the same in every language.
+            d.At("categories").List().Any(c => c.At("description").Str()?.Contains("Workshop", StringComparison.OrdinalIgnoreCase) == true));
     }
 
     public static Task<NewsItem[]?> News(int id) => Kept($"news {id}", async () =>

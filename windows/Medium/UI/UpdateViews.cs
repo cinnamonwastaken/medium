@@ -191,8 +191,8 @@ public sealed class InstallOffer() : Dialog(L("Medium installieren?", "Install M
 /// <summary>What Medium may report, each kind with a yes of its own.</summary>
 public sealed class ReportChoice
 {
-    public bool Crashes = Settings.Now.CrashReports == true, Problems = Settings.Now.ReportProblems, Names = Settings.Now.ReportNames, Number = Settings.Now.ReportNumbered;
-    public bool None => !Crashes && !Problems && !Names && !Number;
+    public bool Crashes = Settings.Now.CrashReports == true, Problems = Settings.Now.ReportProblems, Names = Settings.Now.ReportNames, Number = Settings.Now.ReportNumbered, Speed = Settings.Now.ReportSpeed;
+    public bool None => !Crashes && !Problems && !Names && !Number && !Speed;
     /// <summary>What holds whatever is chosen. The same words stand in CrashReportViews.swift, android's ReportViews.kt and PRIVACY.md.</summary>
     private static (string Icon, string Text)[] Facts =>
     [
@@ -203,8 +203,8 @@ public sealed class ReportChoice
     public const double Width = 640;
     public static string Name => L("Darf Medium Fehlerberichte senden?", "May Medium send error reports?");
     public static string Sentry => L("Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet.", "They help the developer fix what breaks.\nNothing is sent without your consent.");
-    private (bool, bool, bool, bool) Now => (Crashes, Problems, Names, Number);
-    private void Set(bool all) => Crashes = Problems = Names = Number = all;
+    private (bool, bool, bool, bool, bool) Now => (Crashes, Problems, Names, Number, Speed);
+    private void Set(bool all) => Crashes = Problems = Names = Number = Speed = all;
 
     /// <summary>The whole pop-up: the two answers for everything first, then each kind by itself, and on wish what a report looks like.</summary>
     /// <param name="answer">true and false for everything, null for what was chosen by hand.</param>
@@ -235,12 +235,12 @@ public sealed class ReportChoice
         void Example()
         {
             example.Children.Clear();
-            var box = new Border { Background = new SolidColorBrush(Color.FromArgb(71, 0, 0, 0)), CornerRadius = new(18), Child = new ScrollViewer { MaxHeight = 260, Content = Lines(Medium.Reports.Example(Crashes, Problems, Names, Number)).Margin(18, 16, 18, 16) } };
+            var box = new Border { Background = new SolidColorBrush(Color.FromArgb(71, 0, 0, 0)), CornerRadius = new(18), Child = new ScrollViewer { MaxHeight = 260, Content = Lines(Medium.Reports.Example(Crashes, Problems, Names, Number, Speed)).Margin(18, 16, 18, 16) } };
             example.Children.Add(Kit.Col(12, Kit.T(L("Das ist alles, was beim Entwickler ankommt, hier von deinem PC. Nur was passiert ist, ist ausgedacht.", "This is all the developer receives, here from your PC. Only what happened is made up."), 13.5, FontWeight.Normal, 0.7, true), box,
                 Kit.T(L("Beim Senden sieht Sentry technisch bedingt deine IP-Adresse. Sie steht nicht im Bericht.", "For technical reasons, Sentry sees your IP address while sending. It is not in the report."), 13.5, FontWeight.Normal, 0.7, true)));
         }
-        // Yes and no look the same: nobody is to be led to a yes.
-        Tap Both(string name, bool all) { var b = Kit.Button(name, null, Look.Soft, () => { if (answer is not null) answer(all); else { Set(all); Fill(); Turn(changed); } }, 14); b.Height = 42; b.HorizontalAlignment = HorizontalAlignment.Stretch; return b; }
+        // Yes is the white one (owner's wish); no is as large, beside it, and just as quick.
+        Tap Both(string name, bool all) { var b = Kit.Button(name, null, all ? Look.White : Look.Soft, () => { if (answer is not null) answer(all); else { Set(all); Fill(); Turn(changed); } }, 14); b.Height = 42; b.HorizontalAlignment = HorizontalAlignment.Stretch; return b; }
         var yes = Both(L("Alles erlauben", "Allow All"), true); var no = Both(L("Nicht erlauben", "Don’t Allow"), false); Grid.SetColumn(no, 2);
         col.Children.Add(new Grid { ColumnDefinitions = new("*,12,*"), Children = { yes, no } });
         col.Children.Add(Kit.T(L("Oder wähle selbst", "Or choose yourself"), 17, FontWeight.SemiBold).Margin(0, 8, 0, 0));
@@ -270,6 +270,7 @@ public sealed class ReportChoice
             var s = Settings.Now; var all = new List<string>();
             if (s.CrashReports == true) all.Add(L("Abstürze von Medium", "Crashes of Medium"));
             if (s.ReportProblems) all.Add(L("Spiele und Updates, die scheitern", "Games and updates that fail"));
+            if (s.ReportSpeed) all.Add(L("Wie lange etwas dauert", "How long things take"));
             if (s.ReportNames) all.Add(L("Name des Spiels", "Name of the game"));
             if (s.ReportNumbered) all.Add(L("Zufällige Nummer", "Random number"));
             return all.Count == 0 ? L("Aus. Medium schickt nichts.", "Off. Medium sends nothing.") : string.Join(", ", all);
@@ -278,12 +279,13 @@ public sealed class ReportChoice
     private StackPanel Rows(Action? changed = null) => Kit.Col(10,
         Kit.Line(L("Abstürze von Medium", "Crashes of Medium"), L("Der Fehler, die Stelle und welcher PC es ist.", "The error, where it happened and which PC."), Kit.Switch(Crashes, on => { Crashes = on; changed?.Invoke(); })),
         Kit.Line(L("Spiele und Updates, die scheitern", "Games and updates that fail"), L("Dazu Fehlermeldung, Shop, Strom und Bildschirme.", "Adds the error message, store, power and displays."), Kit.Switch(Problems, on => { Problems = on; changed?.Invoke(); })),
+        Kit.Line(L("Wie lange etwas dauert", "How long things take"), L("Medium öffnen, ein Spiel starten, langsame Seiten.", "Opening Medium, starting a game, slow pages."), Kit.Switch(Speed, on => { Speed = on; changed?.Invoke(); })),
         Kit.Line(L("Name des Spiels", "Name of the game"), L("Nur bei Spielen von Steam.", "Only for games from Steam."), Kit.Switch(Names, on => { Names = on; changed?.Invoke(); })),
         Kit.Line(L("Zufällige Nummer", "Random number"), L("Zeigt, welche Berichte zusammengehören.", "Shows which reports belong together."), Kit.Switch(Number, on => { Number = on; changed?.Invoke(); })));
-    public ReportChoice All() { Crashes = Problems = Names = Number = true; return this; }
+    public ReportChoice All() { Crashes = Problems = Names = Number = Speed = true; return this; }
     public void Save(bool answered = true)
     {
-        var s = Settings.Now; s.CrashReports = Crashes; s.ReportProblems = Problems; s.ReportNames = Names; s.ReportNumbered = Number;
+        var s = Settings.Now; s.CrashReports = Crashes; s.ReportProblems = Problems; s.ReportNames = Names; s.ReportNumbered = Number; s.ReportSpeed = Speed;
         Reports.Chosen(answered);
     }
 }
@@ -400,41 +402,72 @@ public sealed class TroubleOffer : Dialog
     }
 }
 
-/// <summary>The user says what is wrong. Goes out with the press, whatever else is switched off.</summary>
+/// <summary>An idea, praise or a problem, in the user's own words. Goes out with the press, whatever else is switched off.</summary>
 public sealed class ProblemDialog : Dialog
 {
-    private sealed class Said { public string Topic = ""; public readonly TextBox Words = Kit.Field("", 14); public readonly TextBlock With = Kit.T("", 13.5, FontWeight.Normal, 0.62, true); }
-    public ProblemDialog(Game? game) : this(game, new()) { }
-    private ProblemDialog(Game? game, Said s) : base(game is null ? L("Feedback und Probleme", "Feedback and problems") : L("Problem melden", "Report a problem"), Inner(game, s), 560,
-        (L("Senden", "Send"), () => Send(game, s)), (L("Abbrechen", "Cancel"), null)) { }
-    private static void Send(Game? game, Said s)
+    private sealed class Said { public string Topic = ""; public Action? Close; public readonly TextBox Words = Kit.Field("", 15); }
+    private static readonly string[] problems = ["look", "engine", "stuck", "controls", "other"];
+    public ProblemDialog(Game? game, string topic = "") : this(game, new Said { Topic = topic }) { }
+    private ProblemDialog(Game? game, Said s) : base(game is null ? "Feedback" : L("Problem melden", "Report a problem"), Inner(game, s), 580)
     {
-        var words = s.Words.Text ?? "";
-        // Nothing was written: an opinion without words says nothing.
-        if (Reports.Opinion(s.Topic) && words.Trim() == "") { MainWindow.Now.Show(new ProblemDialog(game, new Said { Topic = s.Topic })); return; }
-        Reports.ByHand(s.Topic, words, game);
-        MainWindow.Now.Say(L("Danke", "Thank you"), Reports.Opinion(s.Topic) ? L("Dein Feedback ist unterwegs.", "Your feedback is on its way.") : L("Dein Bericht ist unterwegs.", "Your report is on its way."));
+        s.Close = Leave;
+        Loses = () => string.IsNullOrWhiteSpace(s.Words.Text) ? null : (L("Text verwerfen?", "Discard your text?"), L("Was du geschrieben hast, ist dann weg.", "What you wrote will be gone."));
+        AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => s.Words.Focus());
     }
     private static Control Inner(Game? game, Said s)
     {
-        s.Words.MaxLength = 1000; if (s.Topic == "") s.Topic = game is null ? "idea" : "start";
+        if (s.Topic == "") s.Topic = game is null ? "idea" : "start";
+        s.Words.MaxLength = 1000; s.Words.AcceptsReturn = true; s.Words.TextWrapping = TextWrapping.Wrap; s.Words.Height = 132; s.Words.FontWeight = FontWeight.Medium; s.Words.VerticalContentAlignment = VerticalAlignment.Top;
+        var with = Kit.T("", 13, FontWeight.Normal, 0.62, true); var more = Kit.T("", 13, FontWeight.Normal, 0.62, true); more.IsVisible = false;
+        var kinds = new Grid { ColumnDefinitions = new("*,10,*,10,*") }; var parts = new Panel(); var tiles = new List<(string Kind, Tap Tap)>();
+        Tap which = null!, send = null!;
+        var last = problems.Contains(s.Topic) ? s.Topic : problems[0];
+        bool Ready() => !Reports.Opinion(s.Topic) || !string.IsNullOrWhiteSpace(s.Words.Text);
         void Turn(string topic)
         {
-            s.Topic = topic;
+            s.Topic = topic; var opinion = Reports.Opinion(topic);
+            foreach (var (kind, tap) in tiles) tap.On = kind == topic || kind == "problem" && !opinion;
+            parts.IsVisible = game is not null || !opinion;
             s.Words.Watermark = topic switch { "idea" => L("Was wünschst du dir?", "What would you like?"), "good" => L("Was gefällt dir?", "What do you like?"), _ => L("Was ist passiert? (freiwillig)", "What happened? (optional)") };
-            s.With.Text = Reports.Opinion(topic) ? L("Mit dabei: nur deine Worte, Mediums Version und die von Windows.\nSchreib keine Namen oder Passwörter dazu.", "Included: only your words, Medium’s version and the version of Windows.\nDon’t add names or passwords.")
-                : game is { Store: Store.Steam } ? L("Mit dabei: der Name des Spiels, Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: the game’s name, Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords.")
-                : L("Mit dabei: Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.\nSchreib keine Namen oder Passwörter dazu.", "Included: Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.\nDon’t add names or passwords.");
+            with.Text = opinion ? L("Nur deine Worte und die Versionen von Medium und Windows gehen mit.", "Only your words and the versions of Medium and Windows go along.")
+                : game is { Store: Store.Steam } ? L("Der Name des Spiels und technische Angaben gehen mit.", "The game’s name and technical details go along.") : L("Technische Angaben gehen mit.", "Technical details go along.");
+            with.Text += "\n" + L("Bitte keine Namen oder Passwörter.", "Please no names or passwords.");
+            more.Text = L("Mediums Version, letzte Schritte und Einstellungen, Windows, Grafikchip mit Treiber, Prozessor, Arbeitsspeicher und freier Speicherplatz.", "Medium’s version, last steps and settings, Windows, graphics chip and driver, processor, memory and free storage.");
+            which.IsVisible = !opinion; if (opinion) more.IsVisible = false;
+            send.Opacity = Ready() ? 1 : 0.4;
         }
+        Tap Tile(string kind, string icon, string name)
+        {
+            var inside = Kit.Col(9, new Icon(icon, 26) { HorizontalAlignment = HorizontalAlignment.Center }, Kit.T(name, 14.5, FontWeight.SemiBold).With(t => t.HorizontalAlignment = HorizontalAlignment.Center)); inside.VerticalAlignment = VerticalAlignment.Center;
+            var t = new Tap(inside, Look.Bare, () => { if (kind != "problem") Turn(kind); else if (Reports.Opinion(s.Topic)) Turn(last); s.Words.Focus(); }) { Height = 88, Corner = 16 };
+            Grid.SetColumn(t, tiles.Count * 2); tiles.Add((kind, t)); return t;
+        }
+        void Part(string topic) { last = topic; Turn(topic); s.Words.Focus(); }
+        which = new Tap(Kit.T(L("Welche?", "Which ones?"), 13, FontWeight.SemiBold), Look.Bare, () => more.IsVisible = !more.IsVisible) { Corner = 8, Inset = new(8, 3), Margin = new(-8, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        send = Kit.Button(L("Senden", "Send"), null, Look.White, () =>
+        {
+            if (!Ready()) { s.Words.Focus(); return; }
+            var opinion = Reports.Opinion(s.Topic);
+            Reports.ByHand(s.Topic, s.Words.Text ?? "", game); s.Close?.Invoke();
+            MainWindow.Now.Say(L("Danke", "Thank you"), opinion ? L("Dein Feedback ist unterwegs.", "Your feedback is on its way.") : L("Dein Bericht ist unterwegs.", "Your report is on its way."));
+        }, 13);
+        send.Height = 38;
+        if (game is null)
+        {
+            kinds.Children.Add(Tile("idea", "sparkles", L("Idee", "Idea"))); kinds.Children.Add(Tile("good", "heart", L("Lob", "Praise"))); kinds.Children.Add(Tile("problem", "flag", L("Problem", "Problem")));
+            parts.Children.Add(Kit.Choice<string>([("look", L("Aussehen", "Looks")), ("engine", L("Spiele", "Games")), ("stuck", L("Absturz", "Crash")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], last, Part));
+        }
+        else parts.Children.Add(Kit.Choice<string>([("start", L("Startet nicht", "Won’t start")), ("stutter", L("Ruckelt", "Stutters")), ("picture", L("Bild", "Picture")), ("sound", L("Ton", "Sound")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, Part));
+        s.Words.TextChanged += (_, _) => send.Opacity = Ready() ? 1 : 0.4;
         Turn(s.Topic);
-        return Kit.Col(16, game is not null ? null : Kit.T(L("Medium ist noch eine Beta. Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Ich sehe es mir so bald wie möglich an.", "Medium is still a beta. Tell me what’s missing, what you like or what doesn’t work. I’ll look at it as soon as I can."), 15, FontWeight.Normal, 0.8, true),
-            game is null ? Kit.Choice<string>([("idea", L("Idee", "Idea")), ("good", L("Lob", "Praise")), ("look", L("Sieht falsch aus", "Looks wrong")), ("engine", L("Spiele", "Games")), ("stuck", L("Hängt oder stürzt ab", "Hangs or crashes")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, Turn) :
-            Kit.Choice<string>([("start", L("Startet nicht", "Won’t start")), ("stutter", L("Ruckelt", "Stutters")), ("picture", L("Bild", "Picture")), ("sound", L("Ton", "Sound")), ("controls", L("Steuerung", "Controls")), ("other", L("Anderes", "Other"))], s.Topic, Turn),
-            new Border { Background = Kit.White(0.08), CornerRadius = new(10), Padding = new(14, 6), Child = s.Words },
-            s.With,
-            // One way only: whoever wants an answer writes in public.
-            game is not null ? null : Kit.Row(10, Kit.Button(L("Auf GitHub schreiben", "Write on GitHub"), "globe", Look.Soft, () => Opener.Open("https://github.com/cinnamonwastaken/medium/issues"), 13)),
-            game is not null ? null : Kit.T(L("Dort kann ich dir antworten. Dafür brauchst du ein Konto bei GitHub.", "I can answer you there. You need a GitHub account for that."), 13.5, FontWeight.Normal, 0.62, true));
+        Tap Soft(string name, string? icon, Action act) { var b = Kit.Button(name, icon, Look.Soft, act, 13.5); b.Height = 38; return b; }
+        // One way only: whoever wants an answer writes in public.
+        var github = game is null ? Soft(L("Auf GitHub schreiben", "Write on GitHub"), "globe", () => Opener.Open("https://github.com/cinnamonwastaken/medium/issues")) : null;
+        if (github is not null) ToolTip.SetTip(github, L("Dort kann ich dir antworten. Dafür brauchst du ein Konto bei GitHub.", "I can answer you there. You need a GitHub account for that."));
+        var end = Kit.Row(10, github, Soft(L("Abbrechen", "Cancel"), null, () => s.Close?.Invoke()), send); end.HorizontalAlignment = HorizontalAlignment.Right;
+        return Kit.Col(14, game is null ? kinds : Kit.T(game.Name, 14.5, FontWeight.Medium, 0.7, true), parts,
+            new Border { Background = Kit.White(0.1), CornerRadius = new(14), Padding = new(14, 10, 10, 10), Child = s.Words },
+            Kit.Col(3, with, which, more), end);
     }
 }
 

@@ -119,12 +119,11 @@ struct ReportPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // Yes and no look the same: nobody is to be led to a yes.
+            // Yes is the white one (owner's wish); no is as large, beside it, and just as quick.
             HStack(spacing: 12) {
-                Button { answer(Set(ReportKind.allCases)) } label: { Text("Alles erlauben") }
-                Button { answer([]) } label: { Text("Nicht erlauben") }
+                Button { answer(Set(ReportKind.allCases)) } label: { Text("Alles erlauben") }.buttonStyle(PrimaryCapsuleButtonStyle(wide: true))
+                Button { answer([]) } label: { Text("Nicht erlauben") }.buttonStyle(SoftButtonStyle(wide: true))
             }
-            .buttonStyle(SoftButtonStyle(wide: true))
             Text("Oder wähle selbst").font(.ui(17, .semibold)).accessibilityAddTraits(.isHeader).padding(.top, 8)
             ForEach(ReportKind.allCases) { k in
                 SettingsToggle(title: k.title, text: k.text, isOn: Binding { chosen.contains(k) } set: { if $0 { chosen.insert(k) } else { chosen.remove(k) } })
@@ -275,38 +274,92 @@ struct ProblemSheet: View {
     @Environment(\.dismiss) private var dismiss
     var game: Game?
     @State var topic: Reports.Topic?
+    /// The part of Medium a problem is about, kept while an idea or praise is chosen.
+    @State private var part = Reports.Topic.look
     @State private var words = ""
     @State private var sent = false
+    @State private var lists = false
+    @FocusState private var writing: Bool
+
+    init(game: Game? = nil, topic: Reports.Topic? = nil) { self.game = game; _topic = State(initialValue: topic ?? (game == nil ? .idea : .start)) }
 
     var body: some View {
-        SheetFrame(game == nil ? L("Feedback und Probleme") : L("Problem melden"), subtitle: sent ? nil : game?.name ?? L("Medium ist noch eine Beta. Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Ich sehe es mir so bald wie möglich an."), width: 560) {
+        SheetFrame(game == nil ? "Feedback" : L("Problem melden"), subtitle: sent ? nil : game?.name, width: 580) {
             if sent {
                 Text(opinion ? "Danke für dein Feedback." : "Danke, dein Bericht ist unterwegs.").font(.ui(17, .semibold)).frame(maxWidth: .infinity, minHeight: 120, alignment: .center)
             } else {
-                VStack(alignment: .leading, spacing: 18) {
-                    Choices(options: game == nil ? Reports.Topic.medium : Reports.Topic.game, arrangement: .list, single: true, title: \.title) { topic == $0 } pick: { t, _ in topic = t }
-                        .padding(.leading, -18)
-                    PlainTextField(title: asks, prompt: opinion ? asks : L("Was ist passiert? (freiwillig)"), text: $words)
-                    Text(opinion ? L("Mit dabei: nur deine Worte, Mediums Version und die von macOS.\nSchreib keine Namen oder Passwörter dazu.") : game?.steamAppID != nil
-                         ? L("Mit dabei: der Name des Spiels, seine Einstellungen und letzten Messwerte, Fehlerzeilen aus seinem Protokoll, Mediums letzte Schritte und Einstellungen, welcher Mac es ist, freier Speicherplatz und die Version von Wine.\nSchreib keine Namen oder Passwörter dazu.")
-                         : L("Mit dabei: Einstellungen, letzte Messwerte, Fehlerzeilen aus dem Protokoll, Mediums letzte Schritte, welcher Mac es ist, freier Speicherplatz und die Version von Wine.\nSchreib keine Namen oder Passwörter dazu."))
-                        .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 16) {
+                    if game == nil {
+                        HStack(spacing: 10) {
+                            tile(L("Idee"), "sparkles", topic == .idea) { topic = .idea }
+                            tile(L("Lob"), "heart", topic == .good) { topic = .good }
+                            tile(L("Problem"), "flag", !opinion) { if opinion { topic = part } }
+                        }
+                    }
+                    if game != nil || !opinion {
+                        ChoiceChips(selection: Binding { topic ?? .other } set: { topic = $0; part = $0; writing = true },
+                                    choices: (game == nil ? Reports.Topic.medium : Reports.Topic.game).filter { !$0.isOpinion }.map { ($0, $0.word) })
+                            .transition(.opacity)
+                    }
+                    TextEditor(text: $words)
+                        .font(.ui(16)).scrollContentBackground(.hidden).scrollIndicators(.never).focused($writing)
+                        .accessibilityLabel(asks)
+                        .padding(.horizontal, 11).padding(.vertical, 13).frame(height: 150)
+                        .overlay(alignment: .topLeading) {
+                            if words.isEmpty { Text(asks).font(.ui(16)).foregroundStyle(QuietStyle()).padding(.horizontal, 16).padding(.vertical, 13).allowsHitTesting(false).accessibilityHidden(true) }
+                        }
+                        .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(along + "\n" + L("Bitte keine Namen oder Passwörter.")).fixedSize(horizontal: false, vertical: true)
+                        if !opinion {
+                            Button { withAnimation(.smooth(duration: 0.25)) { lists.toggle() } } label: { Text("Welche?").font(.ui(14, .semibold)).foregroundStyle(.white).contentShape(Rectangle()) }
+                                .buttonStyle(.plain).accessibilityValue(lists ? L("Geöffnet") : L("Geschlossen"))
+                            if lists { Text(all).fixedSize(horizontal: false, vertical: true).transition(.opacity) }
+                        }
+                    }
+                    .font(.ui(14)).foregroundStyle(QuietStyle())
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .animation(.smooth(duration: 0.25), value: topic)
             }
         } footer: {
             if sent { Button("Fertig") { dismiss() }.buttonStyle(PrimaryCapsuleButtonStyle()) }
             else {
                 // One way only: whoever wants an answer writes in public.
-                if game == nil { Button("Auf GitHub schreiben") { NSWorkspace.shared.open(URL(string: "https://github.com/cinnamonwastaken/medium/issues")!) }.buttonStyle(SoftButtonStyle()).help("Dort kann ich dir antworten. Dafür brauchst du ein Konto bei GitHub.") }
-                Button(opinion ? "Feedback senden" : "Bericht senden", action: send).buttonStyle(PrimaryCapsuleButtonStyle())
+                if game == nil {
+                    Button { NSWorkspace.shared.open(URL(string: "https://github.com/cinnamonwastaken/medium/issues")!) } label: { Label("Auf GitHub schreiben", icon: "globe") }
+                        .buttonStyle(SoftButtonStyle()).help("Dort kann ich dir antworten. Dafür brauchst du ein Konto bei GitHub.")
+                    Spacer()
+                }
+                Button("Senden", action: send).buttonStyle(PrimaryCapsuleButtonStyle())
                     .disabled(topic == nil || opinion && words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
+        .asksBeforeLeaving(!sent && !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, L("Text verwerfen?"), L("Was du geschrieben hast, ist dann weg."))
+        .onAppear { writing = true }
+    }
+
+    private func tile(_ title: String, _ icon: String, _ on: Bool, _ act: @escaping () -> Void) -> some View {
+        Button { Haptics.tick(); act(); writing = true } label: {
+            VStack(spacing: 9) { Icon(icon).font(.ui(24)); Text(title).font(.ui(15, .semibold)) }
+                .foregroundStyle(.white.opacity(on ? 1 : 0.7))
+                .frame(maxWidth: .infinity).frame(height: 92)
+                .background(.white.opacity(on ? 0.2 : 0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .contentShape(Rectangle())
+                .keyStop(corner: 16, look: .soft)
+        }
+        .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var opinion: Bool { topic?.isOpinion == true }
-    private var asks: String { switch topic { case .idea: L("Was wünschst du dir?"); case .good: L("Was gefällt dir?"); default: L("Was ist passiert?") } }
+    private var asks: String { switch topic { case .idea: L("Was wünschst du dir?"); case .good: L("Was gefällt dir?"); default: L("Was ist passiert? (freiwillig)") } }
+    private var along: String {
+        opinion ? L("Nur deine Worte und die Versionen von Medium und macOS gehen mit.")
+            : game?.steamAppID != nil ? L("Der Name des Spiels und technische Angaben gehen mit.") : L("Technische Angaben gehen mit.")
+    }
+    private var all: String {
+        L("Einstellungen, letzte Messwerte, Fehlerzeilen aus dem Protokoll, Mediums letzte Schritte, welcher Mac es ist, freier Speicherplatz und die Version von Wine.")
+    }
 
     private func send() {
         guard let topic, !sent else { return }

@@ -239,6 +239,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     protected void onDestroy()
     {
         super.onDestroy();
+        app.medium.companion.Timing.INSTANCE.forget();
         if (!ending && glass != null) end();  // no window, no game; also while it was still being prepared
     }
 
@@ -300,6 +301,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     private void watchFrames()
     {
         long count = frames.getLong( 8 ), now = System.nanoTime();
+        if (count > 3) app.medium.companion.Timing.INSTANCE.runs( true ); else if (dialog( now )) app.medium.companion.Timing.INSTANCE.forget();  // a question waits for the player
         if (count > 3 || dialog( now )) { shown = true; glass.setWaiting( null ); }
         if (seenAt != 0) glass.setFrames( Math.round( (count - seen) * 1e9 / (now - seenAt) ) + " fps" );
         seen = count; seenAt = now;
@@ -358,6 +360,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     {
         try
         {
+            app.medium.companion.Timing.INSTANCE.starts();
             stopWine();  // what a game window left behind that Android took away
             Map<String,String> env = environment( this );
             Rect screen = getWindowManager().getCurrentWindowMetrics().getBounds();
@@ -393,6 +396,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             wine.directory( folder( program ));  // an app starts in "/", which it may not read
             wine.environment().putAll( env );  // Java hands on a copy made before setenv
             process = wine.start();
+            app.medium.companion.Timing.INSTANCE.windowsIsUp();
             began = System.currentTimeMillis();
             app.medium.companion.Step.Companion.note( app.medium.companion.Step.Starts );
             playing = true;

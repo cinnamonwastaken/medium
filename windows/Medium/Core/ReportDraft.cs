@@ -90,7 +90,7 @@ public sealed record Draft(string What, Game? Game, Dictionary<string, string> T
     public IEnumerable<(string Name, string Text)> Lines()
     {
         yield return (L("Was", "What"), What);
-        (string, string)[] names = [("error", L("Meldung", "Message")), ("places", L("Stelle im Programm", "Place in the program")), ("code", L("Fehlercode", "Error code")), ("app", L("Spiel", "Game")), ("steam", L("Steam-Nummer", "Steam number")), ("store", L("Shop", "Store")),
+        (string, string)[] names = [("error", L("Meldung", "Message")), ("times", L("Zeiten", "Times")), ("places", L("Stelle im Programm", "Place in the program")), ("code", L("Fehlercode", "Error code")), ("app", L("Spiel", "Game")), ("steam", L("Steam-Nummer", "Steam number")), ("store", L("Shop", "Store")),
             ("steps", L("Letzte Schritte", "Last steps")), ("gpu", L("Grafikchip", "Graphics chip")), ("driver", L("Grafiktreiber", "Graphics driver")), ("cpu", L("Prozessor", "Processor")), ("ram", L("Arbeitsspeicher", "Memory")), ("free", L("Freier Speicherplatz", "Free storage")), ("used", L("Mediums Speicher", "Medium’s memory")), ("after", L("Medium offen seit", "Medium open for")), ("screens", L("Bildschirme", "Displays")), ("power", L("Strom", "Power")), ("settings", L("Einstellungen", "Settings"))];
         foreach (var (key, name) in names)
             if (Tags.TryGetValue(key, out var v)) yield return (name, v);

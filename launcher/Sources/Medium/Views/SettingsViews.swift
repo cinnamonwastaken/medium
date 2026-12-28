@@ -47,6 +47,15 @@ struct SettingsPageView: View {
     /// Until the settings close.
     @State private var parentHere = false
     @Namespace private var space
+    @State private var text = ""
+    @State private var index = SearchIndex<SettingEntry>()
+    @State private var chosen = 0
+
+    private var isSearching: Bool { !SearchName(text).isEmpty }
+    private func pick(_ by: Int) { chosen = min(max(chosen + by, 0), max(hits.count - 1, 0)) }
+    private func openChosen() { if hits.indices.contains(chosen) { open(hits[chosen]) } }
+    private var hits: [SettingEntry] { let t = SearchName(text); return t.isEmpty ? [] : index.find(t, limit: 12) }
+    private func open(_ s: SettingEntry) { text = ""; focused = true; nav.open(setting: s) }
 
     private var topic: SettingsPage { (nav.settingsPage ?? .performance).topic }
 
@@ -56,19 +65,24 @@ struct SettingsPageView: View {
         let hasKeys = KeyInput.shared.leads && !KeyInput.shared.onControl
         HStack(alignment: .top, spacing: 60) {
             VStack(alignment: .leading, spacing: 16) {
+                SettingsField(text: $text, move: pick,
+                              open: openChosen, leave: { text = ""; focused = true })
+                    .padding(.bottom, 2)
                 ForEach(SettingsPage.groups, id: \.self) { group in
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(group) { p in
-                            TopicWord(title: p.title, problem: problem(p), selected: p == topic, hasKeys: hasKeys, space: space) { show(p) }
+                            TopicWord(title: p.title, problem: problem(p), selected: p == topic && !isSearching, hasKeys: hasKeys, space: space) { text = ""; show(p) }
                         }
                     }
                 }
             }
             .frame(width: 212, alignment: .leading)
-            .padding(.top, 17)   // its first word level with the title
+            .padding(.top, 17)   // the field level with the title
             ZStack {
+                if !SearchName(text).isEmpty { SettingsHits(hits: hits, chosen: chosen, text: text, open: open).transition(.opacity) } else {
                 SettingsTopic(page: topic, asksParents: store.family.isOn && !parentHere && topic.isForParents) { withAnimation(.smooth(duration: 0.3)) { parentHere = true } }
                     .id(topic).transition(.opacity)
+                }
             }
             .frame(maxWidth: 700, maxHeight: .infinity)
         }
@@ -76,10 +90,13 @@ struct SettingsPageView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .focusable().focusEffectDisabled()
         .focused($focused)
-        .onAppear { focused = true }
-        .onKeyPress(.upArrow) { step(-1) }
-        .onKeyPress(.downArrow) { step(1) }
+        .onAppear { focused = true; index = SettingsSearch.index(store) }
+        .onChange(of: text) { chosen = 0 }
+        .animation(.smooth(duration: 0.18), value: SearchName(text).isEmpty)
+        .onKeyPress(.upArrow) { if isSearching { pick(-1); return .handled } else { return step(-1) } }
+        .onKeyPress(.downArrow) { if isSearching { pick(1); return .handled } else { return step(1) } }
         .onKeyPress(.return) {   // into the topic
+            if isSearching { openChosen(); return .handled }
             guard let w = PadInput.front, PageKeys.existing(w)?.walk(.right) == true else { return .ignored }
             return .handled
         }
@@ -111,6 +128,92 @@ struct SettingsPageView: View {
         Haptics.tick()
         withAnimation(.smooth(duration: 0.25)) { nav.settingsPage = p }
     }
+}
+
+/// The field above the topics.
+private struct SettingsField: View {
+    @Binding var text: String
+    var move: (Int) -> Void
+    var open: () -> Void
+    var leave: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Icon("magnifyingglass").font(.ui(14)).foregroundStyle(.white.opacity(0.7)).accessibilityHidden(true)
+            SearchField(text: text, prompt: L("Suchen"), changed: { text = $0 }, move: move, open: open, play: open, close: leave, size: 14.5, starts: false)
+            if !text.isEmpty {
+                Button(action: leave) { Icon("xmark").font(.ui(11, .semibold)).frame(width: 20, height: 26).contentShape(Rectangle()) }
+                    .buttonStyle(WordButtonStyle()).accessibilityLabel("Suche löschen").help("Suche löschen")
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 36)
+        .background(.white.opacity(text.isEmpty ? 0.08 : 0.15), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .animation(.smooth(duration: 0.15), value: text.isEmpty)
+        .padding(.leading, -14)
+    }
+}
+
+/// What the typed words lead to.
+private struct SettingsHits: View {
+    var hits: [SettingEntry]
+    var chosen: Int
+    var text: String
+    var open: (SettingEntry) -> Void
+    @State private var hovering: String?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(hits.enumerated()), id: \.element.id) { n, s in
+                        Button { open(s) } label: {
+                            HStack(spacing: 14) {
+                                Text(s.title).font(.ui(16, .semibold)).lineLimit(1)
+                                Spacer(minLength: 16)
+                                Text(s.place).font(.ui(14)).foregroundStyle(QuietStyle()).lineLimit(1)
+                            }
+                            .padding(.horizontal, 16).frame(height: 46)
+                            .background(.white.opacity(n == chosen ? 0.16 : hovering == s.id ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).id(s.id)
+                        .onPointer { hovering = $0 ? s.id : hovering == s.id ? nil : hovering }
+                        .accessibilityAddTraits(n == chosen ? .isSelected : [])
+                    }
+                    if hits.isEmpty { Text("Keine Einstellung passt zu „\(text)“.").font(.ui(16)).foregroundStyle(QuietStyle()).padding(.horizontal, 16).padding(.top, 8) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 14).padding(.bottom, 48)
+            }
+            .scrollIndicators(.never)
+            .onChange(of: chosen) { if hits.indices.contains(chosen) { proxy.scrollTo(hits[chosen].id) } }
+        }
+    }
+}
+
+/// Lights a row up once when a search led to it.
+private struct SoughtRow: ViewModifier {
+    @Environment(Navigation.self) private var nav: Navigation?
+    var title: String
+    @State private var lit = false
+    func body(content: Content) -> some View {
+        content
+            .background { RoundedRectangle(cornerRadius: 14, style: .continuous).fill(.white.opacity(lit ? 0.18 : 0)).padding(.horizontal, -12).padding(.vertical, -8) }
+            .background { Color.clear.id("setting " + title) }
+            .task(id: nav?.sought) {
+                guard let s = nav?.sought, s.row == title else { return }
+                // The page is still being built and may begin this anew: only the last one lights up and ends it.
+                do { try await Task.sleep(for: .milliseconds(320)) } catch { return }   // the page has scrolled there
+                withAnimation(.smooth(duration: 0.25)) { lit = true }
+                do { try await Task.sleep(for: .milliseconds(1300)) } catch { lit = false; return }
+                nav?.found(s)
+                withAnimation(.smooth(duration: 0.7)) { lit = false }
+            }
+    }
+}
+extension View {
+    /// A place in the settings that the search can lead to. `SettingsRow` and `SettingsToggle` are ones by themselves.
+    func isSetting(_ title: String) -> some View { modifier(SoughtRow(title: title)) }
 }
 
 private struct TopicWord: View {
@@ -156,8 +259,10 @@ private struct SettingsTopic: View {
     var page: SettingsPage
     var asksParents = false
     var parentCame: () -> Void = {}
+    @Environment(Navigation.self) private var nav
 
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 Text(page.title).font(.ui(32, .bold)).accessibilityAddTraits(.isHeader)
@@ -170,6 +275,15 @@ private struct SettingsTopic: View {
         .scrollIndicators(.never)
         .softEdges(top: 64, bottom: 30)
         .padding(.horizontal, -20)
+        .task(id: nav.sought) {
+            guard let row = nav.sought?.row else { return }
+            // Its rows have to stand first; under "More options" they come a moment later.
+            for wait in [60, 200] {
+                do { try await Task.sleep(for: .milliseconds(wait)) } catch { return }
+                withAnimation(.smooth(duration: 0.3)) { proxy.scrollTo("setting " + row, anchor: .center) }
+            }
+        }
+        }
     }
 
     @ViewBuilder private var content: some View {
@@ -230,6 +344,7 @@ struct SettingsRow<Control: View>: View {
             Spacer(minLength: 24)
             control.layoutPriority(text == nil ? 0 : 1)
         }
+        .isSetting(title)
     }
 }
 
@@ -345,6 +460,7 @@ struct ChoiceChips<Value: Hashable>: View {
 struct MoreOptions<Content: View>: View {
     @State private var open = false
     @State private var hovering = false
+    @Environment(Navigation.self) private var nav: Navigation?
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -365,6 +481,7 @@ struct MoreOptions<Content: View>: View {
             .accessibilityValue(open ? L("Geöffnet") : L("Geschlossen"))
             if open { SettingsCard { content }.padding(.top, 8).transition(.opacity) }
         }
+        .onChange(of: nav?.sought, initial: true) { if nav?.sought?.isRare == true { open = true } }
     }
 }
 

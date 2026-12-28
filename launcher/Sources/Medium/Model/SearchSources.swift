@@ -16,7 +16,7 @@ struct SearchGame: Identifiable, Hashable, Sendable {
 
 /// A page or an action of Medium itself.
 struct SearchPlace: Identifiable, Hashable, Sendable {
-    enum Target: Hashable, Sendable { case page(Place), settings(SettingsPage?), bigPicture, addGame }
+    enum Target: Hashable, Sendable { case page(Place), settings(SettingsPage?), setting(SettingEntry), bigPicture, addGame }
     var target: Target
     var title: String
     var detail: String
@@ -58,10 +58,14 @@ extension LibraryStore {
         for p in SettingsPage.allCases where p.topic == p || p != .windows {
             out.append(SearchPlace(target: .settings(p), title: p.title, detail: L("Einstellungen"), symbol: "gearshape", also: Self.settingsWords[p.rawValue] ?? []))
         }
+        // Every single setting, too. A page's own name leads to the page.
+        for s in SettingsSearch.all(self) where s.row != nil {
+            out.append(SearchPlace(target: .setting(s), title: s.title, detail: "\(L("Einstellungen")) · \(s.place)", symbol: "gearshape", also: s.also))
+        }
         return out
     }
 
-    private static let settingsWords: [String: [String]] = [
+    static let settingsWords: [String: [String]] = [
         "performance": ["Pause", "Break", "Erinnerung", "Reminder", "FPS", "Bildrate", "Frame rate", "MetalFX", "Retina", "HUD", "Akku", "Battery", "Energie", "Grafik", "Graphics"],
         "controllers": ["Gamepad", "Joystick", "Tasten", "Buttons"],
         "steam": ["Anmelden", "Abmelden", "Sign in", "Sign out", "Konto", "Account", "API Key"],

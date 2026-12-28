@@ -24,11 +24,15 @@ public static partial class Boost
         on = true; lock (lifted) lifted.Clear();
         lock (self) Stand();
         if (Settings.Now.FastPlan) Fast();
+        Awake(true);
     }
+    /// <summary>A controller does not count as input for Windows: without this the screen goes dark in the middle of a game. Windows keeps the wish per thread, so always the window's.</summary>
+    private static void Awake(bool yes) => Avalonia.Threading.Dispatcher.UIThread.Post(() => SetThreadExecutionState(yes && on ? 0x80000003 : 0x80000000));
+    [LibraryImport("kernel32.dll")] private static partial uint SetThreadExecutionState(uint flags);
     public static void End()
     {
         if (!on) return;
-        on = false;
+        on = false; if (OperatingSystem.IsWindows()) Awake(false);
         if (OperatingSystem.IsWindows()) { lock (self) Self(ProcessPriorityClass.Normal); Lower(); Recover(); }
     }
     private static readonly object self = new();

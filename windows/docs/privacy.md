@@ -25,7 +25,8 @@ flowchart LR
 | Steam's numbers for the genres and words you chose | Steam | to find games for you; without your name or your other answers |
 | Numbers of Steam games | Steam | pictures, texts, news, achievements, age ratings |
 | Search text | Steam | while you type in the search |
-| Your sign-in token | Steam only | owned games, wishlist, achievements |
+| Your sign-in token | Steam only | owned games, wishlist, achievements, Workshop |
+| The number of a game with a Workshop, what you search there, what you subscribe to or end | Steam, with your sign-in | its Workshop on the game's page and in its window |
 | The Steam number of a friend, and of a game when you compare | Steam | the Friends page: who is online, shared games, achievements |
 | Language, country | Steam | texts and prices; taken from Windows |
 | Your games, play times, wishes, achievements, friends | your own paired phone, encrypted, in the local network | while the Medium app is open there |

@@ -142,6 +142,9 @@ public static class SteamAccount
     /// <summary>Asks Steam with the sign-in; refused, once more with the tokens of its shop and its community. null = no answer.</summary>
     internal static async Task<JsonNode?> Asked(string method, params (string, string)[] items)
     {
+#if DEBUG
+        if (Shots.Answer?.Invoke(method) is { } made) return made;
+#endif
         if (await Token().ConfigureAwait(false) is not { } first) return null;
         async Task<(JsonNode? Body, bool Refused)> With(string token) => await Web.Answer(Web.Query($"https://api.steampowered.com/{method}/v1/", [("access_token", token), .. items]), 40).ConfigureAwait(false);
         var a = await With(first).ConfigureAwait(false);
@@ -152,6 +155,30 @@ public static class SteamAccount
         }
         if (a.Body is null) Log.Write("steam", $"{method}: {(a.Refused ? "refused" : "no answer")}");
         return a.Body;
+    }
+
+    /// <summary>Changes something in the user's account, with the same second tries as a question. true: Steam took it.</summary>
+    internal static async Task<bool> Told(string method, Dictionary<string, string> form)
+    {
+        if (await Token().ConfigureAwait(false) is not { } first) return false;
+        async Task<(bool Done, bool Refused)> With(string token)
+        {
+            var (status, _, raw) = await Web.Post(Web.Query($"https://api.steampowered.com/{method}/v1/", ("access_token", token)), form).ConfigureAwait(false);
+            using (raw)
+            {
+                // Steam says 200 also when it refuses; the result stands in a header.
+                var result = raw is not null && raw.Headers.TryGetValues("x-eresult", out var r) ? r.FirstOrDefault() : "1";
+                return (status == System.Net.HttpStatusCode.OK && result == "1", status is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden);
+            }
+        }
+        var a = await With(first).ConfigureAwait(false);
+        foreach (var site in new[] { "https://store.steampowered.com/", "https://steamcommunity.com/" })
+        {
+            if (!a.Refused) break;
+            if (await Spare(site).ConfigureAwait(false) is { } other && other != first) a = await With(other).ConfigureAwait(false);
+        }
+        if (!a.Done) Log.Write("steam", $"{method}: refused");
+        return a.Done;
     }
 
     // The tokens' own claims; whether they are genuine is Steam's business.

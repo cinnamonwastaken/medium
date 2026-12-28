@@ -8,7 +8,8 @@ Medium has no server, no account of its own, no statistics, and sends [reports t
 |---|---|---|
 | Numbers and names of games, search text, language, country | Steam | pictures, texts, prices, news, free games |
 | Search text and price limit from the shop's search | CheapShark | prices of Epic Games and GOG, free games |
-| Your Steam sign-in | only Steam | library, friends, wishlist, achievements, downloads |
+| Your Steam sign-in | only Steam | library, friends, wishlist, achievements, downloads, Workshop |
+| The number of a game with a Workshop, what you search there, what you subscribe to or end | Steam, with your sign-in | its Workshop on the game's page and in its window; pictures come from Steam's servers |
 | The Steam number of a game | CheapShark | lowest price so far; its offer link opens only on your click |
 | Nothing but the request itself | European Central Bank | exchange rates, at most twice a day; the country chosen under Settings → General goes only to Steam |
 | Nothing but the request itself (the program calls itself "Medium") | GitHub | when Medium opens and once an hour while it is open (and when you press "Look now"); up to 1.10.0 (Android 0.8.0) at most once a day, for `medium-update.json`; the new version only when you press "Update". No version number and no id go along. From 1.0.4 on |
@@ -31,21 +32,22 @@ Medium has no server, no account of its own, no statistics, and sends [reports t
 
 And other reports to the developer. All of them are off until you say yes. Medium for Mac, Windows and Android asks once, in the introduction or after an update that changes what reports hold. You can allow all, allow none, or choose each kind on its own, and change it at any time (Mac and Windows: Settings → Privacy; Android: Settings).
 
-**From Mac and Windows 1.9.0 and Android 0.8.0 on, reports hold more than before, so everybody is asked again.** Nothing new goes along before that yes; leaving the question without an answer counts as no to everything new.
+**Mac and Windows 1.12.0 and Android 0.10.0 add a new kind, "How long things take", so everybody is asked again.** Nothing new goes along before that yes; leaving the question without an answer counts as no to everything new.
 
 | Kind | What is in it |
 | --- | --- |
 | Crashes of Medium | which error and where in the program, the versions of Medium and the system, the model, chip or processor, memory, free storage in rough steps, Medium's settings, its last steps from a fixed list, the time. Mac: also the versions of Wine and DXMT. Windows: also the graphics chip and its driver. Android: also the version of the Windows engine; the last crash is read from Android's own note about why the app ended |
 | Games, installations and downloads that fail | what failed (also when Medium hangs, or a game crashes on the phone), the error code and message, how long it took until then, error lines of the parts that translate the game (Wine, DXMT, DXVK, vkd3d-proton), and everything from the line above. Also display rate, power and heat; Mac and Windows: how much memory Medium uses, how long it has been open, how many displays there are and whether it fills the screen; Mac: the game's settings in Medium, whether it is a 32-bit or 64-bit game, its engine and anti-cheat; Windows: the game's store; Android: graphics chip and driver |
 | How smoothly games run (Mac) | after each round: frame rate, slowest 1 %, stutters, length, the game's settings in Medium, graphics interface, chip, memory, display rate, power and heat |
-| Name of the game | name and Steam number along with the kinds above, only for games from Steam |
+| How long things take | how long opening Medium, starting a game, and pages that came slowly took, with the steps of a start (preparing, Steam or the store, Windows) and whether it worked. The kind of page (such as "Shop"), never which game, collection or person it was about. Also the versions of Medium and the system, the model, chip or processor and memory; Mac: whether games run through Rosetta; Windows: the graphics chip |
+| Name of the game | name and Steam number along with failures and rounds, never with times, only for games from Steam |
 | Random number | made at random after your yes, so that many reports from one Medium can be told from one report each from many. It is made from nothing about you or your device, is deleted with a no, and can be renewed in Settings |
 
 - **Asked when it happens:** after a crash of Medium, a start or an installation that failed, Medium asks whether one report may go, if the kinds above do not cover it already. The question shows everything in the report; without a press on "Send" nothing leaves. On the phone the question stands on the screen a failed game leaves behind. After a crash the Mac edition reads the kind of error and the places in the code from the file macOS wrote about it; the Windows edition keeps the same in a file of its own until the next start. The question can be switched off in it or in Settings.
-- **A problem you report yourself** goes out when you press "Send Report", also when everything else is off. You choose what it is about (something looks wrong, a game doesn't run right, Medium hangs, something else). It holds what you chose and wrote, the name of a Steam game, its settings, last measurements and error lines, and the details about the device from the table.
+- **A problem you report yourself** goes out when you press "Send", also when everything else is off. You choose what it is about (something looks wrong, a game doesn't run right, Medium hangs, something else). It holds what you chose and wrote, the name of a Steam game, Medium's and the game's settings, Medium's last steps, last measurements and error lines, and the details about the device from the table.
 - **Feedback** (an idea, or something you like; from 1.11.0 on, Android from 0.9.0 on) goes out when you press "Send". It holds only your words, that it is an idea or praise, and the versions of Medium and your system: no game, no settings, no last steps, and never the random number.
 - **Never:** your name, your Steam account, passwords, folders, files, pictures of the screen. Quoted texts, paths, links, addresses and long numbers are taken out of messages before anything leaves.
-- **Where:** [Sentry](https://sentry.io), a service that collects error reports for developers, on servers in the EU. [Sentry keeps](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) errors for at most 90 days and measurements for 30.
+- **Where:** [Sentry](https://sentry.io), a service that collects error reports for developers, on servers in the EU. [Sentry keeps](https://docs.sentry.io/security-legal-pii/security/data-retention-periods/) errors for at most 90 days, and measurements and times for 30.
 - **Who:** the developer of Medium. As with every request the server sees your IP address; it is not part of the report, and the projects are set not to keep it.
 
 ## The Android app

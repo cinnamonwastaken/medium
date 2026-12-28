@@ -479,7 +479,7 @@ private struct CatalogGames: View {
 }
 
 /// Words and plain symbols you can choose: white when chosen, else dimmed until the pointer is there.
-private struct WordButtonStyle: ButtonStyle {
+struct WordButtonStyle: ButtonStyle {
     var chosen = false
     @State private var hovering = false
 

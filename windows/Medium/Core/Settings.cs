@@ -78,6 +78,8 @@ public sealed class Settings
     /// <summary>Starts that fail, updates that break off; with ReportNames also which game of Steam it was.</summary>
     public bool ReportProblems { get; set; }
     public bool ReportNames { get; set; }
+    /// <summary>How long Medium takes to open, to start a game and to show a page.</summary>
+    public bool ReportSpeed { get; set; }
     /// <summary>A random number along with reports, only with a yes; "" while there is none.</summary>
     public bool ReportNumbered { get; set; }
     public string ReportNumber { get; set; } = "";
@@ -85,7 +87,7 @@ public sealed class Settings
     public int ReportWords { get; set; }
     /// <summary>Said yes to what reports hold since 1.7.0. A yes from before does not cover it.</summary>
     public bool ReportMore { get; set; }
-    /// <summary>Whoever once said no is not asked again.</summary>
+    /// <summary>Asked once for each number of `Reports.Words`, whatever the answer before was.</summary>
     [System.Text.Json.Serialization.JsonIgnore] public bool ReportsAnswered => ReportWords >= Reports.Words;
     /// <summary>After a crash or a start that failed, ask whether this one report may go.</summary>
     public bool AskAfterTrouble { get; set; } = true;
@@ -94,6 +96,11 @@ public sealed class Settings
     public double Width { get; set; } = 1240;
     public double Height { get; set; } = 800;
     public bool Maximized { get; set; }
+    /// <summary>Where the window stood, in the screen's own points.</summary>
+    public int? Left { get; set; }
+    public int? Top { get; set; }
+    /// <summary>Say so once when a controller's battery runs low.</summary>
+    public bool TellBattery { get; set; } = true;
 
     public static Settings Now { get; private set; } = Load();
     public static event Action? Changed;

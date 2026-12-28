@@ -43,14 +43,15 @@ object Reports {
     // Not a secret: it only lets somebody send reports, not read them.
     private const val Address = "https://67a6e6dd5ac18666c6ebf81ad6ccd52f@o4512669631578112.ingest.de.sentry.io/4512669642522704"
 
-    enum class Kind { Crashes, Problems, Names, Number;
+    enum class Kind { Crashes, Problems, Speed, Names, Number;
         fun title() = when (this) {
             Crashes -> t("Crashes of Medium", "Abstürze von Medium"); Problems -> t("Games and downloads that fail", "Spiele und Downloads, die scheitern")
-            Names -> t("Name of the game", "Name des Spiels"); Number -> t("Random number", "Zufällige Nummer")
+            Speed -> t("How long things take", "Wie lange etwas dauert"); Names -> t("Name of the game", "Name des Spiels"); Number -> t("Random number", "Zufällige Nummer")
         }
         fun text() = when (this) {
             Crashes -> t("The error, where it happened and which phone.", "Der Fehler, die Stelle und welches Handy es ist.")
             Problems -> t("Also when Medium hangs. Adds error lines, power and heat.", "Auch wenn Medium hängt. Dazu Fehlerzeilen, Strom und Wärme.")
+            Speed -> t("Opening Medium, starting a game, slow pages.", "Medium öffnen, ein Spiel starten, langsame Seiten.")
             Names -> t("Only for games from Steam.", "Nur bei Spielen von Steam.")
             Number -> t("Shows which reports belong together.", "Zeigt, welche Berichte zusammengehören.")
         }
@@ -60,10 +61,10 @@ object Reports {
      * Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
      * and nothing new goes along before that. The same number in all three editions; ReportsTest notices a change of `names` without it.
      */
-    const val Words = 3
+    const val Words = 4
     /** What a report may hold, in the order it is shown. Nothing else leaves (`strip`). */
     val names: List<Pair<String, () -> String>> = listOf(
-        "error" to { t("Message", "Meldung") }, "place" to { t("Place in the program", "Stelle im Programm") }, "code" to { t("Error code", "Fehlercode") }, "app" to { t("Game", "Spiel") }, "steam" to { t("Steam number", "Steam-Nummer") },
+        "error" to { t("Message", "Meldung") }, "times" to { t("Times", "Zeiten") }, "place" to { t("Place in the program", "Stelle im Programm") }, "code" to { t("Error code", "Fehlercode") }, "app" to { t("Game", "Spiel") }, "steam" to { t("Steam number", "Steam-Nummer") },
         "log" to { t("Error lines", "Fehlerzeilen") }, "after" to { t("Time until then", "Zeit bis dahin") }, "steps" to { t("Last steps", "Letzte Schritte") },
         "gpu" to { t("Graphics chip", "Grafikchip") }, "driver" to { t("Driver", "Treiber") }, "hz" to { t("Display", "Bildschirm") }, "power" to { t("Power", "Strom") }, "heat" to { t("Heat", "Wärme") },
         "model" to { t("Phone", "Handy") }, "cpu" to { t("Processor", "Prozessor") }, "ram" to { t("Memory", "Arbeitsspeicher") }, "free" to { t("Free storage", "Freier Speicherplatz") },
@@ -99,7 +100,7 @@ object Reports {
     fun renew() = keep(now().copy(number = UUID.randomUUID().toString()))
     fun offers(on: Boolean) = keep(now().copy(offers = on))
 
-    private fun follow() { val want = now().kinds.any { it == Kind.Crashes || it == Kind.Problems }; if (Sentry.isEnabled()) Sentry.close(); if (want && !trial) begin(now().kinds) }
+    private fun follow() { val want = now().kinds.any { it == Kind.Crashes || it == Kind.Problems || it == Kind.Speed }; if (Sentry.isEnabled()) Sentry.close(); if (want && !trial) begin(now().kinds) }
     @Volatile private var byHand = false
     private fun begin(kinds: Set<Kind>) = SentryAndroid.init(App.now) { o ->
         o.dsn = Address; o.environment = "production"; o.release = "medium-android@" + Update.version
@@ -110,7 +111,10 @@ object Reports {
         o.isEnableUncaughtExceptionHandler = Kind.Crashes in kinds; o.isAnrEnabled = Kind.Problems in kinds && !windows
         o.isAttachScreenshot = false; o.isAttachViewHierarchy = false; o.isCollectAdditionalContext = false; o.isAttachAnrThreadDump = false
         o.isAttachStacktrace = false  // would add where Medium wrote the report, which helps nobody and is not shown to the user
-        o.isEnableUserInteractionBreadcrumbs = false; o.isEnableUserInteractionTracing = false; o.tracesSampleRate = null
+        o.isEnableUserInteractionBreadcrumbs = false; o.isEnableUserInteractionTracing = false; 
+        // Only what `Timing` measured itself.
+        o.isEnableAutoActivityLifecycleTracing = false; o.isEnablePerformanceV2 = false; o.isEnableFramesTracking = false; o.tracesSampleRate = if (Kind.Speed in kinds) 1.0 else null
+        o.beforeSendTransaction = SentryOptions.BeforeSendTransactionCallback { x, _ -> runCatching { val s = now(); if (Kind.Speed in s.kinds && s.words >= Words) strip(x, phone(), s.number) else null }.getOrNull() }
         o.beforeSend = SentryOptions.BeforeSendCallback { e, _ -> runCatching { let(e) }.getOrNull() }
     }
     /** The last word before something leaves: the answer as it stands now. */
@@ -227,11 +231,13 @@ object Reports {
 
     /** What a report from this phone looks like at the developer's. What happened is made up, everything else is real. */
     fun example(kinds: Set<Kind>): Draft {
-        val all = kinds.none { it == Kind.Crashes || it == Kind.Problems }; val number = if (all || Kind.Number in kinds) mapOf("number" to (now().number ?: "3f6c1b52-8a0e-4d7b-9c41-2e5d90a7f418")) else emptyMap()
+        val all = kinds.none { it == Kind.Crashes || it == Kind.Problems || it == Kind.Speed }; val number = if (all || Kind.Number in kinds) mapOf("number" to (now().number ?: "3f6c1b52-8a0e-4d7b-9c41-2e5d90a7f418")) else emptyMap()
         val rest = mapOf("steps" to listOf("Opens, 95 s before", "Prepares, 12 s before", "Starts, 9 s before"), "settings" to settings())
-        if (!all && Kind.Problems !in kinds) return Draft("IllegalStateException", phone() + number, mapOf("error" to listOf("Index 7 out of bounds for length 3"), "place" to listOf("Flow.kt, line 122", "Pages.kt, line 80")) + rest)
+        val times = if (all || Kind.Speed in kinds) mapOf("times" to listOf("Open Medium, 0.9 s", "Start a game, 31 s (Windows 12 s, Game 19 s)", "Open a page, Shop, 0.4 s")) else emptyMap()
+        if (!all && Kind.Problems !in kinds && Kind.Crashes !in kinds) return Draft("Start a game", phone().filterKeys { it in measured } + number, times)
+        if (!all && Kind.Problems !in kinds) return Draft("IllegalStateException", phone() + number, mapOf("error" to listOf("Index 7 out of bounds for length 3"), "place" to listOf("Flow.kt, line 122", "Pages.kt, line 80")) + times + rest)
         return Draft("A Windows game ended right after it started", phone() + power() + number + mapOf("code" to "5", "after" to "9 s") + (if (all || Kind.Names in kinds) mapOf("app" to t("The game’s name", "Name des Spiels"), "steam" to "123456") else emptyMap()),
-            mapOf("log" to listOf("err:module:import_dll Library vcruntime140.dll not found")) + rest)
+            mapOf("log" to listOf("err:module:import_dll Library vcruntime140.dll not found")) + times + rest)
     }
 
     /** Only what is listed in `names`, the place in the code, the version and the system stays. Whatever cannot be cleaned is not sent. */
@@ -252,6 +258,20 @@ object Reports {
         for (t in e.threads.orEmpty()) strip(t.stacktrace)
         e
     }.getOrNull()
+    /** What goes along with a time. */
+    private val measured = setOf("model", "cpu", "ram")
+    /** How long something took: what it was, on which kind of phone, and nothing that happened meanwhile. */
+    fun strip(x: io.sentry.protocol.SentryTransaction, phone: Map<String, String>, number: String?): io.sentry.protocol.SentryTransaction? {
+        if (x.transaction !in Timing.kinds || x.spans.any { it.description !in Timing.steps }) return null
+        val os = x.contexts.operatingSystem?.let { o -> io.sentry.protocol.OperatingSystem().apply { name = o.name; version = o.version } }; val trace = x.contexts.trace
+        x.user = number?.let { User().apply { id = it } }; x.serverName = null; x.request = null; x.breadcrumbs = null; x.extras = null
+        x.tags = mapOf("kind" to "speed") + phone.filterKeys { it in measured }
+        for (k in x.contexts.keys().toList()) x.contexts.remove(k)
+        if (os != null) x.contexts.setOperatingSystem(os)
+        if (trace != null) { trace.data.clear(); x.contexts.setTrace(trace) }
+        for (s in x.spans) s.data = emptyMap()
+        return x
+    }
     private fun strip(s: SentryStackTrace?) { for (f in s?.frames.orEmpty()) { f.absPath = null; f.vars = null } }
 
     /** A message without what could name somebody or their games: quotes, paths, links, addresses, long numbers. */

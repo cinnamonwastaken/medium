@@ -12,7 +12,7 @@ SRC = ROOT / "launcher/Sources/Medium"
 EN = ROOT / "launcher/Resources/en.lproj/Localizable.strings"
 SETUP = ROOT / "vm/guest/setup.sh"      # its step texts are looked up at run time
 files = sorted(SRC.rglob("*.swift"))
-# Sentry's kit is not at hand here: this holds the few parts that Reports.swift calls.
+# Sentry's kit is not at hand here: this holds the few parts that Reports.swift and Timing.swift call.
 KIT = """
 import Foundation
 public enum SentryLevel: Sendable { case info, warning, error, fatal }
@@ -24,7 +24,14 @@ public class SentryStacktrace { public init(frames: [Frame], registers: [String:
 public class Exception { public var stacktrace: SentryStacktrace?; public init(value: String?, type: String?) {} }
 public class DebugMeta { public var type, debugID, codeFile, imageAddress: String?; public init() {} }
 public struct Log { public func info(_ s: String, attributes: [String: Any]) {} }
-public enum SentrySDK { public static var isEnabled: Bool { false }; public static var logger: Log { Log() }; public static func addBreadcrumb(_ b: Breadcrumb) {}; public static func capture(event: Event) {} }
+public enum SentrySDK { public static var isEnabled: Bool { false }; public static var logger: Log { Log() }; public static func addBreadcrumb(_ b: Breadcrumb) {}; public static func capture(event: Event) {}
+    public static func startTransaction(transactionContext: TransactionContext, bindToScope: Bool) -> any Span { Clock() } }
+public class TransactionContext { public init(name: String, operation: String) {} }
+public enum SentrySpanStatus { case ok, internalError }
+public protocol Span: AnyObject { var startTimestamp: Date? { get set }; var timestamp: Date? { get set }; func setTag(value: String, key: String); func removeData(key: String)
+    func startChild(operation: String, description: String?) -> any Span; func finish(); func finish(status: SentrySpanStatus) }
+class Clock: Span { var startTimestamp: Date?; var timestamp: Date?; func setTag(value: String, key: String) {}; func removeData(key: String) {}
+    func startChild(operation: String, description: String?) -> any Span { self }; func finish() {}; func finish(status: SentrySpanStatus) {} }
 """
 def without_kit():
     """CrashReports.swift up to the part that talks to Sentry, and the few names others use of the rest."""

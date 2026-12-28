@@ -49,6 +49,7 @@ struct SteamDetailView: View {
             AboutGame(appID: app.appID, text: details?.shortDescription, facts: facts)
             if let media = details?.media { MediaGallery(media: media) }
             NewsPart(appID: app.appID, lastPlayed: app.lastPlayed)
+            if details?.hasWorkshop == true, !store.family.isOn { WorkshopPart(appID: app.appID, name: app.name) }
             AchievementsPart(appID: app.appID)
             FriendsPart(appID: app.appID)
             AlikePart(appID: app.appID)

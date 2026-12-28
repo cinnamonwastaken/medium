@@ -305,7 +305,8 @@ extension CoverPictures {
             page.restoreGState()
         }
         // The small ones are many and stay for good: as ordinary pictures they cost less.
-        if height > 120 { return SharedPixels.picture(Int(sheet.width.rounded(.up)), Int(sheet.height.rounded(.up)), whole).map(DecodedImage.init) }
+        // Without shared memory (macOS can refuse it) an ordinary picture does as well: a cover never stays blurred for that.
+        if height > 120, let shared = SharedPixels.picture(Int(sheet.width.rounded(.up)), Int(sheet.height.rounded(.up)), whole) { return DecodedImage(cg: shared) }
         guard let page = canvas(sheet.width, sheet.height) else { return nil }
         whole(page)
         return page.makeImage().map(DecodedImage.init)

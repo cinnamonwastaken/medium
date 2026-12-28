@@ -87,6 +87,7 @@ private struct GamePage: View {
             if let media = details?.media { MediaGallery(media: media) }
             if let id = steamID {
                 NewsPart(appID: id, lastPlayed: game.lastPlayed)
+                if details?.hasWorkshop == true, !store.family.isOn { WorkshopPart(appID: id, name: game.name) }
                 AchievementsPart(appID: id)
                 FriendsPart(appID: id)
                 AlikePart(appID: id)

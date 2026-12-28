@@ -30,6 +30,8 @@ public abstract class Page : Panel
     public virtual Page Fresh() => this;
     /// <summary>An arrow key that found nothing on the page.</summary>
     public virtual void Edge(Way way) { }
+    /// <summary>A key while a text field of the page has the keys. true: taken.</summary>
+    public virtual bool Typed(Avalonia.Input.Key key) => false;
     /// <summary>Something it was built from has changed: it has to be built anew.</summary>
     public virtual bool Stale => Made != Version;
     public virtual void Came() { }
@@ -93,10 +95,14 @@ public sealed class MainWindow : Window
         Clock.AskWindows();
         using (var icon = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("medium.ico")) if (icon is not null && OperatingSystem.IsWindows()) Icon = new WindowIcon(icon);
         // The last size may come from a larger screen.
-        var most = Screens.Primary is { } main ? main.WorkingArea.Size.ToSize(main.Scaling) : new Size(4000, 3000);
+        var spot = Settings.Now is { Left: { } left, Top: { } top } ? new PixelPoint(left, top) : (PixelPoint?)null;
+        // The screen it stood on last, if that one is still there.
+        var its = spot is { } at ? Screens.All.FirstOrDefault(s => On(at, s.WorkingArea)) : null;
+        var most = (its ?? Screens.Primary) is { } main ? main.WorkingArea.Size.ToSize(main.Scaling) : new Size(4000, 3000);
         MinWidth = Math.Min(900, most.Width); MinHeight = Math.Min(600, most.Height);   // small tablets at 150 % have less
         Width = Math.Max(Math.Min(Settings.Now.Width, most.Width), MinWidth); Height = Math.Max(Math.Min(Settings.Now.Height, most.Height), MinHeight);
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (its is not null) { WindowStartupLocation = WindowStartupLocation.Manual; Position = Inside(spot!.Value, PixelSize.FromSize(new(Width, Height), its.Scaling), its.WorkingArea); }
         if (Settings.Now.Maximized) WindowState = WindowState.Maximized;
         Background = Brushes.Black;
         FontFamily = Kit.Body; Foreground = Brushes.White;
@@ -207,7 +213,8 @@ public sealed class MainWindow : Window
         var opening = new Opening(style);
         over.Children.Add(opening); caption.IsVisible = false;
         var ready = Library.Now.Refresh(true);
-        await opening.Play(Task.WhenAll(ready, Ahead(opening)));
+        var ahead = Ahead(opening); _ = Task.WhenAll(ready, ahead).ContinueWith(t => { if (t.IsCompletedSuccessfully) Timing.HomeStands(); }, TaskScheduler.Default);
+        await opening.Play(Task.WhenAll(ready, ahead));
         InstallOffer.Come(); ReportQuestion.Come(); TroubleOffer.Come(); global::Medium.Launcher.Now.Follow(); Discord.Follow();
         if (!s.Introduced) await opening.Stand();
         if (!over.Children.Contains(opening)) return;
@@ -244,11 +251,18 @@ public sealed class MainWindow : Window
     public void Introduce() => Introduce(false);
     private void Introduce(bool opened) { if (!over.Children.OfType<Introduction>().Any()) Show(new Introduction(opened)); }
 
+    /// <summary>Enough of the window's top lies on this screen to find it again. A maximised one begins a little outside.</summary>
+    public static bool On(PixelPoint at, PixelRect screen) => screen.Contains(new PixelPoint(at.X + 60, at.Y + 20));
+    /// <summary>The same place, moved so far that all of it can be seen.</summary>
+    public static PixelPoint Inside(PixelPoint at, PixelSize size, PixelRect screen) => new(
+        Math.Max(screen.X, Math.Min(at.X, screen.Right - size.Width)), Math.Max(screen.Y, Math.Min(at.Y, screen.Bottom - size.Height)));
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         base.OnClosing(e);
         Settings.Now.Maximized = settled == WindowState.Maximized;
         if (!BigPicture && WindowState == WindowState.Normal) { Settings.Now.Width = ClientSize.Width; Settings.Now.Height = ClientSize.Height; }
+        if (!BigPicture && WindowState is WindowState.Normal or WindowState.Maximized) (Settings.Now.Left, Settings.Now.Top) = (Position.X, Position.Y);
         Settings.Save(false);
         global::Medium.Launcher.Now.Settle();
         PhoneLink.Now.Stop();
@@ -408,6 +422,7 @@ public sealed class MainWindow : Window
     {
         var old = page;
         if (old == next) return;
+        var from = DateTimeOffset.Now;
         swap?.Invoke();
         page = next;
         if (old is not null) old.Last = KeyCursor.Current is { } c && old.IsVisualAncestorOf(c) ? c : null;
@@ -425,6 +440,7 @@ public sealed class MainWindow : Window
         if (old is not null && move && Clock.Moves && IsVisible) Swap(old, next, back);
         else { if (old is not null) Away(old); next.Opacity = 1; next.RenderTransform = null; }
         PaintBar(); PaintHints(); Behind();
+        if (old is not null) Timing.Turned(from, next);
     }
     private void Away(Page old)
     {
@@ -753,9 +769,11 @@ public sealed class MainWindow : Window
         padUsed = false;
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
-        var typing = FocusManager?.GetFocusedElement() is TextBox;
+        var field = FocusManager?.GetFocusedElement() as TextBox; var typing = field is not null;
         var dialog = over.Children.OfType<Dialog>().Any();
         e.Handled = true;
+        if (typing && !dialog && page?.Typed(e.Key) == true) return;
+        if (field?.AcceptsReturn == true && e.Key == Key.Down) { e.Handled = false; return; }   // to the next line of the text
         if (typing && e.Key is Key.Down or Key.Escape or Key.Tab && typing)
         {
             FocusManager?.ClearFocus();
