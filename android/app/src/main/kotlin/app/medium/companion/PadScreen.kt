@@ -79,6 +79,8 @@ class PadPlan(val w: Float, val h: Float, left: Float, right: Float, val dp: Flo
         }
         return keys.filter { it.icon == null || it.bit and 0xF == 0 }.map { it to (p - it.at).getDistance() }.filter { (k, far) -> far < k.r * 1.45f }.minByOrNull { (k, far) -> far / k.r }?.first?.bit ?: 0
     }
+    /** Within reach of a stick, but not on it. */
+    fun beside(p: Offset) = hit(p) == 0 && stickAt(p) != 0 && (p - ls).getDistance() > stick && (p - rs).getDistance() > stick
     /** -1 the left stick's side, 1 the right one's, 0 neither. */
     fun stickAt(p: Offset): Int = when { (p - ls).getDistance() < stick * 1.75f -> -1; (p - rs).getDistance() < stick * 1.45f -> 1; else -> 0 }
 }
@@ -104,12 +106,13 @@ class Fingers {
     }
     fun move(id: PointerId, p: Offset, plan: PadPlan) { val f = held[id] ?: return; f.at = p; if ((p - f.from).getDistance() > plan.stick * 0.16f) f.moved = true; renew(plan) }
     /** A short tap on a stick presses it. */
-    fun up(id: PointerId, plan: PadPlan, now: Long) {
+    fun up(id: PointerId, plan: PadPlan, now: Long, presses: Boolean = true) {
         val f = held.remove(id) ?: return
-        if (f.stick != 0 && !f.moved && now - f.since < 230) { val b = if (f.stick < 0) Btn.LS else Btn.RS; click = click or b; later.postDelayed({ click = click and b.inv(); renew(plan) }, 110) }
+        if (presses && f.stick != 0 && !f.moved && now - f.since < 230) { val b = if (f.stick < 0) Btn.LS else Btn.RS; click = click or b; later.postDelayed({ click = click and b.inv(); renew(plan) }, 110) }
         renew(plan)
     }
     fun has(id: PointerId) = id in held
+    fun still(id: PointerId, now: Long) = held[id]?.let { !it.moved && now - it.since < 330 } == true
     fun clear() { held.clear(); click = 0; pressed = 0; left = null; right = null; state = PadState() }
 
     private fun renew(plan: PadPlan) {

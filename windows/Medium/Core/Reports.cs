@@ -34,7 +34,7 @@ public static partial class Reports
     /// Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
     /// and nothing new goes along before that. The same number in all three editions; a test notices a change of `Tags` without it.
     /// </summary>
-    public const int Words = 5;
+    public const int Words = 6;
     /// <summary>What a report from this PC looks like at the developer's. What happened is made up, everything else is real.</summary>
     public static Draft Example(bool crashes, bool problems, bool names, bool number, bool speed = false)
     {

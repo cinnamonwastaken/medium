@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.core.Animatable
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.layout
 import kotlinx.coroutines.launch
 import androidx.compose.animation.AnimatedVisibility
@@ -322,14 +323,15 @@ fun loading(d: Loading?) = if (d == null) "" else d.title + (if (d.part >= 0) " 
 }
 
 /** A sheet from below, in the colours of the window. */
-@Composable fun Sheet(close: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+/** `hidden`: covered as a whole in a recording. */
+@Composable fun Sheet(close: () -> Unit, hidden: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val up = remember { androidx.compose.animation.core.Animatable(0f) }
     LaunchedEffect(Unit) { up.animateTo(1f, spring(0.9f, 380f)) }
     BackHandler { close() }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f * up.value.coerceIn(0f, 1f))).pointerInput(Unit) { detectTap(close) }) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = (1 - up.value) * size.height }.clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xFF191B21)).pointerInput(Unit) { detectTap {} }) {
             Box(Modifier.matchParentSize().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).graphicsLayer { alpha = 0.55f }) { Backdrop() }
-            Column(Modifier.imePadding().navigationBarsPadding().padding(26.dp), Arrangement.spacedBy(12.dp), content = content)
+            Column((if (hidden) Modifier.semantics { covered() } else Modifier).imePadding().navigationBarsPadding().padding(26.dp), Arrangement.spacedBy(12.dp), content = content)
         }
     }
 }

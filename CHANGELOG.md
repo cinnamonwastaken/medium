@@ -5,6 +5,9 @@ Written by `ci/changelog.py` from `changelog.json`. The Android app counts its v
 ## 1.15.1 (2026-12-28)
 
 - **Paying with PayPal**: The shop window went dark when PayPal asked you to authorize the payment. PayPal’s own window now opens inside Medium, and closing it brings you back to the checkout. _Thanks to everyone who reported this._
+- **Choose how you play** (Android): The first time a game starts, Medium asks whether you want to play with controller buttons, your finger as the mouse, or keys. With the controller buttons, a tap beside a stick now clicks too. _Thanks to everyone who reported this._
+- **Reports say more about failed games** (Android): Error messages from many games got lost before and now stand in the report. Closing a game no longer counts as a crash. _Thanks to everyone who reported this._
+- **Screen recordings, only if you allow them** (Android): Medium can record its own pages to help find errors. All texts and pictures are covered, games are never recorded, and Medium asks you first.
 - **Games on Pixel and other Mali phones** (Android): Medium now does itself what the driver of these phones lacks for DirectX 8 to 11, instead of stopping with a message. Textures can take more memory there. _Thanks to everyone who reported this._
 - **Reports during a game** (Android): Text in the report window can be deleted again. The report also says which Steam game is open and what went wrong in it. _Thanks to everyone who reported this._
 

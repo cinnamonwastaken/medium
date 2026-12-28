@@ -116,7 +116,7 @@ import Sentry
 
 /// Reports hold something new? Then raise `ReportKind.words`, so that everybody is asked again, and change this line with it.
 @Test func moreInReportsMeansAskingAgain() {
-    #expect(ReportKind.words == 5 && CrashReports.tags.sorted().joined(separator: " ")
+    #expect(ReportKind.words == 6 && CrashReports.tags.sorted().joined(separator: " ")
         == "about after anticheat app bits cause chip code discord engine free graphics heat hz instep kind limit metalfx power ram retina screens steam used way wine")
 }
 

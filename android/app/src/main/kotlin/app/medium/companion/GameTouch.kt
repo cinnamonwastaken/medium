@@ -96,7 +96,11 @@ fun walking(vx: Float, vy: Float, l: Layout): Set<Int> {
  */
 class GameTouch(context: Context, private val to: GameInput, private val file: File, private val scale: () -> Float, private val origin: () -> Pair<Float, Float>) : View(context) {
     var layout by mutableStateOf(Layout.load(file)); private set
-    fun set(l: Layout) { if (l == layout) return; release(); layout = l; to.plugged(l.walk == Walk.Pad || real); runCatching { file.parentFile?.mkdirs(); file.writeText(l.json().toString()) }; invalidate() }
+    fun set(l: Layout) { if (l == layout) return; release(); layout = l; to.plugged(l.walk == Walk.Pad || real); keep(); invalidate() }
+    private fun keep() { runCatching { file.parentFile?.mkdirs(); file.writeText(layout.json().toString()) } }
+    /** Nobody has said yet how this game is played. Stays so until the next start: the question does not vanish under the finger. */
+    val fresh = !file.exists()
+    fun choose(w: Walk) { set(layout.copy(walk = w)); keep() }
 
     /** While the buttons are being arranged; the chosen one. */
     var arranging by mutableStateOf(false); private set
@@ -133,6 +137,8 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     init { isFocusable = true; isFocusableInTouchMode = true; RealPad.to = to::pad; to.plugged(layout.walk == Walk.Pad) }
     // The controller: the same arrangement as on the controller's own page.
     private val pad = Fingers(); private var plan: PadPlan? = null
+    /** Fingers that came down next to a stick, within its reach: a short tap there is a click, moving is still the stick. */
+    private val beside = mutableMapOf<Int, Offset>()
     private val padded get() = layout.walk == Walk.Pad && layout.shown && !arranging
     private fun pads() { RealPad.touch = pad.state; RealPad.send() }
     private fun plan(w: Int, h: Int): PadPlan { val c = rootWindowInsets?.displayCutout; val side = maxOf(c?.safeInsetLeft ?: 0, c?.safeInsetRight ?: 0).toFloat().coerceAtLeast(14 * dp); return PadPlan(w.toFloat(), h.toFloat(), side, side, dp, true) }
@@ -160,7 +166,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
         val now = SystemClock.uptimeMillis(); val l = layout
         if (hypot(x - menuX(), y - menuY()) < knobSize * 1.3f) { fingers[id] = Finger(Job.Menu, x, y, now); return }
         val pl = plan
-        if (padded && pl != null) { val before = pad.pressed; if (pad.down(PointerId(id.toLong()), Offset(x, y), pl, now)) { if (pad.pressed and before.inv() != 0) feel.tick(); pads(); return } }
+        if (padded && pl != null) { val before = pad.pressed; if (pl.beside(Offset(x, y))) beside[id] = Offset(x, y); if (pad.down(PointerId(id.toLong()), Offset(x, y), pl, now)) { if (pad.pressed and before.inv() != 0) feel.tick(); pads(); return } }
         val k = if (l.shown && !padded || arranging) knobAt(x, y) else -1
         if (arranging) { if (k >= 0) { chosen = k; feel.tick(); fingers[id] = Finger(Job.Knob, x, y, now, k) } else chosen = null; return }
         val job = when {
@@ -208,7 +214,8 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     }
 
     private fun up(id: Int) {
-        plan?.let { if (pad.has(PointerId(id.toLong()))) { pad.up(PointerId(id.toLong()), it, SystemClock.uptimeMillis()); pads(); postDelayed({ pads(); invalidate() }, 130); return } }
+        plan?.let { if (pad.has(PointerId(id.toLong()))) { val from = beside.remove(id); val tap = from != null && pad.still(PointerId(id.toLong()), SystemClock.uptimeMillis())
+            pad.up(PointerId(id.toLong()), it, SystemClock.uptimeMillis(), !tap); pads(); if (tap && from != null) click(1, from.x, from.y); postDelayed({ pads(); invalidate() }, 130); return } }
         val f = fingers.remove(id) ?: return; f.hold?.let(::removeCallbacks)
         val short = !f.moved && SystemClock.uptimeMillis() - f.since < 330
         if (f.job == Job.Menu) { if (short) { feel.tick(); menu() }; return }
@@ -227,7 +234,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
 
     /** Nothing stays pressed when the game goes to the background or the menu opens. */
     fun release() {
-        pad.clear(); pads()
+        pad.clear(); beside.clear(); pads()
         for (f in fingers.values) { f.hold?.let(::removeCallbacks); if (f.job == Job.Knob && !arranging) layout.knobs.getOrNull(f.knob)?.let { press(it.act, false) }; if (f.drag) to.mouse(Mouse.LEFT_UP, 0, 0, 0) }
         fingers.clear(); while (later.isNotEmpty()) later.first().let { removeCallbacks(it); it.run() }
         walk(emptySet()); invalidate()

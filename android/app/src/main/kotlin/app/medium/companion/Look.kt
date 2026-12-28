@@ -172,7 +172,7 @@ private class Line(val text: String, val shape: TextLayoutResult, val way: Int) 
             gone.time.animateTo(Go + Spread * 0.6f, tween(((Go + Spread * 0.6f) * 1000).toInt(), easing = LinearEasing)); lines.remove(gone)
         }
     }
-    Canvas(modifier.fillMaxWidth().height(with(density) { (size * 1.36f).toDp() }).clipToBounds().clearAndSetSemantics { contentDescription = text }) {
+    Canvas(modifier.fillMaxWidth().height(with(density) { (size * 1.36f).toDp() }).clipToBounds().clearAndSetSemantics { contentDescription = text; covered() }) {
         if (wide != this.size.width.toInt()) wide = this.size.width.toInt()
         for (l in lines) {
             val m = l.shape; val left = (this.size.width - m.size.width) / 2; val top = (this.size.height - m.size.height) / 2; val t = l.time.value

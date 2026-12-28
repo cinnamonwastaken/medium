@@ -1,0 +1,16 @@
+Android: a program started by the desktop gets the error output, so that a game's last words stand in Medium's log (LGPL-2.1-or-later, as Wine).
+
+diff --git a/programs/explorer/desktop.c b/programs/explorer/desktop.c
+index ce70c5d..a263854 100644
+--- a/programs/explorer/desktop.c
++++ b/programs/explorer/desktop.c
+@@ -1309,7 +1309,8 @@ void manage_desktop( WCHAR *arg )
+         memset( &si, 0, sizeof(si) );
+         si.cb = sizeof(si);
+         TRACE( "starting %s\n", debugstr_w(cmdline) );
+-        if (CreateProcessW( NULL, cmdline, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi ))
++        /* A window program gets the error output only if it is handed on: without it a game ends without a word in the log. */
++        if (CreateProcessW( NULL, cmdline, NULL, NULL, TRUE, 0, NULL, NULL, &si, &pi ))
+         {
+             CloseHandle( pi.hThread );
+             CloseHandle( pi.hProcess );

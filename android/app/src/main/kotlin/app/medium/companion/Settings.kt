@@ -124,7 +124,7 @@ import org.json.JSONObject
     fun go() { if (name.isNotBlank() && pass.isNotEmpty()) { Me.begin(name.trim(), pass); pass = ""; code = "" } }
     fun send() { if (code.isNotBlank()) { Me.send(code.trim().uppercase()); code = "" } }
     val open = Me.step == Me.Step.Open; val asking = Me.step == Me.Step.Asking
-    Sheet(::close) {
+    Sheet(::close, hidden = true) {
         Words(t("Sign in with Steam", "Mit Steam anmelden"), 23.sp, 700)
         Words(Me.why ?: when {
             asking -> t("Asking Steam …", "Frage Steam …")

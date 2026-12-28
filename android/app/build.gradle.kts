@@ -11,8 +11,8 @@ android {
         minSdk = 31
         targetSdk = 36
         ndk { abiFilters += "arm64-v8a" }
-        versionCode = 14
-        versionName = "0.12.0"
+        versionCode = 15
+        versionName = "0.13.0"
     }
     // Wine's two programs have to lie unpacked in the package, or Android does not start them.
     packaging { jniLibs { useLegacyPackaging = true; keepDebugSymbols += "**/*.so" } }
@@ -34,6 +34,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("io.sentry:sentry-android-core:8.69.1")   // crash reports, only after a yes (Reports.kt)
+    implementation("io.sentry:sentry-android-replay:8.69.1") // recordings of Medium's own pages, only after a yes of their own
     testImplementation("junit:junit:4.13.2")
 }
 

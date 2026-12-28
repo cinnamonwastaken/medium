@@ -177,7 +177,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
         if (id != null && minutes > 0)
             try ( java.io.FileWriter w = new java.io.FileWriter( new File( getFilesDir(), "played" ), true )) { w.write( id + " " + minutes + "\n" ); }
             catch ( IOException e ) { Log.w( LOGTAG, "playing time not noted", e ); }
-        new Thread( () -> { stopWine(); runOnUiThread( () -> { finishAndRemoveTask(); android.os.Process.killProcess( android.os.Process.myPid() ); } ); } ).start();
+        new Thread( () -> { stopWine(); runOnUiThread( () -> { finishAndRemoveTask(); app.medium.companion.Reports.INSTANCE.closes(); android.os.Process.killProcess( android.os.Process.myPid() ); } ); } ).start();
     }
 
     private void stopWine()
@@ -305,6 +305,9 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
         if (count > 3 || dialog( now )) { shown = true; glass.setWaiting( null ); }
         if (seenAt != 0) glass.setFrames( Math.round( (count - seen) * 1e9 / (now - seenAt) ) + " fps" );
         seen = count; seenAt = now;
+        // Some games write without end; only the last lines are ever read.
+        File log = new File( getFilesDir(), "wine.log" );
+        if (log.length() > 32 << 20) try { new java.io.FileOutputStream( log ).close(); } catch ( IOException e ) { /* next time */ }
         uiHandler.postDelayed( this::watchFrames, 1000 );
     }
 
@@ -392,7 +395,9 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             cmd.add( program != null ? program : "c:\\windows\\system32\\winecfg.exe" );
             String[] args = getIntent().getStringArrayExtra( EXTRA_ARGUMENTS );
             if (args != null) Collections.addAll( cmd, args );
-            ProcessBuilder wine = new ProcessBuilder( cmd ).redirectErrorStream( true ).redirectOutput( new File( getFilesDir(), "wine.log" ));
+            File log = new File( getFilesDir(), "wine.log" );
+            new java.io.FileOutputStream( log ).close();  // empty; appending, so that it can be cut while the game runs
+            ProcessBuilder wine = new ProcessBuilder( cmd ).redirectErrorStream( true ).redirectOutput( ProcessBuilder.Redirect.appendTo( log ));
             wine.directory( folder( program ));  // an app starts in "/", which it may not read
             wine.environment().putAll( env );  // Java hands on a copy made before setenv
             process = wine.start();

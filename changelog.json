@@ -20,6 +20,44 @@
     {
      "icon": "gamecontroller",
      "en": [
+      "Choose how you play",
+      "The first time a game starts, Medium asks whether you want to play with controller buttons, your finger as the mouse, or keys. With the controller buttons, a tap beside a stick now clicks too."
+     ],
+     "de": [
+      "Wähle, womit du spielst",
+      "Beim ersten Start eines Spiels fragt Medium, ob du mit Controller-Tasten, dem Finger als Maus oder Tasten spielen willst. Mit den Controller-Tasten klickt jetzt auch ein Tippen neben einem Stick."
+     ],
+     "reported": true,
+     "only": "android"
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "Reports say more about failed games",
+      "Error messages from many games got lost before and now stand in the report. Closing a game no longer counts as a crash."
+     ],
+     "de": [
+      "Berichte sagen mehr über gescheiterte Spiele",
+      "Fehlermeldungen vieler Spiele gingen bisher verloren und stehen jetzt im Bericht. Ein Spiel zu schließen zählt nicht mehr als Absturz."
+     ],
+     "reported": true,
+     "only": "android"
+    },
+    {
+     "icon": "lock.fill",
+     "en": [
+      "Screen recordings, only if you allow them",
+      "Medium can record its own pages to help find errors. All texts and pictures are covered, games are never recorded, and Medium asks you first."
+     ],
+     "de": [
+      "Bildschirmaufnahmen, nur wenn du sie erlaubst",
+      "Medium kann seine eigenen Seiten aufnehmen, um Fehler zu finden. Alle Texte und Bilder sind verdeckt, Spiele werden nie aufgenommen, und Medium fragt dich vorher."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "gamecontroller",
+     "en": [
       "Games on Pixel and other Mali phones",
       "Medium now does itself what the driver of these phones lacks for DirectX 8 to 11, instead of stopping with a message. Textures can take more memory there."
      ],

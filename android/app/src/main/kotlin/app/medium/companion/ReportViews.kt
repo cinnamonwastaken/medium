@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
                 Bright(t("Allow All", "Alles erlauben"), modifier = Modifier.weight(1f)) { answer(Reports.Kind.entries.toSet()) }
                 Second(t("Don’t Allow", "Nicht erlauben"), modifier = Modifier.weight(1f)) { answer(emptySet()) }
             }
+            Words(t("Allow All includes recordings of Medium’s pages\nwith all texts and pictures covered, never a game.", "Alles erlauben umfasst Aufnahmen von Mediums Seiten\nmit verdeckten Texten und Bildern, nie ein Spiel."), 13.sp, color = Quiet, center = true, modifier = Modifier.fillMaxWidth())
             Words(t("Or choose yourself", "Oder wähle selbst"), 17.sp, 600, modifier = Modifier.padding(top = 8.dp).semantics { heading() })
             for (g in Reports.Group.entries) Row(Modifier.fillMaxWidth().tap(g.title()) { chosen = g.turned(chosen) }.semantics { stateDescription = if (g.isOn(chosen)) t("On", "An") else t("Off", "Aus") }, Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) { Words(g.title(), 15.sp, 600); Words(g.text(), 13.sp, color = Quiet) }

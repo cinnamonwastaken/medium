@@ -26,7 +26,7 @@ enum ReportKind: String, CaseIterable, Identifiable {
     var isOn: Bool { UserDefaults.standard.bool(forKey: rawValue) }
     /// Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
     /// and nothing new goes along before that. The same number in all three editions; a test notices a change of `CrashReports.tags` without it.
-    static let words = 5
+    static let words = 6
     static let asked = "reportKindsAsked\(words)"
     /// Said yes to what reports hold now. A yes from before does not cover it.
     static let more = "reportMore\(words)"

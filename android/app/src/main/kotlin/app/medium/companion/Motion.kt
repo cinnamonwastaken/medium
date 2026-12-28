@@ -240,3 +240,6 @@ object Spin {
         drawCircle(Color.White.copy(0.45f), r * 0.155f, c, style = Stroke(2f))
     }
 }
+
+/** Not to be seen in a recording (Reports.kt). Texts and pictures are covered by themselves; this is for what Medium draws by hand. */
+fun androidx.compose.ui.semantics.SemanticsPropertyReceiver.covered() { this[io.sentry.android.replay.SentryReplayModifiers.SentryPrivacy] = "mask" }

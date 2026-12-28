@@ -43,20 +43,21 @@ object Reports {
     // Not a secret: it only lets somebody send reports, not read them.
     private const val Address = "https://67a6e6dd5ac18666c6ebf81ad6ccd52f@o4512669631578112.ingest.de.sentry.io/4512669642522704"
 
-    enum class Kind { Crashes, Problems, Speed, Names, Number }
+    enum class Kind { Crashes, Problems, Speed, Names, Number, Replay }
 
-    /** What the question offers: three choices (owner's wish). The random number goes along with every yes and is named in the text. The same three stand in launcher's CrashReports.swift and windows/Medium/UI/UpdateViews.cs. */
-    enum class Group(val kinds: Set<Kind>) { Errors(setOf(Kind.Crashes, Kind.Problems)), Performance(setOf(Kind.Speed)), Names(setOf(Kind.Names));
-        fun title() = when (this) { Errors -> t("Crashes and errors", "Abstürze und Fehler"); Performance -> t("Performance", "Leistung"); Names -> t("Name of the game", "Name des Spiels") }
+    /** What the question offers: three choices (owner's wish) and, only on the phone, recordings. The random number goes along with every yes and is named in the text. The first three stand in launcher's CrashReports.swift and windows/Medium/UI/UpdateViews.cs. */
+    enum class Group(val kinds: Set<Kind>) { Errors(setOf(Kind.Crashes, Kind.Problems)), Performance(setOf(Kind.Speed)), Names(setOf(Kind.Names)), Replay(setOf(Kind.Replay));
+        fun title() = when (this) { Errors -> t("Crashes and errors", "Abstürze und Fehler"); Performance -> t("Performance", "Leistung"); Names -> t("Name of the game", "Name des Spiels"); Replay -> t("Screen recordings", "Bildschirmaufnahmen") }
         fun text() = when (this) {
             Errors -> t("What failed, where and on which phone, with power and heat.", "Was scheiterte, wo und auf welchem Handy, mit Strom und Wärme.")
             Performance -> t("How long opening, starting a game and pages take.", "Wie lange Öffnen, Spielstart und Seiten dauern.")
             Names -> t("Only for games from Steam.", "Nur bei Spielen von Steam.")
+            Replay -> t("Medium’s pages as a video, with all texts and pictures covered. Never a game.", "Mediums Seiten als Video, alle Texte und Bilder verdeckt. Nie ein Spiel.")
         }
         fun isOn(all: Set<Kind>) = kinds.any { it in all }
         fun turned(all: Set<Kind>): Set<Kind> {
             val out = if (isOn(all)) all - kinds else all + kinds
-            return if (out.any { it == Kind.Crashes || it == Kind.Problems || it == Kind.Speed }) out + Kind.Number else out - Kind.Number
+            return if (out.any { it == Kind.Crashes || it == Kind.Problems || it == Kind.Speed || it == Kind.Replay }) out + Kind.Number else out - Kind.Number
         }
     }
 
@@ -64,7 +65,7 @@ object Reports {
      * Which question the user answered. **Raise it whenever reports hold something new**: then everybody is asked again after the update,
      * and nothing new goes along before that. The same number in all three editions; ReportsTest notices a change of `names` without it.
      */
-    const val Words = 5
+    const val Words = 6
     /** What a report may hold, in the order it is shown. Nothing else leaves (`strip`). */
     val names: List<Pair<String, () -> String>> = listOf(
         "error" to { t("Message", "Meldung") }, "times" to { t("Times", "Zeiten") }, "place" to { t("Place in the program", "Stelle im Programm") }, "code" to { t("Error code", "Fehlercode") }, "app" to { t("Game", "Spiel") }, "steam" to { t("Steam number", "Steam-Nummer") },
@@ -103,7 +104,7 @@ object Reports {
     fun renew() = keep(now().copy(number = UUID.randomUUID().toString()))
     fun offers(on: Boolean) = keep(now().copy(offers = on))
 
-    private fun follow() { val want = now().kinds.any { it == Kind.Crashes || it == Kind.Problems || it == Kind.Speed }; if (Sentry.isEnabled()) Sentry.close(); if (want && !trial) begin(now().kinds) }
+    private fun follow() { val want = now().kinds.any { it == Kind.Crashes || it == Kind.Problems || it == Kind.Speed || it == Kind.Replay }; if (Sentry.isEnabled()) Sentry.close(); if (want && !trial) begin(now().kinds) }
     @Volatile private var byHand = false
     private fun begin(kinds: Set<Kind>) = SentryAndroid.init(App.now) { o ->
         o.dsn = Address; o.environment = "production"; o.release = "medium-android@" + Update.version
@@ -119,18 +120,25 @@ object Reports {
         o.isEnableAutoActivityLifecycleTracing = false; o.isEnablePerformanceV2 = false; o.isEnableFramesTracking = false; o.tracesSampleRate = if (Kind.Speed in kinds) 1.0 else null
         o.beforeSendTransaction = SentryOptions.BeforeSendTransactionCallback { x, _ -> runCatching { val s = now(); if (Kind.Speed in s.kinds && s.words >= Words) strip(x, phone(), s.number) else null }.getOrNull() }
         o.beforeSend = SentryOptions.BeforeSendCallback { e, _ -> runCatching { let(e) }.getOrNull() }
+        // Recordings of Medium's own pages: the half minute before an error, and one visit in ten as a whole. Never in a game's process.
+        val films = !windows && Kind.Replay in kinds && now().words >= Words
+        o.sessionReplay.onErrorSampleRate = if (films) 1.0 else null; o.sessionReplay.sessionSampleRate = if (films) 0.1 else null
+        o.sessionReplay.setMaskAllText(true); o.sessionReplay.setMaskAllImages(true); o.sessionReplay.isCaptureSurfaceViews = false; o.sessionReplay.isNetworkCaptureBodies = false
+        o.sessionReplay.setBeforeErrorSampling { e, _ -> runCatching { goes(e) && Kind.Replay in now().kinds }.getOrDefault(false) }
+        o.beforeSendReplay = SentryOptions.BeforeSendReplayCallback { r, _ -> runCatching { val s = now(); if (Kind.Replay in s.kinds && s.words >= Words) strip(r, phone(), s.number) else null }.getOrNull() }
     }
     /** The last word before something leaves: the answer as it stands now. */
     private fun let(e: SentryEvent): SentryEvent? {
-        val s = now(); val hand = byHand && e.getTag("kind") == "byhand"
-        val stuck = e.exceptions.orEmpty().any { it.mechanism?.type?.contains("ANR", true) == true || it.mechanism?.type == "AppExitInfo" }
-        val kind = if (stuck || e.getTag("kind") == "problem") Kind.Problems else Kind.Crashes
-        if (!hand && kind !in s.kinds) return null
+        if (!goes(e)) return null
+        val s = now(); val hand = byHand && e.getTag("kind") == "byhand"; val stuck = stuck(e)
         val own = e.getTag("kind") != null
         // A crash of Medium brings along what a crash report may hold, once that has been said yes to.
         val more = if (!own && s.words >= Words) crash(stuck) else null
         return strip(e, if (hand) null else s.number, more)
     }
+    private fun stuck(e: SentryEvent) = e.exceptions.orEmpty().any { it.mechanism?.type?.contains("ANR", true) == true || it.mechanism?.type == "AppExitInfo" }
+    /** Whether a yes covers this one, or the user has just pressed Send. */
+    private fun goes(e: SentryEvent) = byHand && e.getTag("kind") == "byhand" || (if (stuck(e) || e.getTag("kind") == "problem") Kind.Problems else Kind.Crashes) in now().kinds
     private fun crash(stuck: Boolean) = Draft("", if (stuck) phone() + power() else phone(), mapOf("steps" to Step.last(), "settings" to settings()))
 
     /** Something did not work. Sent with a yes given before; otherwise, with `asks`, the user is asked on the spot. */
@@ -180,12 +188,18 @@ object Reports {
         d.tags.forEach { (k, v) -> setTag(k, v) }; contexts.put("medium", d.more)
     }
 
+    /** A game was closed: Medium ends that process itself, which looks to Android as if something had killed it. */
+    fun closes() { runCatching { File(App.now.filesDir, "closed").let { f -> f.writeText(((if (f.exists()) f.readLines() else emptyList()).takeLast(19) + "${android.os.Process.myPid()} ${System.currentTimeMillis()}").joinToString("\n")) } } }
+    /** Numbers of processes come again after a while, so the time has to fit too. */
+    internal fun closed(notes: String, pid: Int, at: Long) = notes.lines().any { l -> val p = l.split(' '); p.size == 2 && p[0] == "$pid" && p[1].toLongOrNull()?.let { at - it in -2_000..15_000 } == true }
+
     /** Android writes down how a program ended. A fault in native code or too little memory leaves nothing else behind. */
     private fun ends() {
+        val own = runCatching { File(App.now.filesDir, "closed").readText() }.getOrDefault("")
         val p = App.now.getSharedPreferences("offers", Context.MODE_PRIVATE); val since = p.getLong("ends", System.currentTimeMillis()); p.edit().putLong("ends", System.currentTimeMillis()).apply()
         if (Kind.Crashes !in now().kinds || now().words < Words || trial) return
         for (x in App.now.getSystemService(ActivityManager::class.java).getHistoricalProcessExitReasons(null, 0, 8)) {
-            if (x.timestamp <= since) continue
+            if (x.timestamp <= since || closed(own, x.pid, x.timestamp)) continue
             val why = when (x.reason) { ApplicationExitInfo.REASON_CRASH_NATIVE -> "native crash"; ApplicationExitInfo.REASON_LOW_MEMORY -> "too little memory"; ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE -> "used too much"; ApplicationExitInfo.REASON_SIGNALED -> "signal ${x.status}"; else -> null } ?: continue
             // In the background Android may end a program at any time; that is no fault.
             if (x.reason != ApplicationExitInfo.REASON_CRASH_NATIVE && x.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND_SERVICE) continue
@@ -216,17 +230,21 @@ object Reports {
     /** In steps: the exact number would single a phone out, and nobody needs it. */
     fun free(b: Long) = when (b / 1_000_000_000) { in Long.MIN_VALUE until 5 -> "under 5 GB"; in 5 until 20 -> "5 to 20 GB"; in 20 until 100 -> "20 to 100 GB"; else -> "over 100 GB" }
 
-    /** The last different error lines of Wine, DXVK and vkd3d-proton, cleaned. Everything else in a log stays here. `mesa`: those of OpenGL as well, for a report somebody writes. */
-    fun errors(log: String, mesa: Boolean = false): List<String> {
+    /** The last different error lines of Wine, DXVK, vkd3d-proton, Mesa (OpenGL) and Java, cleaned. Everything else in a log stays here. */
+    fun errors(log: String): List<String> {
         val out = mutableListOf<String>(); val seen = HashSet<String>()
         for (l in log.lines().asReversed()) { if (out.size == 15) break
-            if (!line.containsMatchIn(l) && !(mesa && l.startsWith("MESA: error: "))) continue
+            if (!line.containsMatchIn(l) && !l.startsWith("MESA: error: ") && !javaSays.containsMatchIn(l)) continue
             // Places in the memory of a crashed game, in the way the cleaning leaves alone: they say where it crashed and nothing about anybody.
             val rest = l.replace(Regex("^([0-9a-f]{4}:)+"), "").replace(Regex("\\b0{3,}([0-9A-Fa-f]{1,13})\\b"), "0x$1"); if ("steam" in rest.lowercase() || noise.any { it in rest }) continue
             val c = clean(rest)!!.trim(); if (seen.add(pattern(c))) out += c }
         return out.asReversed()
     }
     private val line = Regex("^([0-9a-f]{4}:)*(err:\\w+:\\w+ |err: |wine: Unhandled )")
+    /** How a game written in Java says that it failed: the error, or the part it crashed in. */
+    private val javaSays = Regex("^(Exception in thread |Caused by: |#\\s+EXCEPTION_|# [CVJjv]\\s+\\S)")
+    /** Whether the log says that the game crashed. Java deals with its crashes itself, so Wine does not see them. */
+    fun crashed(log: String) = "wine: Unhandled" in log || "# A fatal error has been detected by the Java Runtime" in log
     /** On every phone, also when all is well. */
     private val noise = listOf("EDID", "display metadata")
     /** The end of a log is what counts, and all that is read. */
@@ -256,13 +274,24 @@ object Reports {
         if (e.getTag("kind") == "byhand") e.threads = null
         val tags = (extra?.tags.orEmpty() + e.tags.orEmpty()).filterKeys { k -> k == "kind" || k != "number" && names.any { it.first == k } }
         e.tags = tags.mapValues { (k, v) -> if (k == "steam") v.filter(Char::isDigit).take(8) else clean(v)!! }
+        val film = e.contexts["replay"]   // the number of the recording that belongs to it, if there is one
         for (k in e.contexts.keys().toList()) e.contexts.remove(k)
+        if (film != null) e.contexts.put("replay", film)
         if (os != null) e.contexts.setOperatingSystem(os)
         if (more != null) e.contexts.put("medium", more.filterKeys { k -> names.any { it.first == k } }.mapValues { (_, v) -> v.map { clean(it) } })
         for (x in e.exceptions.orEmpty()) { x.value = clean(x.value); x.mechanism?.data = null; strip(x.stacktrace) }
         for (t in e.threads.orEmpty()) strip(t.stacktrace)
         e
     }.getOrNull()
+    /** A recording: its pictures are covered before they are kept; around them stands only which kind of phone it was. */
+    fun strip(r: io.sentry.SentryReplayEvent, phone: Map<String, String>, number: String?): io.sentry.SentryReplayEvent {
+        val os = r.contexts.operatingSystem?.let { o -> io.sentry.protocol.OperatingSystem().apply { name = o.name; version = o.version } }
+        r.user = number?.let { User().apply { id = it } }; r.serverName = null; r.request = null; r.breadcrumbs = null; r.extras = null; r.urls = emptyList(); r.segmentNames = null
+        r.tags = mapOf("kind" to "replay") + phone.filterKeys { it in measured }
+        for (k in r.contexts.keys().toList()) r.contexts.remove(k)
+        if (os != null) r.contexts.setOperatingSystem(os)
+        return r
+    }
     /** What goes along with a time. */
     private val measured = setOf("model", "cpu", "ram")
     /** How long something took: what it was, on which kind of phone, and nothing that happened meanwhile. */

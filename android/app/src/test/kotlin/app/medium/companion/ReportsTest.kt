@@ -18,7 +18,7 @@ class ReportsTest {
     }
 
     /** Reports hold something new? Then raise `Reports.Words`, so that everybody is asked again, and change this line with it. */
-    @Test fun moreInReportsMeansAskingAgain() = assertEquals("5 error times place code app steam log after steps gpu driver hz power heat model cpu ram free versions engine settings number discord",
+    @Test fun moreInReportsMeansAskingAgain() = assertEquals("6 error times place code app steam log after steps gpu driver hz power heat model cpu ram free versions engine settings number discord",
         "${Reports.Words} " + Reports.names.joinToString(" ") { it.first })
 
     @Test fun onlyWhatIsListedLeaves() {
@@ -37,6 +37,27 @@ class ReportsTest {
         assertEquals(listOf("Starts, 5 s before"), Step.told(listOf("1000 Starts", "2000 Somebody", "x"), 6000))
     }
 
+    /** A game that Medium closed itself is no crash, one that Android ended is. */
+    @Test fun closingAGameIsNoCrash() {
+        val notes = "100 5000\n4321 90000\nrubbish"
+        assertTrue(Reports.closed(notes, 4321, 90_400)); assertTrue(Reports.closed(notes, 4321, 89_900)); assertFalse(Reports.closed(notes, 4321, 200_000)); assertFalse(Reports.closed(notes, 4322, 90_400)); assertFalse(Reports.closed("", 1, 0))
+    }
+
+    /** Around a recording stands only the kind of phone, and it has to be allowed by itself. */
+    @Test fun recordingsSayNothingElse() {
+        val r = io.sentry.SentryReplayEvent().apply { user = User().apply { email = "ann@example.com" }; setTag("app", "Hades"); urls = listOf("Hades"); segmentNames = listOf("Hades"); contexts.put("app", mapOf("a" to "b")); setExtra("a", "b") }
+        val s = Reports.strip(r, mapOf("model" to "Phone", "free" to "x"), "n1")
+        assertEquals(mapOf("kind" to "replay", "model" to "Phone"), s.tags); assertEquals("n1", s.user!!.id); assertNull(s.user!!.email); assertTrue(s.urls!!.isEmpty()); assertNull(s.segmentNames); assertTrue(s.extras.isNullOrEmpty()); assertTrue(s.contexts.keys().toList().isEmpty())
+        assertTrue(Reports.Group.entries.filter { Reports.Kind.Replay in it.kinds } == listOf(Reports.Group.Replay))
+    }
+
+    /** Games written in Java say themselves that they failed. */
+    @Test fun javaErrorLines() {
+        val log = "loading\n#\n# A fatal error has been detected by the Java Runtime Environment:\n#\n#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x1\n# C  [opengl32.dll+0x12]\nException in thread \"main\" java.lang.Error: no\n\tat a.b(C.java:1)"
+        assertTrue(Reports.crashed(log)); assertFalse(Reports.crashed("loading"))
+        assertEquals(listOf("#  EXCEPTION_ACCESS_VIOLATION (0xc0000005) at pc=0x1", "# C  [opengl32.dll+0x12]", "Exception in thread <text> java.lang.Error: no"), Reports.errors(log))
+    }
+
     @Test fun writtenReportsHaveNoTrace() {
         val e = SentryEvent().apply { setTag("kind", "byhand"); threads = listOf(io.sentry.protocol.SentryThread()) }
         assertTrue(Reports.strip(e)!!.threads.isNullOrEmpty())
@@ -50,9 +71,8 @@ class ReportsTest {
 
     /** A report written over a game names it when it comes from Steam, and carries the last error lines; an idea carries neither. */
     @Test fun aReportOverAGameSaysWhich() {
-        val log = Reports.errors("info: x\nMESA: error: zink: could not create swapchain\nerr:   D3D11: no view", true)
+        val log = Reports.errors("info: x\nMESA: error: zink: could not create swapchain\nerr:   D3D11: no view")
         assertEquals(listOf("MESA: error: zink: could not create swapchain", "err:   D3D11: no view"), log)
-        assertEquals(listOf("err:   D3D11: no view"), Reports.errors("MESA: error: x\nerr:   D3D11: no view"))
         assertEquals(mapOf("app" to "Space Haven", "steam" to "979110"), Reports.named("Space Haven" to 979110)); assertTrue(Reports.named("My secret tool" to null).isEmpty()); assertTrue(Reports.named(null).isEmpty())
         val idea = Reports.byHand("Idea", "more", "Space Haven" to 979110, log); assertNull(idea.tags["app"]); assertNull(idea.more["log"])
     }

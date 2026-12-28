@@ -882,7 +882,7 @@ public class ReportTests
     /// <summary>Reports hold something new? Then raise `Reports.Words`, so that everybody is asked again, and change this line with it.</summary>
     [Fact]
     public void More_in_reports_means_asking_again() =>
-        Assert.Equal("5 kind store code app steam about gpu driver cpu ram free used after screens power discord", $"{Reports.Words} {string.Join(' ', Reports.Tags)}");
+        Assert.Equal("6 kind store code app steam about gpu driver cpu ram free used after screens power discord", $"{Reports.Words} {string.Join(' ', Reports.Tags)}");
     /// <summary>The example in the question shows nothing that could not leave, and says it all.</summary>
     [Fact]
     public void The_example_is_a_true_one()

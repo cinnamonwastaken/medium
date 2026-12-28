@@ -60,14 +60,14 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     var trouble by mutableStateOf<String?>(null)
     /** What went wrong, for the developer. Sent with a yes given before; without one a button beside the message shows it first. */
     private var draft by mutableStateOf<Draft?>(null); private var reads by mutableStateOf(false); private var telling by mutableStateOf(false)
-    private fun errors(mesa: Boolean = false) = Reports.errors(Reports.tail(java.io.File(activity.filesDir, "wine.log")) + "\n" + Windows.errors12(activity), mesa)
+    private fun errors() = Reports.errors(Reports.tail(java.io.File(activity.filesDir, "wine.log")) + "\n" + Windows.errors12(activity))
     fun failed(what: String, code: Int, error: Throwable?, lacks: String?, seconds: Long, asks: Boolean) = runCatching {
         Step.note(Step.Fails); Timing.runs(false)
         val d = Reports.problem(what, error, name to app, code.takeIf { it > 0 }?.toString(), errors(), lacks, seconds.takeIf { it > 0 }?.let { "$it s" }, asks = false)
         if (asks) ui { draft = d }
     }.let { }
     /** Whether Wine says in its log that a program crashed. */
-    fun crashed() = "wine: Unhandled" in Reports.tail(java.io.File(activity.filesDir, "wine.log"))
+    fun crashed() = Reports.crashed(Reports.tail(java.io.File(activity.filesDir, "wine.log")))
     /** The measured frames, or null while they are not wanted. */
     var frames by mutableStateOf<String?>(null)
     var showFrames by mutableStateOf(prefs(activity).getBoolean("frames", false)); private set
@@ -95,7 +95,7 @@ class GameGlass(private val host: GameHost, private val name: String, private va
             AnimatedVisibility(menu, Modifier.align(Alignment.CenterStart), enter = slideInHorizontally(spring(1f, 480f)) { -it }, exit = slideOutHorizontally(spring(1f, 560f)) { -it }) { Menu(side.calculateLeftPadding(dir)) }
             if (touch.arranging) Arrange()
             if (reads) draft?.let { d -> OfferSheet(d) { reads = false; draft = null } }
-            if (telling) ProblemSheet(name to app, { errors(true) }) { telling = false }
+            if (telling) ProblemSheet(name to app, { errors() }) { telling = false }
         }
     }
 
@@ -118,11 +118,23 @@ class GameGlass(private val host: GameHost, private val name: String, private va
                 Second(t("Back to Medium", "Zurück zu Medium"), "chevron.left") { host.end() }
                 if (draft != null) Second(t("Send a report …", "Bericht senden …")) { reads = true }
             }
-            else if (!still) {
+            else { if (touch.fresh) { How(); Spacer(Modifier.height(30.dp)) }; if (!still) {
                 val p by rememberInfiniteTransition(label = "wait").animateFloat(0f, 1f, infiniteRepeatable(tween(1500, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "wait")
                 Canvas(Modifier.size(150.dp, 3.dp)) { drawRoundRect(Color.White.copy(.16f), cornerRadius = CornerRadius(9f)); drawRoundRect(Color.White, Offset(size.width * .7f * p, 0f), Size(size.width * .3f, size.height), CornerRadius(9f)) }
-            }
+            } }
         }
+    }
+
+    /** The first time a game starts: with a mouse game, the controller's buttons would do nothing. Without an answer it is asked again. */
+    @Composable private fun How() = Column(Modifier.widthIn(max = 420.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        val w = touch.layout.walk
+        Words(t("How do you want to play?", "Womit willst du spielen?"), 17.sp, 600, center = true)
+        Spacer(Modifier.height(12.dp))
+        Choice(listOf(Walk.Pad to "Controller", Walk.Finger to t("Mouse", "Maus"), Walk.Wasd to t("Keys", "Tasten")), w, Modifier, 15.sp) { touch.choose(it) }
+        Spacer(Modifier.height(12.dp))
+        Words(when (w) { Walk.Finger -> t("Your finger is the mouse. Good for strategy games.\nYou can change it in the menu during the game.", "Dein Finger ist die Maus. Gut für Strategiespiele.\nDu kannst es im Spiel über das Menü ändern.")
+            Walk.Wasd -> t("A stick for WASD, with keys and mouse buttons.\nYou can change it in the menu during the game.", "Ein Stick für WASD, dazu Tasten und Maustasten.\nDu kannst es im Spiel über das Menü ändern.")
+            else -> t("For games that support a controller.\nYou can change it in the menu during the game.", "Für Spiele, die einen Controller unterstützen.\nDu kannst es im Spiel über das Menü ändern.") }, 13.5.sp, color = Quiet, center = true)
     }
 
     @Composable private fun Line(icon: String, text: String, value: String = "", act: () -> Unit) = Row(Modifier.tap(text, act = act).fillMaxWidth().height(50.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
