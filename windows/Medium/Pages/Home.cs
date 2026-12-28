@@ -25,6 +25,16 @@ public static class Tiles
         body.Spacing = 5; price.Height = 20;
         return new Tap(body, Look.Picture, () => MainWindow.Now.Open(Library.Now[g.Id] ?? g)) { Game = g };
     }
+    /// <summary>A search result with its store. Steam's open inside Medium, the others through CheapShark's link.</summary>
+    public static Tap Priced(Deal d, double width = 268)
+    {
+        var g = d.Store != Store.Steam || d.SteamId is not { } id ? null : Library.Now.Steam(id) ?? new Game { Id = $"steam:{id}", Name = d.Name, Store = Store.Steam, SteamId = id, Owned = false, Link = $"steam://rungameid/{id}", Wide = d.Wide };
+        var owned = d.SteamId is { } n && Library.Now.Has(n);
+        var price = Kit.Row(8, owned || d.Discount == 0 ? null : Percent(d.Discount), Kit.T(owned ? L("In deiner Mediathek", "In your library") : d.Price, 12.5, FontWeight.SemiBold, 0.75), owned || d.Before is null ? null : Old(d.Before)); price.Height = 20;
+        var where = Kit.T(d.Also is { } also && !owned ? $"{d.Store.Title()} · {also.Store.Title()} {also.Price}" : d.Store.Title(), 12, FontWeight.Medium, 0.5).With(t => t.MaxWidth = width);
+        var body = Kit.Col(5, g is not null ? Kit.Art(g, true, width, width * 215 / 460, 12) : Kit.Art(d.Wide, width, width * 215 / 460, 12), new GlidingName(d.Name, 13.5, FontWeight.SemiBold, 1, width), price, where);
+        return new Tap(body, Look.Picture, () => { if (g is not null) MainWindow.Now.Open(Library.Now[g.Id] ?? g); else Opener.Open(d.Link); }) { Game = g };
+    }
     public static TextBlock Percent(int n) => Kit.T(L($"−{n} %", $"−{n}%"), 12.5, FontWeight.Bold).With(t => t.Foreground = new SolidColorBrush(Color.FromRgb(104, 214, 122)));
     public static TextBlock Old(string price) => Kit.T(price, 12, FontWeight.Medium, 0.5).With(t => t.TextDecorations = TextDecorations.Strikethrough);
 }

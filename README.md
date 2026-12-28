@@ -23,7 +23,7 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 | Needs | macOS 27, M1 or later | Windows 10 or 11, 64-bit |
 | Translates games | yes: Wine + DXMT, for now with Rosetta 2 | no, Windows runs them itself |
 | Your games | from Steam, and your own Windows programs | installed ones from Steam, Epic Games, GOG and itch.io, and your own programs |
-| Shop | Steam; free games and prices of Epic Games and GOG through [CheapShark](https://www.cheapshark.com) | Steam; free games of Epic Games and GOG through CheapShark |
+| Shop | Steam; free games and prices of Epic Games and GOG through [CheapShark](https://www.cheapshark.com) | the same |
 | Written in | Swift, SwiftUI | C#, Avalonia |
 | Code | [`launcher/`](launcher) | [`windows/`](windows/README.md) |
 | Build | `ci/build-dmg.sh` → `Medium.dmg` | `ci/build-windows.sh` → `Medium-Setup.exe`, `Medium-Windows.zip` |

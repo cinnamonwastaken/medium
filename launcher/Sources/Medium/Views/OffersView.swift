@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The three parts of the shop.
 enum ShopPart: String, CaseIterable {
-    case discover, free, search
-    var title: String { switch self { case .discover: L("Entdecken"); case .free: L("Gerade kostenlos"); case .search: L("Suchen") } }
+    case discover, forYou, free
+    var title: String { switch self { case .discover: L("Entdecken"); case .forYou: L("Für dich"); case .free: L("Gerade kostenlos") } }
 }
 
 /// Wide picture, name, store and price. A Steam game opens inside Medium, the others on their store's page.
@@ -193,63 +193,4 @@ struct FreeGamesPart: View {
             }
         }
     }
-}
-
-/// Finds games by name and price, at Steam, Epic and GOG at once.
-struct ShopSearchPart: View {
-    @Environment(LibraryStore.self) private var store
-    @State private var query = Offers.Query()
-    @State private var found: [Offer] = []
-    @State private var asking = false
-    @State private var answered: Offers.Query?
-    @State private var missing: [GameStore] = []
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            VStack(alignment: .leading, spacing: 14) {
-                SearchField(text: query.text, prompt: L("Welches Spiel suchst du?"), changed: { query.text = $0 },
-                            move: { if $0 > 0 { PadInput.front?.makeFirstResponder(nil) } }, open: {}, play: {}, close: { query.text = ""; PadInput.front?.makeFirstResponder(nil) })
-                    .frame(height: 44)
-                Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
-            }
-            ButtonRows(spacing: 28) {
-                ChoiceChips(selection: $query.upTo, choices: [(nil, L("Jeder Preis")), (0, L("Kostenlos"))] + [5, 10, 20, 40].map { ($0, L("bis \(Self.money($0))")) })
-                ChoiceChips(selection: $query.cheapest, choices: [(false, L("Beste Treffer")), (true, L("Günstigste zuerst"))])
-                Button { Haptics.tick(); query.sale.toggle() } label: {
-                    Label("Nur im Angebot", icon: query.sale ? "checkmark.circle.fill" : "circle")
-                }
-                .buttonStyle(QuietButtonStyle(chosen: query.sale)).fixedSize().frame(height: 28)
-            }
-        }
-        .padding(.horizontal, HomeLayout.margin)
-        .task(id: query) {
-            asking = true
-            // Nothing asked yet: what is on sale.
-            let ask = query.isEmpty ? Offers.Query(sale: true, cheapest: query.cheapest) : query
-            if query != Offers.Query() { do { try await Task.sleep(for: .milliseconds(450)) } catch { return } }
-            var (list, away) = await Offers.search(ask)
-            guard !Task.isCancelled else { return }
-            if store.family.isOn { list = list.filter { $0.store == .steam } }
-            withAnimation(.smooth(duration: 0.25)) { found = list; missing = away; asking = false; answered = query }
-        }
-        if asking, found.isEmpty { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 50) }
-        else if found.isEmpty {
-            Text(missing.count == 3 ? L("Die Shops sind gerade nicht erreichbar.") : L("Nichts gefunden")).font(.ui(15)).foregroundStyle(QuietStyle()).padding(.horizontal, HomeLayout.margin)
-        } else if answered?.isEmpty == true {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Gerade im Angebot").font(.ui(22, .bold))
-                Text("Medium vergleicht Steam, Epic Games und GOG. Preise mit ≈ kommen in Dollar von CheapShark und sind umgerechnet: Im Shop können sie abweichen.").font(.ui(14)).foregroundStyle(QuietStyle())
-            }
-            .padding(.horizontal, HomeLayout.margin)
-        }
-        OfferGrid(offers: found).opacity(asking ? 0.5 : 1)
-        if !asking, !store.family.isOn, !Offers.canLimit(answered?.upTo) {
-            Text("Die Preisgrenze lässt sich gerade nicht umrechnen, darum steht hier nur Steam.").font(.ui(13)).foregroundStyle(QuietStyle()).padding(.horizontal, HomeLayout.margin)
-        }
-        if !missing.isEmpty, missing.count < 3, !asking {
-            Text("Nicht erreichbar: \(missing.map(\.title).joined(separator: ", "))").font(.ui(13)).foregroundStyle(QuietStyle()).padding(.horizontal, HomeLayout.margin)
-        }
-    }
-
-    static func money(_ n: Int) -> String { n.formatted(.currency(code: PriceRegion.currency).precision(.fractionLength(0))) }
 }

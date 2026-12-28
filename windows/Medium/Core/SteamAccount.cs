@@ -130,6 +130,8 @@ public static class SteamAccount
 
     /// <summary>Tokens of Steam's own pages, for questions Steam does not answer to a program's sign-in. In memory only, asked for once in ten minutes at most.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string? Token, DateTime Asked)> spare = new();
+    /// <summary>The short-lived sign-in for one of Steam's own pages; null: not signed in, or Steam says no.</summary>
+    public static Task<string?> SiteToken(string site) => Spare(site);
     private static async Task<string?> Spare(string site)
     {
         if (spare.TryGetValue(site, out var had) && (had.Token is { } t && Expiry(t) > DateTime.UtcNow.AddMinutes(5) || had.Asked > DateTime.UtcNow.AddMinutes(-10))) return had.Token;

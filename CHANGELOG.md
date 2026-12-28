@@ -2,6 +2,15 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.15.0 (2026-12-28)
+
+- **Search in the shop**: One field on top of the shop finds games at Steam, Epic Games and GOG and shows the cheaper store.
+- **Filters**: By price, kind of game and discount, cheapest first or biggest discount first.
+- **More for you**: A page of its own with what suits you: on sale, for little money and more of each kind you like.
+- **Signed in when you buy**: Your Steam sign-in in Medium now also counts in the window with Steam’s shop. PayPal stays signed in until you close Medium. _Thanks to everyone who reported this._
+- **A larger shop window**: One press makes it as large as Medium, and it stays that way.
+- **Help**: A new page in the settings explains who sells the games, who sees your payment details and where prices come from.
+
 ## 1.14.0 (2026-12-28)
 
 - **A new icon**: A shiny disc with the play sign in its middle, on Mac, Windows and Android.

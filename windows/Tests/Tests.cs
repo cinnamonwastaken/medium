@@ -1388,4 +1388,55 @@ public class SmallThingsTests
     }
     [Theory, InlineData(1, 0, false), InlineData(2, 1, true), InlineData(3, 0, true), InlineData(3, 2, false), InlineData(0, 0, false), InlineData(255, 0, false)]
     public void A_controller_is_low_only_on_batteries(int kind, int level, bool low) => Assert.Equal(low, Pad.IsLow(kind, level));
+
+    private static ShopItem Priced(int id, long? cents, int off = 0, int tag = 9, bool free = false) => new() { Id = id, Name = $"g{id}", Tags = [tag], Weights = [10], Shown = true, Free = free, Price = cents is { } c ? new($"{c}", c, null, off, null) : null };
+    private static System.Text.Json.Nodes.JsonNode J(string s) => System.Text.Json.Nodes.JsonNode.Parse(s)!;
+    [Fact] public void The_shops_filters_and_orders()
+    {
+        ShopItem[] all = [Priced(1, 1999, 10), Priced(2, 499), Priced(3, null, free: true), Priced(4, 999, 75, 122), Priced(5, null)];
+        int[] Ids(ShopQuery q) => [.. q.Sorted(all.Where(q.Lets)).Select(i => i.Id)];
+        Assert.Equal([1, 2, 3, 4, 5], Ids(new())); Assert.Equal([3], Ids(new(UpTo: 0))); Assert.Equal([3, 2, 4], Ids(new(UpTo: 10, Order: ShopOrder.Cheapest)));
+        Assert.Equal([4, 1], Ids(new(Sale: true, Order: ShopOrder.Discount))); Assert.Equal([4], Ids(new(Tag: 122)));
+        Assert.True(new ShopQuery("  ").Empty); Assert.False(new ShopQuery(Tag: 9).Empty);
+    }
+    [Fact] public void Prices_of_several_stores_stand_in_one_line()
+    {
+        Deal D(Store s, string name, long cents, string price, int off = 0) => new(s, name, name, null, "https://x", null, price, cents, null, off);
+        var m = ShopSearch.Merge([D(Store.Steam, "Portal 2", 999, "9,99 €"), D(Store.Steam, "B", 100, "1,00 €")], [D(Store.Gog, "PORTAL® 2", 499, "≈ 4,99 €", 50)], ShopOrder.Best);
+        Assert.Equal(["PORTAL® 2", "B"], m.Select(d => d.Name)); Assert.Equal(Store.Steam, m[0].Also!.Value.Store);
+        Assert.Equal(["B", "PORTAL® 2"], ShopSearch.Merge([D(Store.Steam, "B", 100, "1,00 €")], [D(Store.Gog, "PORTAL® 2", 499, "≈ 4,99 €", 50)], ShopOrder.Cheapest).Select(d => d.Name));
+        // Dollars without a rate are not compared with euros.
+        Assert.Equal(Store.Steam, ShopSearch.Merge([D(Store.Steam, "A", 999, "9,99 €")], [D(Store.Gog, "A", 499, "$4.99")], ShopOrder.Best)[0].Store);
+        Assert.Null(ShopSearch.Address(new(UpTo: 10), null)); Assert.Contains("upperPrice=12.50", ShopSearch.Address(new(UpTo: 10), 0.8)); Assert.Contains("title=a%26b", ShopSearch.Address(new("a&b "), null));
+        var p = ShopSearch.Parse(J("""[{"storeID":"7","title":"x","gameID":"1","dealID":"a","salePrice":"5.00","normalPrice":"10.00"},{"storeID":"25","title":"x","gameID":"1","dealID":"b","salePrice":"4.00","normalPrice":"10.00"},{"storeID":"25","title":"y","gameID":"2","dealID":"c&d","salePrice":"4.00","normalPrice":"10.00"}]"""), "EUR", 0.5)!;
+        var one = Assert.Single(p); Assert.Equal((Store.Epic, 200L, 60, "https://www.cheapshark.com/redirect?dealID=b"), (one.Store, one.Cents, one.Discount, one.Link)); Assert.Null(ShopSearch.Parse(J("{}"), "USD", 1));
+    }
+    [Fact] public void Names_that_fit_stand_in_front()
+    {
+        List<Deal> all = [.. new[] { "Sportal", "Bridge Constructor Portal", "Portal® 2" }.Select(n => new Deal(Store.Steam, n, n, null, "https://x", null, "1", 1))];
+        Assert.Equal(["Bridge Constructor Portal", "Portal® 2", "Sportal"], ShopSearch.Front(all, "portal").Select(d => d.Name)); Assert.Equal("Portal® 2", ShopSearch.Front(all, "Portal 2")[0].Name); Assert.Equal(all, ShopSearch.Front(all, " "));
+    }
+    [Fact] public void Rows_for_the_user()
+    {
+        var picks = Enumerable.Range(1, 4).Select(i => Priced(i, 5999, i == 1 ? 50 : 0)).ToList(); List<ShopItem> kind = [.. Enumerable.Range(3, 10).Select(i => Priced(i, i < 8 ? 500 : 2500, 20))];
+        var rows = Picks.Rows(picks, [new("Few", [Priced(20, 100), Priced(21, 100)]), new("Kind", kind)], new(), 10, "Cheap", _ => false);
+        Assert.Equal([Text.L("Für dich", "For You"), Text.L("Für dich im Angebot", "For You on Sale"), "Cheap", "Kind"], rows.Select(r => r.Title));
+        Assert.Equal(1, rows[1].Items[0].Id); Assert.Equal([20, 21, 5, 6, 7], rows[2].Items.Select(i => i.Id));
+        Assert.Empty(Picks.Rows(picks, [], new(), 10, "", _ => true));
+    }
+    [Fact] public void The_sign_in_for_Steams_pages()
+    {
+        string T(DateTime end) => "h." + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($$"""{"sub":"76561190000000000","exp":{{new DateTimeOffset(end).ToUnixTimeSeconds()}}}""")).TrimEnd('=') + ".s";
+        var now = DateTime.UtcNow; var good = ShopWeb.Cookie(T(now.AddHours(1)))!;
+        Assert.StartsWith("76561190000000000%7C%7Ch.", good); Assert.True(ShopWeb.Holds("steamLoginSecure", good, now)); Assert.False(ShopWeb.Holds("other", good, now));
+        Assert.False(ShopWeb.Holds("steamLoginSecure", ShopWeb.Cookie(T(now.AddMinutes(1)))!, now)); Assert.Null(ShopWeb.Cookie("nonsense"));
+    }
+    private static string Root { get { var d = new DirectoryInfo(AppContext.BaseDirectory); while (d is not null && !Directory.Exists(Path.Combine(d.FullName, "launcher"))) d = d.Parent; return d!.FullName; } }
+    [Fact] public void Help_says_the_same_on_the_Mac()
+    {
+        var mac = File.ReadAllText(Path.Combine(Root, "launcher/Sources/Medium/Views/HelpViews.swift"));
+        Assert.Equal(11, Help.All.Sum(p => p.Answers.Length));
+        if (Text.German) Assert.All(Help.All.SelectMany(p => p.Answers), a => { Assert.Contains(a.Ask, mac); Assert.Contains(a.Say, mac); });
+        else { var en = File.ReadAllText(Path.Combine(Root, "launcher/Resources/en.lproj/Localizable.strings")); Assert.All(Help.All.SelectMany(p => p.Answers), a => { Assert.Contains(a.Ask, en); Assert.Contains(a.Say, en); }); }
+    }
 }

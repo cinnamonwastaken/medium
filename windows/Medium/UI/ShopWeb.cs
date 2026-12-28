@@ -24,6 +24,9 @@ public sealed partial class ShopWeb : NativeControlHost
     public bool Loading { get; private set; } = true;
     public bool CanGoBack { get; private set; }
     public bool Failed { get; private set; }
+    /// <summary>Something of the first page is there. Until then the engine's window has no shape at all, so that Medium's sign for loading behind it can be seen.</summary>
+    public bool Ready { get; private set; }
+    private void Come() { if (Ready) return; Ready = true; Fit(); Changed?.Invoke(); }
     public event Action? Changed;
     /// <summary>Esc, pressed inside the page.</summary>
     public event Action? Leaves;
@@ -57,10 +60,18 @@ public sealed partial class ShopWeb : NativeControlHost
         {
             // Its crash reports would go to Microsoft: not without a yes.
             var options = new CoreWebView2EnvironmentOptions { Language = Text.L("de", "en"), IsCustomCrashReportingEnabled = true };
-            var world = await CoreWebView2Environment.CreateAsync(null, Folder, options);
+            var world = shared ?? await CoreWebView2Environment.CreateAsync(null, Folder, options);
             if (ended) return;
-            var made = await world.CreateCoreWebView2ControllerAsync(window);
+            CoreWebView2Controller made;
+            try { made = await world.CreateCoreWebView2ControllerAsync(window); }
+            catch (Exception e) when (world == shared && e is COMException or InvalidOperationException)
+            {
+                // The engine ended by itself meanwhile (an update of Edge, a crash): once more from the start.
+                Rest(); world = await CoreWebView2Environment.CreateAsync(null, Folder, options);
+                made = await world.CreateCoreWebView2ControllerAsync(window);
+            }
             if (ended) { made.Close(); return; }
+            _ = Stay(world);
             controller = made;
             var web = made.CoreWebView2; var s = web.Settings;
             s.AreDevToolsEnabled = s.AreHostObjectsAllowed = s.IsWebMessageEnabled = s.IsStatusBarEnabled = s.IsPasswordAutosaveEnabled = s.IsGeneralAutofillEnabled = false;
@@ -68,7 +79,8 @@ public sealed partial class ShopWeb : NativeControlHost
             web.NavigationStarting += (_, e) => { if (!Allowed(e.Uri)) { e.Cancel = true; return; } Loading = true; Failed = false; Read(web); };
             web.SourceChanged += (_, _) => Read(web);
             web.HistoryChanged += (_, _) => Read(web);
-            web.NavigationCompleted += (_, e) => { Loading = false; Failed = !e.IsSuccess && e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted); Read(web); };
+            web.DOMContentLoaded += (_, _) => Come();
+            web.NavigationCompleted += (_, e) => { Loading = false; Failed = !e.IsSuccess && e.WebErrorStatus is not (CoreWebView2WebErrorStatus.OperationCanceled or CoreWebView2WebErrorStatus.ConnectionAborted); Read(web); if (web.Source != "about:blank") Come(); };
             web.NewWindowRequested += (_, e) => { e.Handled = true; if (Allowed(e.Uri)) web.Navigate(e.Uri); };
             web.PermissionRequested += (_, e) => e.State = CoreWebView2PermissionState.Deny;
             web.DownloadStarting += (_, e) => e.Cancel = true;
@@ -76,11 +88,55 @@ public sealed partial class ShopWeb : NativeControlHost
             made.AcceleratorKeyPressed += (_, e) => { if (e.VirtualKey == 0x1B && e.KeyEventKind == CoreWebView2KeyEventKind.KeyDown) { e.Handled = true; Avalonia.Threading.Dispatcher.UIThread.Post(() => Leaves?.Invoke()); } };
             made.DefaultBackgroundColor = System.Drawing.Color.FromArgb(255, 27, 40, 56);
             Fit(); made.IsVisible = IsVisible;
+            if (first.StartsWith(sites[0], StringComparison.Ordinal)) await Task.WhenAny(Carry(web.CookieManager), Task.Delay(6000));
+            if (ended) return;
             web.Navigate(first); made.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
         }
         // Whatever a foreign engine throws: the window says so and offers the browser.
         catch (Exception e) when (e is not OutOfMemoryException) { Log.Write("shop", $"{e.GetType().Name} {e.HResult:X8}"); Failed = true; Loading = false; Changed?.Invoke(); }
+        // A page that never says it is there must not stay hidden.
+        await Task.Delay(12_000); if (!ended) Come();
     }
+    /// <summary>The engine goes on after the shop closes, with an empty page nobody sees: PayPal's sign-in and others only last as long as it runs, and ended with every visit before.</summary>
+    private static CoreWebView2Environment? shared;
+    private static CoreWebView2Controller? quiet;
+    private static async Task Stay(CoreWebView2Environment world)
+    {
+        if (shared == world) return;
+        shared = world;
+        try
+        {
+            var made = await world.CreateCoreWebView2ControllerAsync(new IntPtr(-3));   // HWND_MESSAGE: a window that is never shown
+            if (shared != world) { made.Close(); return; }
+            made.IsVisible = false; quiet = made;
+            made.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+            await made.CoreWebView2.TrySuspendAsync();
+        }
+        catch (Exception e) when (e is COMException or InvalidOperationException or NotImplementedException) { Log.Write("shop", e.GetType().Name); if (quiet is null && shared == world) shared = null; }
+    }
+    private static void Rest() { var was = quiet; quiet = null; shared = null; Try(() => was?.Close()); }
+
+    private static readonly string[] sites = ["https://store.steampowered.com/", "https://checkout.steampowered.com/"];
+    /// <summary>Whoever signed in to Steam in Medium is signed in on Steam's own pages here too. Only the short-lived tokens Steam makes for these two pages go there,
+    /// as the cookie Steam sets itself. Without them Steam's page asks for a sign-in, as before.</summary>
+    private static async Task Carry(CoreWebView2CookieManager jar)
+    {
+        if (!SteamAccount.SignedIn) return;
+        foreach (var site in sites)
+            try
+            {
+                // Signed in there already, perhaps with another account on purpose: that stays.
+                if ((await jar.GetCookiesAsync(site)).Any(c => Holds(c.Name, c.Value, DateTime.UtcNow))) continue;
+                if (await SteamAccount.SiteToken(site) is not { } token || Cookie(token) is not { } value) continue;
+                var made = jar.CreateCookie("steamLoginSecure", value, new Uri(site).Host, "/");
+                made.IsSecure = made.IsHttpOnly = true; made.Expires = SteamAccount.Expiry(token);
+                jar.AddOrUpdateCookie(made);
+            }
+            catch (Exception e) when (e is COMException or InvalidOperationException or ArgumentException) { Log.Write("shop", e.GetType().Name); }
+    }
+    public static bool Holds(string name, string value, DateTime now) => name == "steamLoginSecure" && SteamAccount.Expiry(Uri.UnescapeDataString(value).Split("||")[^1]) > now.AddMinutes(5);
+    public static string? Cookie(string token) => SteamAccount.Subject(token) is { Length: > 0 } id && id.All(char.IsAsciiDigit) ? $"{id}%7C%7C{token}" : null;
+
     /// <summary>Secure pages only: no program and no file can be opened from a page.</summary>
     public static bool Allowed(string address) => address == "about:blank" || Uri.TryCreate(address, UriKind.Absolute, out var u) && u.Scheme == "https";
 
@@ -98,7 +154,7 @@ public sealed partial class ShopWeb : NativeControlHost
         var k = TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
         int w = (int)Math.Round(Bounds.Width * k), h = (int)Math.Round(Bounds.Height * k), round = (int)Math.Round(Corner * 2 * k);
         // The page is a window of its own, so its shape is cut: Windows keeps the region from here on. Its edge has no half pixels; the round field behind it softens that.
-        if (OperatingSystem.IsWindows()) _ = SetWindowRgn(window, CreateRoundRectRgn(0, 0, w + 1, h + 1, round, round), true);
+        if (OperatingSystem.IsWindows()) _ = SetWindowRgn(window, Ready ? CreateRoundRectRgn(0, 0, w + 1, h + 1, round, round) : CreateRoundRectRgn(0, 0, 0, 0, 0, 0), true);
         if (controller is not { } c) return;
         c.Bounds = new(0, 0, w, h);
         // Steam's pages are made for about 1000 points; in a narrower frame they stand a little smaller, like a browser's own zoom.
@@ -114,6 +170,7 @@ public sealed partial class ShopWeb : NativeControlHost
     /// <summary>Signs out of the shop: everything the engine kept goes. It needs a moment to let go of its files, so this also happens at the next start.</summary>
     public static void Forget()
     {
+        Avalonia.Threading.Dispatcher.UIThread.Post(Rest);
         if (!Directory.Exists(Folder)) return;
         try { File.WriteAllText(Marker, ""); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("shop", e.Message); }
         _ = Task.Run(async () => { for (var n = 0; n < 5 && !Clean(); n++) await Task.Delay(2000); });

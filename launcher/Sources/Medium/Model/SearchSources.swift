@@ -76,6 +76,7 @@ extension LibraryStore {
         "runtime": ["Rosetta", "Wine", "DXMT", "VM"],
         "storage": ["Festplatte", "Disk", "Cache", "Platz", "Space"],
         "stats": ["Spielzeit", "Playtime"],
+        "help": ["Hilfe", "Help", "Kaufen", "Buying", "Erstattung", "Refund", "PayPal", "Checkout", "FAQ"],
         "general": ["Sprache", "Language", "Deutsch", "English", "Willkommen", "Welcome"],
         "check": ["macOS", "Chip", "Probleme", "Problems"],
         "trackpad": ["Gesten", "Gestures", "Maus", "Mouse"],

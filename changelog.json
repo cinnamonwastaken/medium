@@ -1,6 +1,85 @@
 {
  "versions": [
   {
+   "version": "1.15.0",
+   "date": "2026-12-28",
+   "items": [
+    {
+     "icon": "magnifyingglass",
+     "en": [
+      "Search in the shop",
+      "One field on top of the shop finds games at Steam, Epic Games and GOG and shows the cheaper store."
+     ],
+     "de": [
+      "Suche im Shop",
+      "Ein Feld oben im Shop findet Spiele bei Steam, Epic Games und GOG und zeigt den günstigeren Shop."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "slider.horizontal.3",
+     "en": [
+      "Filters",
+      "By price, kind of game and discount, cheapest first or biggest discount first."
+     ],
+     "de": [
+      "Filter",
+      "Nach Preis, Art und Rabatt, günstigste zuerst oder größter Rabatt zuerst."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "heart",
+     "en": [
+      "More for you",
+      "A page of its own with what suits you: on sale, for little money and more of each kind you like."
+     ],
+     "de": [
+      "Mehr für dich",
+      "Eine eigene Seite mit dem, was zu dir passt: im Angebot, für wenig Geld und mehr von jeder Art, die du magst."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "lock.fill",
+     "en": [
+      "Signed in when you buy",
+      "Your Steam sign-in in Medium now also counts in the window with Steam’s shop. PayPal stays signed in until you close Medium."
+     ],
+     "de": [
+      "Beim Kaufen schon angemeldet",
+      "Deine Steam-Anmeldung in Medium gilt jetzt auch im Fenster mit Steams Shop. PayPal bleibt angemeldet, bis du Medium schließt."
+     ],
+     "reported": true,
+     "phone": false
+    },
+    {
+     "icon": "arrow.up.left.and.arrow.down.right",
+     "en": [
+      "A larger shop window",
+      "One press makes it as large as Medium, and it stays that way."
+     ],
+     "de": [
+      "Größeres Shop-Fenster",
+      "Ein Druck macht es so groß wie Medium, und es bleibt so."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "questionmark.circle",
+     "en": [
+      "Help",
+      "A new page in the settings explains who sells the games, who sees your payment details and where prices come from."
+     ],
+     "de": [
+      "Hilfe",
+      "Eine neue Seite in den Einstellungen erklärt, wer die Spiele verkauft, wer deine Zahlungsdaten sieht und woher die Preise kommen."
+     ],
+     "phone": false
+    }
+   ]
+  },
+  {
    "version": "1.14.0",
    "date": "2026-12-28",
    "items": [

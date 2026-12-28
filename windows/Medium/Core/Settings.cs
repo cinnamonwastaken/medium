@@ -10,6 +10,8 @@ public sealed class Settings
     public string Language { get; set; } = "";
     /// <summary>Whose prices the shop shows; empty: Windows' own country.</summary>
     public string PriceCountry { get; set; } = "";
+    /// <summary>The window with Steam's shop is as large as Medium's own.</summary>
+    public bool ShopFills { get; set; }
     /// <summary>Only read: chosen before there were designs.</summary>
     public CaseStyle Case { get; set; }
     public DiscStyle Disc { get; set; }

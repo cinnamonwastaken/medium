@@ -28,16 +28,15 @@ struct ShopView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 34) {
-                ChoiceChips(selection: Binding { nav.shopPart } set: { p in withAnimation(.smooth(duration: 0.3)) { nav.shopPart = p } }, choices: ShopPart.allCases.map { ($0, $0.title) })
-                    .padding(.horizontal, HomeLayout.margin).padding(.bottom, -14)
-                switch nav.shopPart {
+                ShopHead().padding(.bottom, -12)
+                if ShopHead.finds(nav) { ShopResults().transition(.opacity) } else { switch nav.shopPart {
                 case .free: FreeGamesPart().transition(.opacity)
-                case .search: ShopSearchPart().transition(.opacity)
+                case .forYou: ForYouPart().transition(.opacity)
                 case .discover:
                     ShopFeatured().padding(.horizontal, HomeLayout.margin).arrive(0)
                     topics.padding(.horizontal, HomeLayout.margin).arrive(1)
                     if let topic { grid(topic) } else { ShopShelves(runsOnly: runsOnly) }
-                }
+                } }
             }
             .padding(.top, 14).padding(.bottom, 50)
         }
@@ -389,6 +388,11 @@ struct SteamShopSheet: View {
     @State private var asksToLeave = false
     /// As large as the window behind it allows.
     @State private var size = CGSize(width: 1120, height: 760)
+    @State private var room = CGSize(width: 1180, height: 816)
+    /// As large as Medium's own window.
+    @AppStorage("shopFills") private var fills = false
+    @State private var explains = false
+    private func fit() { size = fills ? CGSize(width: max(room.width - 16, 900), height: max(room.height - 12, 560)) : CGSize(width: min(max(room.width - 60, 900), 1360), height: min(max(room.height - 56, 560), 940)) }
 
     var body: some View {
         if store.family.isOn, !parentHere {
@@ -410,7 +414,13 @@ struct SteamShopSheet: View {
                 if let entry { side(entry).frame(width: 190) }
                 VStack(spacing: 12) {
                     bar
-                    if let page { ShopWeb(web: page.web) { leave() }.clipShape(RoundedRectangle(cornerRadius: Self.inner, style: .continuous)) }
+                    if let page { ShopWeb(web: page.web) { leave() }.overlay {
+                        if page.waits {
+                            ZStack { Color(red: 27 / 255, green: 40 / 255, blue: 56 / 255); VStack(spacing: 14) { ProgressView().controlSize(.regular); Text("Die Seite wird geladen …").font(.ui(15, .medium)).foregroundStyle(QuietStyle()) } }.transition(.opacity)
+                        }
+                    }
+                    .animation(.smooth(duration: 0.25), value: page.waits)
+                    .clipShape(RoundedRectangle(cornerRadius: Self.inner, style: .continuous)) }
                     if let problem = page?.problem { Label(problem, icon: "exclamationmark.triangle").foregroundStyle(.white) }
                 }
             }
@@ -426,13 +436,14 @@ struct SteamShopSheet: View {
         .presentationBackground { SheetSurface() }
         .background { RoundSheet(radius: Self.inner + Self.gap) }
         .interactiveDismissDisabled(step == .payment)
+        .sheet(isPresented: $explains) { BuyingHelp() }
         .confirmationDialog("Beim Bezahlen schließen?", isPresented: $asksToLeave) {
             Button("Schließen", role: .destructive) { dismiss() }
             Button("Weiter bezahlen", role: .cancel) {}
         } message: { Text("Ist die Zahlung gerade unterwegs, geht sie vielleicht nicht durch.") }
         .onAppear {
             if let w = NSApp.windows.filter({ $0.isVisible && $0.sheetParent == nil && $0.canBecomeMain }).max(by: { $0.frame.width < $1.frame.width })?.contentLayoutRect.size {
-                size = CGSize(width: min(max(w.width - 60, 900), 1360), height: min(max(w.height - 56, 560), 940))
+                room = w; fit()
             }
             if page == nil { page = ShopPage(address); now.page = page }
         }
@@ -454,6 +465,8 @@ struct SteamShopSheet: View {
             if page?.loading == true { ProgressView().controlSize(.small) }
             Spacer()
             if entry == nil { Text("Du kaufst direkt bei \(shopName). Medium sieht deine Daten nicht.").foregroundStyle(QuietStyle()).lineLimit(1) }
+            button(L("Im Browser öffnen"), "globe") { NSWorkspace.shared.open(address); if step != .payment { dismiss() } }
+            button(fills ? L("Kleiner") : L("So groß wie Medium"), fills ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right") { fills.toggle(); fit() }
             Button("Schließen", action: leave).buttonStyle(SoftButtonStyle()).keyboardShortcut(.cancelAction)
         }
     }
@@ -484,7 +497,11 @@ struct SteamShopSheet: View {
                 .padding([.leading, .bottom], 6)
                 .transition(.opacity)
             } else {
-                Text("Du kaufst direkt bei Steam.\nMedium sieht keine Details.").font(.ui(13)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true).padding([.leading, .bottom], 6)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Du kaufst direkt bei Steam.\nMedium sieht keine Details.").font(.ui(13)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                    Button { explains = true } label: { Label("Wie funktioniert der Kauf?", icon: "questionmark.circle").font(.ui(13, .medium)) }.buttonStyle(WordButtonStyle())
+                }
+                .padding([.leading, .bottom], 6)
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
@@ -528,7 +545,10 @@ private struct ShopWeb: NSViewRepresentable {
 
 @MainActor @Observable
 final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
-    /// Kept between visits, so the user signs in once; apart from everything else on the Mac.
+    /// Kept between visits, so the user signs in once; apart from everything else on the Mac. Held as long as Medium runs:
+    /// pages like PayPal's only remember somebody while their store is open.
+    private static var kept: WKWebsiteDataStore?
+    private static var data: WKWebsiteDataStore { if let kept { return kept }; let new = WKWebsiteDataStore(forIdentifier: storeID); kept = new; return new }
     static let storeID = UUID(uuidString: "6E1B5A0C-3B0E-4B53-9C44-2F0B7C1D5A11")!
     let web: WKWebView
     private(set) var host = ""
@@ -538,18 +558,23 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
     private(set) var problem: String?
     private(set) var step = ShopStep.shop
     func bought() { step = .done }
+    /// Nothing of the first page has come yet.
+    private(set) var waits = true
 
     init(_ address: URL) {
         let c = WKWebViewConfiguration()
-        c.websiteDataStore = WKWebsiteDataStore(forIdentifier: Self.storeID)
+        c.websiteDataStore = Self.data
         web = WKWebView(frame: .zero, configuration: c)
         super.init()
         web.navigationDelegate = self
         web.uiDelegate = self
-        web.load(URLRequest(url: address))
+        Task { [web] in
+            if ShopSignIn.isSteam(address) { await ShopSignIn.carry(into: Self.data.httpCookieStore) }
+            web.load(URLRequest(url: address))
+        }
     }
 
-    static func forget() async { try? await WKWebsiteDataStore.remove(forIdentifier: storeID) }
+    static func forget() async { await data.removeData(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes(), modifiedSince: .distantPast) }
 
     private func read() {
         step = .at(web.url, was: step); host = web.url?.host() ?? ""; secure = web.hasOnlySecureContent; canGoBack = web.canGoBack; loading = web.isLoading
@@ -561,12 +586,13 @@ final class ShopPage: NSObject, WKNavigationDelegate, WKUIDelegate {
         return s == "https" || s == "about" ? .allow : .cancel
     }
     func webView(_ v: WKWebView, didStartProvisionalNavigation n: WKNavigation!) { problem = nil; read(); loading = true }
-    func webView(_ v: WKWebView, didCommit n: WKNavigation!) { read() }
+    func webView(_ v: WKWebView, didCommit n: WKNavigation!) { waits = false; read() }
     func webView(_ v: WKWebView, didFinish n: WKNavigation!) { read() }
     func webView(_ v: WKWebView, didFail n: WKNavigation!, withError e: any Error) { failed(e) }
     func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: any Error) { failed(e) }
     private func failed(_ e: any Error) {
         read()
+        if (e as NSError).code != NSURLErrorCancelled { waits = false }
         let c = (e as NSError).code
         if c != NSURLErrorCancelled, c != 102 { problem = L("Die Seite konnte nicht geladen werden.") }
     }

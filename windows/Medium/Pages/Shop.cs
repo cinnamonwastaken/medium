@@ -9,13 +9,35 @@ namespace Medium;
 public sealed class ShopPage : Page
 {
     private static string part = "discover";
+    /// <summary>What was looked for; still there on the way back from a game.</summary>
+    private static ShopQuery query = new();
+    private static bool filters;
+    private readonly StackPanel filterRows = Kit.Col(12);
+    private readonly TextBox field = Kit.Field(L("Im Shop suchen", "Search the shop"), 14);
+    private Border parts = null!; private Tap filter = null!;
+    private CancellationTokenSource? stop;
+    /// <summary>Results stand below instead of a part of the shop.</summary>
+    private static bool Finds => part == "foryou" ? !string.IsNullOrWhiteSpace(query.Text) : filters || !query.Empty;
     private readonly StackPanel body = Kit.Col(30);
     private readonly Scroller list;
     private int asked;
     public override string Tab => "shop";
     public ShopPage()
     {
-        var head = Kit.Col(18, Kit.Title("Shop"), Kit.Choice<string>([("discover", L("Entdecken", "Discover")), ("free", L("Gerade kostenlos", "Currently Free"))], part, p => { part = p; list!.Jump(0); Fill(); body.Appear(); }));
+        parts = Kit.Choice<string>([("discover", L("Entdecken", "Discover")), ("foryou", L("Für dich", "For You")), ("free", L("Gerade kostenlos", "Currently Free"))], part, p =>
+        {
+            part = p; query = new(); filters = false; stop?.Cancel(); field.Text = ""; Rows(); list!.Jump(0); Fill(); body.Appear();
+        });
+        field.Text = query.Text; field.Padding = new(0); field.MinHeight = 0; field.VerticalAlignment = VerticalAlignment.Center;
+        var box = new Border { CornerRadius = new(10), Height = 36, Width = 250, Background = Kit.White(0.08), Child = new DockPanel { Children = { new Icon("magnifyingglass", 15) { Margin = new(13, 0, 9, 0), Opacity = 0.75 }, field } } };
+        field.GotFocus += (_, _) => box.Background = Kit.White(0.15); field.LostFocus += (_, _) => box.Background = Kit.White(0.08);
+        field.TextChanged += (_, _) => { if ((field.Text ?? "") != query.Text) Ask(query with { Text = field.Text ?? "" }, 350); };
+        filter = Kit.Button(L("Filter", "Filters"), "slider.horizontal.3", Look.Soft, () => { filters = !filters; Rows(); Ask(filters ? query : new(query.Text)); }, 13.5);
+        filter.Height = 36;
+        var seek = Kit.Row(10, new Tap(box, Look.Bare, () => field.Focus()) { Corner = 10 }, filter); seek.HorizontalAlignment = HorizontalAlignment.Right;
+        var line = new DockPanel { Children = { seek, parts }, LastChildFill = false }; DockPanel.SetDock(seek, Dock.Right); parts.VerticalAlignment = VerticalAlignment.Center;
+        var head = Kit.Col(18, Kit.Title("Shop"), line, filterRows);
+        Rows();
         head.Margin = new(48, 84, 48, 26);
         body.Margin = new(0, 0, 0, 60);
         list = new Scroller(Kit.Col(0, head, body));
@@ -23,6 +45,113 @@ public sealed class ShopPage : Page
         Fill();
     }
     public override Page Fresh() => new ShopPage();
+    private static readonly int[] limits = [5, 10, 20, 40];
+    private static string Whole(int n) => PriceRegion.Currency switch { "EUR" => $"{n}\u00a0€", "USD" => $"${n}", "GBP" => $"£{n}", _ => $"{n}\u00a0{PriceRegion.Currency}" };
+    private void Rows()
+    {
+        filter.On = filters; filterRows.Children.Clear(); filterRows.IsVisible = filters;
+        Marks();
+        if (!filters) return;
+        void Line(string name, Control what)
+        {
+            var g = new Grid { ColumnDefinitions = new("104,*"), Children = { Kit.T(name, 13.5, FontWeight.Medium, 0.62).With(t => t.VerticalAlignment = VerticalAlignment.Center), what } };
+            Grid.SetColumn(what, 1); filterRows.Children.Add(g);
+        }
+        Line(L("Preis", "Price"), Kit.Choice<int>([(-1, L("Jeder Preis", "Any price")), (0, L("Kostenlos", "Free")), .. limits.Select(n => (n, L($"bis {Whole(n)}", $"up to {Whole(n)}")))], query.UpTo ?? -1, v => Ask(query with { UpTo = v < 0 ? null : v })));
+        Line(L("Reihenfolge", "Order"), Kit.Choice<ShopOrder>([(ShopOrder.Best, L("Beste Treffer", "Best match")), (ShopOrder.Cheapest, L("Günstigste zuerst", "Cheapest first")), (ShopOrder.Discount, L("Größter Rabatt", "Biggest discount"))], query.Order, v => Ask(query with { Order = v })));
+        Line(L("Art", "Kind"), Kit.Choice<int>([(0, L("Alles", "Everything")), .. Enum.GetValues<Genre>().Select(g => (g.Tags()[0], g.Title()))], query.Tag ?? 0, v => Ask(query with { Tag = v == 0 ? null : v })).With(b => { b.Background = null; b.Padding = new(3, 0); }));   // no box: its last line would be half empty
+        Line(L("Nur im Angebot", "Only on sale"), Kit.Switch(query.Sale, on => Ask(query with { Sale = on })).With(t => { t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new(-4, 0); }));
+    }
+    /// <summary>While results stand below, no part of the shop is lit up.</summary>
+    private void Marks()
+    {
+        var n = 0; foreach (var t in ((Panel)parts.Child!).Children.OfType<Tap>()) t.On = !Finds && new[] { "discover", "foryou", "free" }[n++] == part;
+    }
+    private async void Ask(ShopQuery q, int wait = 0)
+    {
+        var was = Finds; query = q; Marks();
+        stop?.Cancel(); var now = (stop = new()).Token;
+        if (wait > 0) { try { await Task.Delay(wait, now); } catch (OperationCanceledException) { return; } }
+        if (was != Finds) list.Jump(0);
+        Fill();
+    }
+
+    /// <summary>Games by name, price and kind, at Steam, Epic Games and GOG at once.</summary>
+    private async Task Results(int mine)
+    {
+        var q = query; var token = (stop ??= new()).Token;
+        ShopSearch.Found found;
+        // Nothing asked yet: what is on sale.
+        try { found = await ShopSearch.Ask(q.Empty ? q with { Sale = true } : q, token, first => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (mine == asked) _ = Lay(mine, q, first, null); })); }
+        catch (OperationCanceledException) { return; }
+        await Window.Calm();
+        if (mine != asked) return;
+        if (found.Missing.Count > 0) filled = default;
+        if (found.Deals.Count > 0) { await Lay(mine, q, found.Deals, found.Missing); return; }
+        Clear();
+        body.Children.Add(Note(found.Missing.Contains(Store.Steam) && (found.Missing.Count == 3 || q.Tag is not null) ? L("Die Shops antworten gerade nicht.", "The stores are not answering right now.") : q.Filters ? L("Mit diesen Filtern gibt es nichts.", "Nothing matches these filters.") : L("Nichts gefunden.", "Nothing found.")));
+        if (q.Filters) body.Children.Add(Kit.Button(L("Filter zurücksetzen", "Reset Filters"), null, Look.Soft, () => { query = new(query.Text); Rows(); Ask(query); }).Margin(48, 0));
+    }
+    private int laid;
+    /// <summary>Null: Epic Games and GOG have not answered yet.</summary>
+    private async Task Lay(int mine, ShopQuery q, List<Deal> deals, List<Store>? missing)
+    {
+        var now = ++laid;
+        Clear();
+        var says = q.Tag is not null ? L("Nur von Steam: Die anderen Shops verraten nicht, was für ein Spiel es ist.", "From Steam only: the other stores don’t say what kind of game it is.")
+            : missing is null ? L("Epic Games und GOG antworten noch …", "Epic Games and GOG are still answering…")
+            : L("Von Steam, Epic Games und GOG (über CheapShark). Preise mit ≈ sind aus Dollar umgerechnet und können abweichen.", "From Steam, Epic Games and GOG (through CheapShark). Prices marked ≈ are converted from dollars and may differ.");
+        body.Children.Add(Kit.Col(4, q.Empty ? Kit.T(L("Gerade im Angebot", "On Sale Now"), 19, FontWeight.Bold) : null, Kit.T(says, 13.5, FontWeight.Medium, 0.6, true)).Margin(48, 0));
+        var grid = new WrapPanel { Margin = new(48, 0, 28, 0) }; body.Children.Add(grid);
+        foreach (var (d, n) in deals.Select((d, n) => (d, n)))
+        {
+            if (n >= 16 && n % 4 == 0) { await Task.Delay(20); await Window.Calm(); if (mine != asked || now != laid) return; }
+            grid.Children.Add(Tiles.Priced(d).With(t => t.Margin = new(0, 0, 20, 26)));
+        }
+        if (missing?.Count > 0) body.Children.Add(Note(L("Keine Antwort von: ", "No answer from: ") + string.Join(", ", missing.Select(s => s.Title()))));
+        Window.Settle(this);
+    }
+    private void Clear() { body.Children.Clear(); body.Opacity = 1; }
+
+    /// <summary>Where games will stand in a moment, so that the page never lies empty while a store answers.</summary>
+    private static Control Ghosts(bool shelves)
+    {
+        Border Card(double w, double h, double round = 12) => new() { Width = w, Height = h, CornerRadius = new(round), Background = Kit.White(0.08), HorizontalAlignment = HorizontalAlignment.Left };
+        StackPanel Tile() => Kit.Col(8, Card(268, 268 * 215 / 460.0), Card(150, 12, 5), Card(90, 10, 4));
+        Panel all;
+        if (shelves)
+        {
+            all = Kit.Col(38);
+            for (var n = 0; n < 2; n++) { var row = Kit.Row(18); for (var i = 0; i < 12; i++) row.Children.Add(Tile()); all.Children.Add(Kit.Col(16, Card(150, 18, 7), new Panel { ClipToBounds = true, Children = { new Canvas { Height = 170, Children = { row } } } })); }
+        }
+        else { all = new WrapPanel(); for (var i = 0; i < 12; i++) all.Children.Add(Tile().With(x => x.Margin = new(0, 0, 20, 26))); }
+        all.Margin = new(48, 0, shelves ? 0 : 28, 0); all.IsHitTestVisible = false;
+        Avalonia.Automation.AutomationProperties.SetName(all, L("Wird geladen …", "Loading…"));
+        return all;
+    }
+    /// <summary>Words take the place of what was waited for.</summary>
+    private void Tell(Control wait, string text) { var at = body.Children.IndexOf(wait); if (at >= 0) body.Children[at] = Note(text); else body.Children.Insert(0, Note(text)); }
+
+    private async Task Yours(int mine, Control wait)
+    {
+        var q = query;
+        if (Settings.Now.Taste.Empty)
+        {
+            Tell(wait, L("Sag Medium, was du gern spielst, dann stehen hier Spiele, die zu dir passen.", "Tell Medium what you like to play, and games that suit you will show up here."));
+            body.Children.Add(Kit.Button(L("Fragen beantworten", "Answer the Questions"), null, Look.Soft, Window.Introduce).Margin(48, 0));
+            await Alike(mine); return;
+        }
+        var kinds = await Picks.Kinds(); var picks = await Picks.ForYou();
+        if (mine != asked) return;
+        if (kinds is null || picks is null) { filled = default; Tell(wait, L("Steam antwortet gerade nicht. Schau später noch einmal vorbei.", "Steam is not answering right now. Try again later.")); return; }
+        var rows = Picks.Rows([.. picks.Select(p => p.Item)], kinds, q, 10, L($"Für dich bis {Whole(10)}", $"For You up to {Whole(10)}"), i => Library.Now.Has(i.Id));
+        foreach (var r in rows) if (!await Put(mine, () => new Shelf(r.Title, r.Items.Select(i => Tiles.Wide(i))), wait)) return;
+        if (!q.Filters) { await Alike(mine); return; }
+        if (rows.Count > 0) return;
+        Tell(wait, L("Mit diesen Filtern gibt es nichts.", "Nothing matches these filters."));
+        body.Children.Add(Kit.Button(L("Filter zurücksetzen", "Reset Filters"), null, Look.Soft, () => { query = new(); Rows(); Ask(query); }).Margin(48, 0));
+    }
+
     private static Control Note(string text) => Kit.T(text, 15, FontWeight.Medium, 0.6, true).Margin(48, 0, 48, 0);
 
     /// <summary>When and for whom the shelves were filled: the page stays, prices and suggestions do not.</summary>
@@ -47,9 +176,12 @@ public sealed class ShopPage : Page
     {
         var mine = ++asked;
         filled = DateTime.UtcNow; filledFor = Who();
-        body.Children.Clear();
-        var wait = Note(L("Wird geladen …", "Loading…"));
-        body.Children.Add(wait);
+        var wait = Ghosts(!Finds);
+        // Another filter: the games from before stay, dimmed, until the new ones are here.
+        if (Finds && body.Children.OfType<WrapPanel>().Any(g => g.IsHitTestVisible)) body.Opacity = 0.4;
+        else { Clear(); body.Children.Add(wait); }
+        if (Finds) { await Results(mine); return; }
+        if (part == "foryou") { await Yours(mine, wait); return; }
         if (part == "discover")
         {
             var any = false;
@@ -77,7 +209,7 @@ public sealed class ShopPage : Page
                 return;
             }
             filled = default;   // the next visit asks again
-            ((TextBlock)wait).Text = L("Steam antwortet gerade nicht. Schau später noch einmal vorbei.", "Steam is not answering right now. Try again later.");
+            Tell(wait, L("Steam antwortet gerade nicht. Schau später noch einmal vorbei.", "Steam is not answering right now. Try again later."));
             return;
         }
         var free = await Offers.Free();

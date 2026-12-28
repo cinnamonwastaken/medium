@@ -137,6 +137,19 @@ public static partial class SteamShop
     public static Task<ShopItem[]?> Search(string term, CancellationToken stop) => Kept($"search {term} {Text.Steam}", async () =>
         Ids(await Web.Json(Results(("term", term)), 12, stop).ConfigureAwait(false)) is { } ids ? (await Items([.. ids.Take(24)]).ConfigureAwait(false))?.Where(i => i.Shown).ToArray() : null);
 
+    /// <summary>The shop's search with its filters. null = no answer.</summary>
+    public static Task<ShopItem[]?> Search(ShopQuery q, CancellationToken stop) => Kept($"query {q with { Text = q.Text.Trim() }} {Text.Steam}", async () =>
+    {
+        List<(string, string)> more = [];
+        if (q.Text.Trim() is { Length: > 0 } term) more.Add(("term", term));
+        if (q.UpTo is { } m) more.Add(("maxprice", m == 0 ? "free" : $"{m}"));
+        if (q.Sale) more.Add(("specials", "1"));
+        if (q.Order == ShopOrder.Cheapest) more.Add(("sort_by", "Price_ASC"));
+        if (q.Tag is { } t) more.Add(("tags", $"{t}"));
+        if (Ids(await Web.Json(Results([.. more]), 12, stop).ConfigureAwait(false)) is not { } ids) return null;
+        return ids.Length == 0 ? [] : (await Items(ids).ConfigureAwait(false))?.Where(i => i.Shown && !i.Soon).ToArray();
+    });
+
     public static async Task<int[]?> FreeNow() => Ids(await Twice(Results(("maxprice", "free"), ("specials", "1"))).ConfigureAwait(false));
 
     /// <summary>Steam turns some requests away when many come at once; a moment later it answers.</summary>

@@ -19,6 +19,9 @@ final class Navigation {
     private var showsPageNow: Bool = false
     var showsPage: Bool { get { _ = steps; return showsPageNow } set { showsPageNow = newValue } }
     var shopPart = ShopPart.discover
+    /// What was looked for in the shop; still there on the way back from a game.
+    var shopQuery = Offers.Query()
+    var shopFilters = false
     private var settingsPageNow: SettingsPage?
     var settingsPage: SettingsPage? { get { _ = steps; return settingsPageNow } set { settingsPageNow = newValue } }
     /// Covers on the whole screen, for a controller (BigPictureView).

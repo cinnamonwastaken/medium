@@ -5,7 +5,7 @@ import SwiftUI
 enum SettingsPage: String, CaseIterable, Identifiable {
     case performance, trackpad, controllers
     case look, accessibility, taste, stats, junior
-    case steam, windows, runtime, bottles, check, storage, privacy, general
+    case steam, windows, runtime, bottles, check, storage, privacy, general, help
     var id: String { rawValue }
 
     var title: String {
@@ -26,6 +26,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .storage: L("Speicher")
         case .privacy: L("Datenschutz")
         case .general: L("Allgemein")
+        case .help: L("Hilfe")
         }
     }
 
@@ -36,7 +37,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var topic: SettingsPage { [.runtime, .bottles, .check].contains(self) ? .windows : self }
 
     /// The list on the left: playing, yours, accounts and Mac.
-    static let groups: [[SettingsPage]] = [[.performance, .trackpad, .controllers], [.look, .accessibility, .taste, .stats, .junior], [.steam], [.windows, .storage, .privacy, .general]]
+    static let groups: [[SettingsPage]] = [[.performance, .trackpad, .controllers], [.look, .accessibility, .taste, .stats, .junior], [.steam], [.windows, .storage, .privacy, .general, .help]]
 }
 
 /// Settings inside the window: the topics on the left, one topic at a time on the right.
@@ -301,6 +302,7 @@ private struct SettingsTopic: View {
         case .storage: StorageSettings()
         case .privacy: PrivacySettings()
         case .general: GeneralSettings()
+        case .help: HelpSettings()
         }
     }
 }

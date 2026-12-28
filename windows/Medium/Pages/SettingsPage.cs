@@ -51,7 +51,7 @@ public sealed class SettingsPage : Page
     private void Fill()
     {
         topics.Children.Clear();
-        foreach (var (id, name) in new[] { ("look", L("Aussehen", "Look")), ("speed", L("Leistung", "Performance")), ("play", L("Spielen", "Playing")), ("taste", L("Dein Geschmack", "Your Taste")), ("stats", L("Statistik", "Statistics")), ("storage", L("Speicher", "Storage")), ("stores", L("Shops", "Stores")), ("privacy", L("Datenschutz", "Privacy")), ("general", L("Allgemein", "General")), ("about", L("Über Medium", "About Medium")) })
+        foreach (var (id, name) in new[] { ("look", L("Aussehen", "Look")), ("speed", L("Leistung", "Performance")), ("play", L("Spielen", "Playing")), ("taste", L("Dein Geschmack", "Your Taste")), ("stats", L("Statistik", "Statistics")), ("storage", L("Speicher", "Storage")), ("stores", L("Shops", "Stores")), ("privacy", L("Datenschutz", "Privacy")), ("general", L("Allgemein", "General")), ("help", L("Hilfe", "Help")), ("about", L("Über Medium", "About Medium")) })
         {
             var t = new Tap(Kit.T(name, 14.5, FontWeight.SemiBold), Look.Bare, null) { Height = 36, Corner = 10, Inset = new(13, 0), On = id == Topic, Tag = id };
             t.Press = () => { seek.Text = ""; Topic = id; foreach (var o in topics.Children.OfType<Tap>()) o.On = o == t; list.Jump(0); Show(); body.Appear(0.3, 14); };
@@ -165,6 +165,7 @@ public sealed class SettingsPage : Page
             case "stats": Stats(); break;
             case "storage": Storage(); break;
             case "privacy": Privacy(); break;
+            case "help": Helps(); break;
             case "general": General(); break;
             default: About(); break;
         }
@@ -397,6 +398,13 @@ public sealed class SettingsPage : Page
         Add(Kit.Line(L("Feedback und Probleme", "Feedback and problems"), L("Sag mir, was fehlt, was dir gefällt oder was nicht klappt. Geht auch, wenn Berichte aus sind.", "Tell me what’s missing, what you like or what doesn’t work. Also possible while reports are off."), Kit.Button(L("Schreiben", "Write"), null, Look.Soft, () => Window.Show(new ProblemDialog(null)), 13)));
         Add(Kit.Line(L("Alles im Einzelnen", "Everything in detail"), L("Was Medium speichert und womit es sich verbindet.", "What Medium stores and what it connects to."), Kit.Button(L("Ansehen", "View"), null, Look.Soft, () => Opener.Open(Project + "/blob/main/windows/docs/privacy.md"), 13)));
         Add(Letter.Thanks().With(c => { c.MaxWidth = 600; c.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left; c.Margin = new(0, 20, 0, 0); }));
+    }
+
+    private void Helps()
+    {
+        foreach (var p in Help.All) Add(HelpDialog.Words(p));
+        Add(Kit.Col(14, Kit.T(L("Mehr Hilfe", "More help"), 20, FontWeight.Bold), Kit.Row(10, Kit.Button(L("Steams Hilfe zu Käufen", "Steam’s Help with Purchases"), null, Look.Soft, () => Opener.Open("https://help.steampowered.com/"), 13), Kit.Button(L("Auf Discord fragen", "Ask on Discord"), null, Look.Soft, () => Opener.Open("https://discord.gg/5yNquwsZMH"), 13)),
+            Kit.T(L("Medium ist ein unabhängiges Projekt und gehört nicht zu Valve, Epic Games, GOG, PayPal oder CheapShark.", "Medium is an independent project and not affiliated with Valve, Epic Games, GOG, PayPal or CheapShark."), 13, FontWeight.Normal, 0.62, true)));
     }
 
     private void About()

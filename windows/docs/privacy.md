@@ -25,9 +25,11 @@ flowchart LR
 | Steam's numbers for the genres and words you chose | Steam | to find games for you; without your name or your other answers |
 | Numbers of Steam games | Steam | pictures, texts, news, achievements, age ratings |
 | Search text | Steam | while you type in the search |
+| Search text, price limit, order and "only on sale" from the shop's search | Steam and CheapShark | prices at Steam, Epic Games and GOG |
+| Kind of game chosen in the shop's filters | Steam | only when you choose one |
 | Your sign-in token | Steam only | owned games, wishlist, achievements, Workshop |
 | The number of a game with a Workshop, what you search there, what you subscribe to or end | Steam, with your sign-in | its Workshop on the game's page and in its window |
-| What you do on Steam's shop page | Steam, and whoever you pay with (such as PayPal or your bank) | when you press "Buy" or "Store Page". Medium shows the page as it is and reads only its address; while you are at the payment step it asks Steam every 15 seconds whether the game is yours |
+| What you do on Steam's shop page | Steam, and whoever you pay with (such as PayPal or your bank) | when you press "Buy" or "Store Page". Medium shows the page as it is and reads only its address; while you are at the payment step it asks Steam every 15 seconds whether the game is yours. If you are signed in to Steam in Medium, Medium asks Steam for a short-lived sign-in for its shop and checkout pages and sets it as a cookie there, so that you don't have to sign in twice; it goes to Steam only |
 | Addresses of pages in that window | Microsoft, as with Edge | the window is Windows' own WebView2, whose SmartScreen warns of dangerous pages |
 | The Steam number of a friend, and of a game when you compare | Steam | the Friends page: who is online, shared games, achievements |
 | Language, country | Steam | texts and prices; taken from Windows |
@@ -39,7 +41,7 @@ flowchart LR
 - With "Tell me about sales" on (off at first), Medium asks Steam for the prices of your wishes every three hours while it is open and no game runs. The message comes from Windows on this PC, not from a server.
 - The look for updates can be switched off: Settings → General.
 - Every kind of report is off until you say yes, and can be switched off again there.
-- The shop window keeps its own cookies and its own sign-in in `%LOCALAPPDATA%\Medium\Shop`, apart from your browser. Settings → Stores → "Steam's shop in Medium" → "Forget" removes them, and so does disconnecting Steam. It saves no passwords and no card numbers, and its crash reports are not sent to Microsoft.
+- The shop window keeps its own cookies and its own sign-in in `%LOCALAPPDATA%\Medium\Shop`, apart from your browser. Settings → Stores → "Steam's shop in Medium" → "Forget" removes them, and so does disconnecting Steam. Once opened, the engine behind it runs on unseen until Medium closes, because sign-ins such as PayPal's only last that long. It saves no passwords and no card numbers, and its crash reports are not sent to Microsoft.
 - All requests are encrypted (https). Outside that window, cookies are neither kept nor sent, except the token Steam itself asks for when renewing the sign-in.
 - Medium identifies itself as `Medium/1.0 (Windows)`, and as `Medium` when it looks for updates, without anything about you.
 - The Steam sign-in appears in your account's device list as "Medium (Windows)".

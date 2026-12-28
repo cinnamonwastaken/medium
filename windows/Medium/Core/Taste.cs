@@ -127,6 +127,35 @@ public static class Picks
         return Choose(found.OfType<ShopItem[]>().SelectMany(f => f).Where(i => !Library.Now.Has(i.Id)), t, day);
     }
 
+    public sealed record Row(string Title, List<ShopItem> Items);
+    /// <summary>The shop's page "For You": the suggestions, what of them is cheap right now, and more of each favourite kind. Rows with fewer than three games are left out.</summary>
+    public static List<Row> Rows(IReadOnlyList<ShopItem> picks, IReadOnlyList<Row> kinds, ShopQuery q, int cheap, string cheapTitle, Func<ShopItem, bool> has)
+    {
+        var first = picks.Select(i => i.Id).ToHashSet();
+        // By turns, so that no kind fills a row alone.
+        var pool = Enumerable.Range(0, kinds.Select(k => k.Items.Count).DefaultIfEmpty(0).Max()).SelectMany(n => kinds.Where(k => n < k.Items.Count).Select(k => k.Items[n])).Where(i => !first.Contains(i.Id)).DistinctBy(i => i.Id).ToList();
+        IEnumerable<Row> all =
+        [
+            new(L("Für dich", "For You"), [.. picks]),
+            new(L("Für dich im Angebot", "For You on Sale"), [.. picks.Concat(pool).Where(i => i.Price?.Discount > 0).OrderByDescending(i => i.Price!.Discount)]),
+            new(cheapTitle, [.. pool.Where(i => i.Price is { Cents: > 0 } p && p.Cents <= cheap * 100L)]),
+            new(L("Verborgene Schätze", "Hidden Gems"), [.. pool.Where(i => i.Positive >= 90 && i.Reviews is >= 100 and < 6000)]),
+            new(L("Zusammen spielen", "Play Together"), [.. pool.Where(i => i.Players.Intersect([9, 38, 39]).Any())]),
+            new(L("Für kurze Runden", "For Short Sessions"), [.. pool.Where(i => Best(i, Pace.Short.Tags()) >= 0.4)]),
+            .. kinds
+        ];
+        return [.. all.Select(r => r with { Items = [.. q.Sorted(r.Items.Where(i => i.Shown && !i.Soon && !has(i) && q.Lets(i))).Take(24)] }).Where(r => r.Items.Count >= 3)];
+    }
+    /// <summary>The user's kinds of games, the ones they named first in front.</summary>
+    public static async Task<List<Row>?> Kinds()
+    {
+        var t = Settings.Now.Taste;
+        var words = t.Genres.Select(g => (Tag: g.Tags()[0], Name: g.Title())).Concat(t.Tags.Select(x => (Tag: x, Name: TasteWords.Groups.SelectMany(g => g.Tags).FirstOrDefault(w => w.Id == x).Name))).Where(w => w.Name is not null).DistinctBy(w => w.Tag).Take(6).ToList();
+        var found = await Task.WhenAll(words.Select(w => SteamShop.Tagged([w.Tag])));
+        if (words.Count > 0 && found.All(f => f is null)) return null;
+        return [.. words.Zip(found).Where(p => p.Second is not null).Select(p => new Row(L($"Mehr aus: {p.First.Name}", $"More in {p.First.Name}"), [.. p.Second!]))];
+    }
+
     /// <summary>The user's own games for right now, from best to last.</summary>
     public static List<Game> Tonight(IEnumerable<Game> games, IReadOnlyDictionary<int, ShopItem> facts, Mood mood, Pace pace, int seed, DateTime now) =>
     [.. games.Select(g =>

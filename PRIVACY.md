@@ -7,10 +7,11 @@ Medium has no server, no account of its own, no statistics, and sends [reports t
 | Leaves the Mac | Goes to | When |
 |---|---|---|
 | Numbers and names of games, search text, language, country | Steam | pictures, texts, prices, news, free games |
-| Search text and price limit from the shop's search | CheapShark | prices of Epic Games and GOG, free games |
+| Search text, price limit, order and "only on sale" from the shop's search | Steam and CheapShark | prices at Steam, Epic Games and GOG, free games |
+| Kind of game chosen in the shop's filters | Steam | only when you choose one |
 | Your Steam sign-in | only Steam | library, friends, wishlist, achievements, downloads, Workshop |
 | The number of a game with a Workshop, what you search there, what you subscribe to or end | Steam, with your sign-in | its Workshop on the game's page and in its window; pictures come from Steam's servers |
-| What you do on Steam's shop page | Steam, and whoever you pay with (such as PayPal or your bank) | when you press "Buy". Medium shows the page as it is and reads only its address; while you are at the payment step it asks Steam every 15 seconds whether the game is yours. The shop keeps a sign-in of its own, which goes when you sign out of Steam in Medium |
+| What you do on Steam's shop page | Steam, and whoever you pay with (such as PayPal or your bank) | when you press "Buy". Medium shows the page as it is and reads only its address; while you are at the payment step it asks Steam every 15 seconds whether the game is yours. If you are signed in to Steam in Medium, Medium asks Steam for a short-lived sign-in for its shop and checkout pages and sets it as a cookie there, so that you don't have to sign in twice; it goes to Steam only. The window keeps its own cookies, also those of payment services; they go when you sign out of Steam in Medium |
 | The Steam number of a game | CheapShark | lowest price so far; its offer link opens only on your click |
 | Nothing but the request itself | European Central Bank | exchange rates, at most twice a day; the country chosen under Settings → General goes only to Steam |
 | Nothing but the request itself (the program calls itself "Medium") | GitHub | when Medium opens and once an hour while it is open (and when you press "Look now"); up to 1.10.0 (Android 0.8.0) at most once a day, for `medium-update.json`; the new version only when you press "Update". No version number and no id go along. From 1.0.4 on |

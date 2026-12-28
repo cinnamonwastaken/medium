@@ -99,6 +99,13 @@ final class Shop {
         remember(found)
     }
 
+    /// Prices of games known by number only.
+    func load(_ ids: [Int]) async {
+        let new = ids.filter { items[$0].map { $0.fetched.timeIntervalSinceNow < -3600 } ?? true }, money = priceChanges
+        guard !new.isEmpty, let found = await SteamShop.items(new), money == priceChanges else { return }
+        remember(found)
+    }
+
     private func remember(_ found: [ShopItem]) { for i in found { items[i.appID] = i } }
 
     /// Popular games that share the two most telling tags, the closest first.

@@ -43,19 +43,63 @@ enum Offers {
         /// In whole units of the user's currency; 0 = free, nil = any.
         var upTo: Int?
         var sale = false
-        var cheapest = false
-        var isEmpty: Bool { text.allSatisfy(\.isWhitespace) && upTo == nil && !sale }
+        var order = Order.best
+        /// One of Steam's words for a kind of game. The other stores do not know it.
+        var tag: Int?
+        /// Only what should run well on this Mac.
+        var runs = false
+        enum Order: String, CaseIterable, Sendable { case best, cheapest, discount }
+        var cheapest: Bool { order == .cheapest }
+        /// Only Steam can answer this.
+        var steamOnly: Bool { tag != nil || runs }
+        var filters: Bool { upTo != nil || sale || steamOnly }
+        var isEmpty: Bool { text.allSatisfy(\.isWhitespace) && !filters }
+
+        /// The same filters for games that are already here.
+        func lets(_ i: ShopItem) -> Bool {
+            let cents = i.isFree ? 0 : i.price?.cents
+            return (upTo.map { m in cents.map { $0 <= m * 100 } ?? false } ?? true) && (!sale || (i.price?.discount ?? 0) > 0)
+                && (tag.map { t in i.facts.tags.contains { $0.id == t } } ?? true) && (!runs || RunRating.quick(i) >= .good)
+        }
+        func sorted(_ all: [ShopItem]) -> [ShopItem] {
+            func cents(_ i: ShopItem) -> Int { i.isFree ? 0 : i.price?.cents ?? .max }
+            let at = Array(all.enumerated())
+            return switch order {
+            case .best: all
+            case .cheapest: at.sorted { (cents($0.element), $0.offset) < (cents($1.element), $1.offset) }.map(\.element)
+            case .discount: at.sorted { (-($0.element.price?.discount ?? 0), $0.offset) < (-($1.element.price?.discount ?? 0), $1.offset) }.map(\.element)
+            }
+        }
     }
 
     /// Steam, and what CheapShark knows of Epic and GOG.
-    static func search(_ q: Query) async -> (found: [Offer], missing: [GameStore]) {
-        async let steam = twice { await onSteam(q) }
+    /// CheapShark can take seconds; `early` gets Steam's games meanwhile.
+    static func search(_ q: Query, early: @Sendable ([Offer]) async -> Void = { _ in }) async -> (found: [Offer], missing: [GameStore]) {
+        async let others = onShark(q)
+        let s = await twice { await onSteam(q) }
+        if let s, !s.isEmpty, !q.steamOnly { await early(put(s, [], q)) }
+        let g = await others
+        return (put(s ?? [], g ?? [], q), (s == nil ? [.steam] : []) + (g == nil && canLimit(q.upTo) ? [.epic, .gog] : []))
+    }
+    private static func onShark(_ q: Query) async -> [Offer]? {
+        if q.steamOnly { return [] }
         await Rates.refresh()
-        async let others = get(sharkURL(q)).flatMap { parseShark($0) }
+        return await get(sharkURL(q)).flatMap { parseShark($0) }
+    }
+    private static func put(_ s: [Offer], _ g: [Offer], _ q: Query) -> [Offer] {
         let limit = q.upTo.map { $0 * 100 } ?? .max
-        let (s, g) = await (steam, others)
-        return (merge((s ?? []).filter { $0.cents <= limit }, (g ?? []).filter { $0.cents <= limit && (!q.sale || $0.discount > 0) }, cheapest: q.cheapest),
-                (s == nil ? [.steam] : []) + (g == nil && canLimit(q.upTo) ? [.epic, .gog] : []))
+        let found = merge(s.filter { $0.cents <= limit }, g.filter { $0.cents <= limit && (!q.sale || $0.discount > 0) }, cheapest: q.cheapest)
+        let sorted = q.order == .discount ? found.enumerated().sorted { (-$0.element.discount, $0.offset) < (-$1.element.discount, $1.offset) }.map(\.element) : found
+        return front(sorted, q.text)
+    }
+
+    /// Steam's search also finds what only sounds alike: games whose name has every typed word stand in front.
+    static func front(_ all: [Offer], _ text: String) -> [Offer] {
+        func words(_ s: String) -> [String] { s.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init) }
+        let typed = words(text)
+        guard !typed.isEmpty else { return all }
+        func fits(_ o: Offer) -> Bool { let w = words(o.name); return typed.allSatisfy { t in w.contains { $0.hasPrefix(t) } } }
+        return all.filter(fits) + all.filter { !fits($0) }
     }
 
     /// CheapShark counts in dollars: a limit in other money needs a rate. Without one it is not asked, which says nothing about the stores.
@@ -108,6 +152,7 @@ enum Offers {
         if let m = q.upTo { items.append(("maxprice", m == 0 ? "free" : String(m))) }
         if q.sale { items.append(("specials", "1")) }
         if q.cheapest { items.append(("sort_by", "Price_ASC")) }
+        if let t = q.tag { items.append(("tags", String(t))) }
         c.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) }
         return await get(c.url).flatMap { SteamShop.parseList($0) }
     }
@@ -115,7 +160,7 @@ enum Offers {
     /// nil = no answer.
     private static func onSteam(_ q: Query) async -> [Offer]? {
         guard let ids = await ids(q) else { return nil }
-        return ids.isEmpty ? [] : await SteamShop.items(ids)?.filter { $0.isShown && !$0.comingSoon }.compactMap(offer)
+        return ids.isEmpty ? [] : await SteamShop.items(ids)?.filter { $0.isShown && !$0.comingSoon && (!q.runs || RunRating.quick($0) >= .good) }.compactMap(offer)
     }
 
     private static func freeOnSteam() async -> [Offer]? {
@@ -146,6 +191,7 @@ enum Offers {
         if let m = q.upTo { items.append(("upperPrice", String(format: "%.2f", locale: Locale(identifier: "en_US_POSIX"), Double(m) / (rate ?? 1)))) }
         if q.sale { items.append(("onSale", "1")) }
         if q.cheapest { items.append(("sortBy", "Price")) }
+        if q.order == .discount { items.append(("sortBy", "Savings")) }
         c.queryItems = items.map { URLQueryItem(name: $0.0, value: $0.1) }
         return c.url
     }
