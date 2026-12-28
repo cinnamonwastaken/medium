@@ -26,7 +26,10 @@ if [ "${1:-}" != "--only" ]; then
       --without-oss --without-gnutls --without-gstreamer --without-sdl --without-cups --without-dbus --without-usb --without-ffmpeg
     make -j"$J"; make install-lib DESTDIR="$R/obj/wine-out" )
   # DXVK: ARM64EC for 64-bit games, i686 for 32-bit ones.
-  [ -d "$R/src/dxvk" ] || git clone -q --depth 1 --recurse-submodules -b v3.2.1 https://github.com/doitsujin/dxvk.git "$R/src/dxvk"
+  if [ ! -d "$R/src/dxvk" ]; then
+    git clone -q --depth 1 --recurse-submodules -b v3.2.1 https://github.com/doitsujin/dxvk.git "$R/src/dxvk"
+    for p in "$ROOT"/patches/dxvk/*.patch; do git -C "$R/src/dxvk" apply "$p"; done
+  fi
   for a in "arm64ec dxvkarm x64" "i686 dxvk32 x86"; do set -- $a
     [ -d "$R/obj/$2" ] || meson setup "$R/obj/$2" "$R/src/dxvk" --cross-file "$ROOT/patches/dxvk/build-$1.txt" --buildtype release --strip --prefix "$R/obj/$2/install"
     ninja -C "$R/obj/$2" install; mkdir -p "$L/wine/dxvk/$3"; cp "$R/obj/$2"/install/bin/*.dll "$L/wine/dxvk/$3/"
@@ -61,7 +64,7 @@ fi
 mkdir -p "$OUT"
 {
   for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 to 0004 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
-           "DXVK 3.2.1|$R/src/dxvk/LICENSE" "vkd3d-proton (LGPL-2.1-or-later; source: $VKD3D_TAG with patches/vkd3d-proton from Medium's repository)|$R/src/vkd3d-proton/LICENSE" "Mesa, for OpenGL ($MESA_TAG, MIT and other free licences)|$R/src/mesa/docs/license.rst" "Mesa: MIT|$R/src/mesa/licenses/MIT" "Mesa: SGI-B-2.0|$R/src/mesa/licenses/SGI-B-2.0" \
+           "DXVK 3.2.1 (with patches/dxvk from Medium's repository; the decoder for BC6H and BC7 is Mesa's)|$R/src/dxvk/LICENSE" "vkd3d-proton (LGPL-2.1-or-later; source: $VKD3D_TAG with patches/vkd3d-proton from Medium's repository)|$R/src/vkd3d-proton/LICENSE" "Mesa, for OpenGL ($MESA_TAG, MIT and other free licences)|$R/src/mesa/docs/license.rst" "Mesa: MIT|$R/src/mesa/licenses/MIT" "Mesa: SGI-B-2.0|$R/src/mesa/licenses/SGI-B-2.0" \
            "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
     [ -s "${p#*|}" ] || { echo "licence missing: ${p#*|}" >&2; exit 1; }; printf '%s\n\n' "${p%%|*}"; cat "${p#*|}"; printf '\n\n\n'
   done

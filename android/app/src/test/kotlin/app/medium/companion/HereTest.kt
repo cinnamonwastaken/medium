@@ -24,6 +24,8 @@ class HereTest {
     @Test fun saysWhatTheDriverLacks() {
         val skip = "info:    Skipping: Device does not support required feature 'robustBufferAccess2' (extension: VK_EXT_robustness2)"
         assertEquals("robustBufferAccess2", Windows.missingDx(sequenceOf("info:  Found device: x", skip, "warn:  DXVK: No adapters found. Please check your device filter settings")))
+        // Everything at once, as Medium's DXVK says it.
+        assertEquals("dualSrcBlend, nullDescriptor", Windows.missingDx(sequenceOf("info:    Skipping: Device does not support required feature 'dualSrcBlend, nullDescriptor'", "warn:  DXVK: No adapters found.")))
         // Passed over one graphics chip and took the other: nothing is wrong.
         assertNull(Windows.missingDx(sequenceOf(skip, "info:  Found device: y")))
     }

@@ -16,6 +16,32 @@
      ],
      "reported": true,
      "phone": false
+    },
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "Games on Pixel and other Mali phones",
+      "Medium now does itself what the driver of these phones lacks for DirectX 8 to 11, instead of stopping with a message. Textures can take more memory there."
+     ],
+     "de": [
+      "Spiele auf Pixel und anderen Mali-Handys",
+      "Was dem Treiber dieser Handys für DirectX 8 bis 11 fehlt, übernimmt Medium jetzt selbst, statt mit einer Meldung abzubrechen. Texturen können dort mehr Speicher brauchen."
+     ],
+     "reported": true,
+     "only": "android"
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "Reports during a game",
+      "Text in the report window can be deleted again. The report also says which Steam game is open and what went wrong in it."
+     ],
+     "de": [
+      "Berichte während eines Spiels",
+      "Text im Berichtsfenster lässt sich wieder löschen. Der Bericht sagt außerdem, welches Steam-Spiel offen ist und was darin schiefging."
+     ],
+     "reported": true,
+     "only": "android"
     }
    ]
   },

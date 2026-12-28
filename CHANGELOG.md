@@ -5,6 +5,8 @@ Written by `ci/changelog.py` from `changelog.json`. The Android app counts its v
 ## 1.15.1 (2026-12-28)
 
 - **Paying with PayPal**: The shop window went dark when PayPal asked you to authorize the payment. PayPal’s own window now opens inside Medium, and closing it brings you back to the checkout. _Thanks to everyone who reported this._
+- **Games on Pixel and other Mali phones** (Android): Medium now does itself what the driver of these phones lacks for DirectX 8 to 11, instead of stopping with a message. Textures can take more memory there. _Thanks to everyone who reported this._
+- **Reports during a game** (Android): Text in the report window can be deleted again. The report also says which Steam game is open and what went wrong in it. _Thanks to everyone who reported this._
 
 ## 1.15.0 (2026-12-28)
 

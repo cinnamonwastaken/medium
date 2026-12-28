@@ -48,6 +48,15 @@ class ReportsTest {
         assertEquals("0800.78", Chip.driver("OpenGL ES 3.2 V@0800.78 (GIT@abc)")); assertEquals("v1.r38p1", Chip.driver("OpenGL ES 3.2 v1.r38p1-01eac0"))
     }
 
+    /** A report written over a game names it when it comes from Steam, and carries the last error lines; an idea carries neither. */
+    @Test fun aReportOverAGameSaysWhich() {
+        val log = Reports.errors("info: x\nMESA: error: zink: could not create swapchain\nerr:   D3D11: no view", true)
+        assertEquals(listOf("MESA: error: zink: could not create swapchain", "err:   D3D11: no view"), log)
+        assertEquals(listOf("err:   D3D11: no view"), Reports.errors("MESA: error: x\nerr:   D3D11: no view"))
+        assertEquals(mapOf("app" to "Space Haven", "steam" to "979110"), Reports.named("Space Haven" to 979110)); assertTrue(Reports.named("My secret tool" to null).isEmpty()); assertTrue(Reports.named(null).isEmpty())
+        val idea = Reports.byHand("Idea", "more", "Space Haven" to 979110, log); assertNull(idea.tags["app"]); assertNull(idea.more["log"])
+    }
+
     /** Only what Medium measured itself leaves. */
     @Test fun timesSayWhatTookLong() {
         val sent = mutableListOf<io.sentry.protocol.SentryTransaction>()

@@ -1,0 +1,3396 @@
+DXVK on phones whose graphics driver lacks what DXVK insists on, above all ARM's Mali (found on a Mali-G715 with driver r54). Six features become optional:
+textures in BC formats are unpacked by the processor when they are uploaded (they need 2 to 8 times the memory then), wireframes are drawn filled, only the first viewport
+counts, clip and cull distances do nothing, robustBufferAccess2 is asked for only where it exists, and bundled indirect draws are drawn one after another. What is still
+missing is named all at once. With a driver that has everything, nothing changes. src/util/util_bc_mesa.h is the decoder for BC6H and BC7 from Mesa 26.3.2 (MIT, notice kept).
+Not for upstream.
+
+diff --git a/src/d3d11/d3d11_features.cpp b/src/d3d11/d3d11_features.cpp
+index 7fb0cfa..64b4d32 100644
+--- a/src/d3d11/d3d11_features.cpp
++++ b/src/d3d11/d3d11_features.cpp
+@@ -192,7 +192,6 @@ namespace dxvk {
+     // Check Feature Level 11_0 features
+     if (!features.core.features.drawIndirectFirstInstance
+      || !features.core.features.fragmentStoresAndAtomics
+-     || !features.core.features.multiDrawIndirect
+      || !features.core.features.tessellationShader)
+       return D3D_FEATURE_LEVEL_10_1;
+ 
+diff --git a/src/d3d11/d3d11_texture.cpp b/src/d3d11/d3d11_texture.cpp
+index 2da6f5c..4ab661b 100644
+--- a/src/d3d11/d3d11_texture.cpp
++++ b/src/d3d11/d3d11_texture.cpp
+@@ -1,3 +1,5 @@
++#include "../util/util_bc.h"
++
+ #include "d3d11_device.h"
+ #include "d3d11_context_imm.h"
+ #include "d3d11_gdi.h"
+@@ -362,7 +364,11 @@ namespace dxvk {
+       // included in that list. For planar formats, the list is laid out in
+       // such a way that the n-th format is supported for the n-th plane. 
+       for (size_t i = Plane; i < imageInfo.viewFormatCount; i += planeCount) {
+-        if (imageInfo.viewFormats[i] == viewFormat.Format) {
++        VkFormat format = m_image->packedFormat()
++          ? bc::getUnpackedFormat(viewFormat.Format)
++          : viewFormat.Format;
++
++        if (imageInfo.viewFormats[i] == format) {
+           return true;
+         }
+       }
+diff --git a/src/d3d9/d3d9_fixed_function.cpp b/src/d3d9/d3d9_fixed_function.cpp
+index 920d1f1..1191fe1 100644
+--- a/src/d3d9/d3d9_fixed_function.cpp
++++ b/src/d3d9/d3d9_fixed_function.cpp
+@@ -13,17 +13,18 @@
+ #include <cfloat>
+ 
+ #include <d3d9_fixed_function_vert.h>
++#include <d3d9_fixed_function_vert_noclip.h>
+ #include <d3d9_fixed_function_frag.h>
+ #include <d3d9_fixed_function_frag_sample.h>
+ 
+ namespace dxvk {
+ 
+   D3D9FFShaderModuleSet::D3D9FFShaderModuleSet(D3D9DeviceEx* pDevice)
+-    : m_vs(buildVs())
++    : m_vs(buildVs(pDevice))
+     , m_fs(buildFs(pDevice)) {}
+ 
+ 
+-  Rc<DxvkShader> D3D9FFShaderModuleSet::buildVs() {
++  Rc<DxvkShader> D3D9FFShaderModuleSet::buildVs(D3D9DeviceEx* pDevice) {
+     small_vector<DxvkBindingInfo, 3> bindings = {};
+ 
+     auto& fixedFunctionDataBinding = bindings.emplace_back();
+@@ -61,6 +62,9 @@ namespace dxvk {
+     info.specDataBuffer = DxvkShaderBinding(VK_SHADER_STAGE_VERTEX_BIT, SpecDataSet, 0u);
+     info.debugName = "FF VS";
+ 
++    if (!pDevice->GetDXVKDevice()->features().core.features.shaderClipDistance)
++      return new DxvkSpirvShader(info, d3d9_fixed_function_vert_noclip);
++
+     return new DxvkSpirvShader(info, d3d9_fixed_function_vert);
+   }
+ 
+diff --git a/src/d3d9/d3d9_fixed_function.h b/src/d3d9/d3d9_fixed_function.h
+index 3decba1..a7ee264 100644
+--- a/src/d3d9/d3d9_fixed_function.h
++++ b/src/d3d9/d3d9_fixed_function.h
+@@ -59,7 +59,7 @@ namespace dxvk {
+     Rc<DxvkShader> m_vs;
+     Rc<DxvkShader> m_fs;
+ 
+-    static Rc<DxvkShader> buildVs();
++    static Rc<DxvkShader> buildVs(D3D9DeviceEx* pDevice);
+     static Rc<DxvkShader> buildFs(D3D9DeviceEx* pDevice);
+ 
+     constexpr static uint32_t GetPushSamplerOffset(uint32_t samplerIndex) {
+diff --git a/src/d3d9/meson.build b/src/d3d9/meson.build
+index 53d23a6..a312cdb 100644
+--- a/src/d3d9/meson.build
++++ b/src/d3d9/meson.build
+@@ -9,6 +9,7 @@ d3d9_shaders = files([
+   'shaders/d3d9_convert_nv12.comp',
+   'shaders/d3d9_convert_yv12.comp',
+   'shaders/d3d9_fixed_function_vert.vert',
++  'shaders/d3d9_fixed_function_vert_noclip.vert',
+   'shaders/d3d9_fixed_function_frag.frag',
+   'shaders/d3d9_fixed_function_frag_sample.frag',
+ ])
+diff --git a/src/d3d9/shaders/d3d9_fixed_function_vert.vert b/src/d3d9/shaders/d3d9_fixed_function_vert.vert
+index d28b967..f7411ae 100644
+--- a/src/d3d9/shaders/d3d9_fixed_function_vert.vert
++++ b/src/d3d9/shaders/d3d9_fixed_function_vert.vert
+@@ -1,728 +1,4 @@
+ #version 450
+ #extension GL_GOOGLE_include_directive : enable
+-#extension GL_EXT_scalar_block_layout : require
+-#extension GL_EXT_spirv_intrinsics : require
+ 
+-layout(location = 0) in vec4 in_Position0;
+-layout(location = 1) in vec4 in_Normal0;
+-layout(location = 2) in vec4 in_Position1;
+-layout(location = 3) in vec4 in_Normal1;
+-layout(location = 4) in vec4 in_Texcoord0;
+-layout(location = 5) in vec4 in_Texcoord1;
+-layout(location = 6) in vec4 in_Texcoord2;
+-layout(location = 7) in vec4 in_Texcoord3;
+-layout(location = 8) in vec4 in_Texcoord4;
+-layout(location = 9) in vec4 in_Texcoord5;
+-layout(location = 10) in vec4 in_Texcoord6;
+-layout(location = 11) in vec4 in_Texcoord7;
+-layout(location = 12) in vec4 in_Color0;
+-layout(location = 13) in vec4 in_Color1;
+-layout(location = 14) in float in_Fog;
+-layout(location = 15) in float in_PointSize;
+-layout(location = 16) in vec4 in_BlendWeight;
+-layout(location = 17) in vec4 in_BlendIndices;
+-
+-invariant gl_Position;
+-
+-// The locations need to match with RegisterLinkerSlot in dxso_util.cpp
+-const uint MaxClipPlaneCount = 6;
+-out float gl_ClipDistance[MaxClipPlaneCount];
+-
+-layout(location = 0) out vec4 out_Normal;
+-layout(location = 1) out vec4 out_Texcoord0;
+-layout(location = 2) out vec4 out_Texcoord1;
+-layout(location = 3) out vec4 out_Texcoord2;
+-layout(location = 4) out vec4 out_Texcoord3;
+-layout(location = 5) out vec4 out_Texcoord4;
+-layout(location = 6) out vec4 out_Texcoord5;
+-layout(location = 7) out vec4 out_Texcoord6;
+-layout(location = 8) out vec4 out_Texcoord7;
+-layout(location = 9) out vec4 out_Color0;
+-layout(location = 10) out vec4 out_Color1;
+-layout(location = 11) out float out_Fog;
+-
+-
+-#include "d3d9_fixed_function_common.glsl"
+-
+-const uint MaxEnabledLights = 8;
+-
+-struct D3D9ViewportInfo {
+-    vec4 inverseOffset;
+-    vec4 inverseExtent;
+-};
+-
+-#define D3DLIGHTTYPE uint
+-const uint D3DLIGHT_POINT       = 1;
+-const uint D3DLIGHT_SPOT        = 2;
+-const uint D3DLIGHT_DIRECTIONAL = 3;
+-
+-struct D3D9Light {
+-    vec4 Diffuse;
+-    vec4 Specular;
+-    vec4 Ambient;
+-
+-    vec4 Position;
+-    vec4 Direction;
+-
+-    D3DLIGHTTYPE Type;
+-    float Range;
+-    float Falloff;
+-    float Attenuation0;
+-    float Attenuation1;
+-    float Attenuation2;
+-    float Theta;
+-    float Phi;
+-};
+-
+-#define D3DCOLORVALUE vec4
+-
+-struct D3DMATERIAL9 {
+-    D3DCOLORVALUE   Diffuse;
+-    D3DCOLORVALUE   Ambient;
+-    D3DCOLORVALUE   Specular;
+-    D3DCOLORVALUE   Emissive;
+-    float           Power;
+-};
+-
+-struct D3D9FixedFunctionVS {
+-    mat4 WorldView;
+-    mat4 NormalMatrix;
+-    mat4 InverseView;
+-    mat4 Projection;
+-    mat4 WorldViewProj;
+-
+-    mat4 TexcoordMatrices[TextureStageCount];
+-
+-    D3D9ViewportInfo ViewportInfo;
+-
+-    D3D9Light Lights[MaxEnabledLights];
+-    D3DMATERIAL9 Material;
+-    uint GlobalAmbient;
+-    float TweenFactor;
+-
+-    uint DataPrimitives[12];
+-};
+-
+-#define D3D9FF_VertexBlendMode uint
+-const uint D3D9FF_VertexBlendMode_Disabled = 0;
+-const uint D3D9FF_VertexBlendMode_Normal   = 1;
+-const uint D3D9FF_VertexBlendMode_Tween    = 2;
+-
+-#define D3DMATERIALCOLORSOURCE uint
+-const uint D3DMCS_MATERIAL = 0;
+-const uint D3DMCS_COLOR1   = 1;
+-const uint D3DMCS_COLOR2   = 2;
+-
+-#define D3DTEXTURETRANSFORMFLAGS uint
+-const uint D3DTTFF_DISABLE   = 0;
+-const uint D3DTTFF_COUNT1    = 1;
+-const uint D3DTTFF_COUNT2    = 2;
+-const uint D3DTTFF_COUNT3    = 3;
+-const uint D3DTTFF_COUNT4    = 4;
+-const uint D3DTTFF_PROJECTED = 256;
+-
+-const uint DXVK_TSS_TCI_PASSTHRU                    = 0x00000000;
+-const uint DXVK_TSS_TCI_CAMERASPACENORMAL           = 0x00010000;
+-const uint DXVK_TSS_TCI_CAMERASPACEPOSITION         = 0x00020000;
+-const uint DXVK_TSS_TCI_CAMERASPACEREFLECTIONVECTOR = 0x00030000;
+-const uint DXVK_TSS_TCI_SPHEREMAP                   = 0x00040000;
+-
+-const uint TCIOffset = 16;
+-const uint TCIMask = (7 << TCIOffset);
+-
+-// Number of active clipping planes
+-uint getClipPlaneCount() {
+-    return bitfieldExtract(alphaTestAndModeArgs, 16, 3);
+-}
+-
+-// Checks whether point scaling is
+-bool isPointScalingEnabled() {
+-    return bitfieldExtract(packedProjMaskAndFfArgs, 16, 1) != 0;
+-}
+-
+-// Checks whether active pixel shader is SM3
+-bool boundPsIsShaderModel3() {
+-    return bitfieldExtract(packedProjMaskAndFfArgs, 24, 1) != 0;
+-}
+-
+-// Checks sampler projection state without accessing all sampler state
+-bool isSamplerProjected(uint idx) {
+-    return bitfieldExtract(packedProjMaskAndFfArgs, int(idx), 1) != 0;
+-}
+-
+-layout(set = CBV_SET, binding = CBV_VS_FIXED_FUNCTION, scalar, row_major)
+-uniform ShaderData {
+-    D3D9FixedFunctionVS data;
+-};
+-
+-layout(set = CBV_SET, binding = CBV_VS_VERTEX_BLEND, std140, row_major)
+-readonly buffer VertexBlendData {
+-    mat4 WorldViewArray[];
+-};
+-
+-layout(set = CBV_SET, binding = CBV_VS_CLIP_PLANES, std140)
+-uniform ClipPlanes {
+-    vec4 clipPlanes[MaxClipPlaneCount];
+-};
+-
+-layout(push_constant, scalar, row_major)
+-uniform RenderStates {
+-    D3D9SharedPushData global;
+-
+-    layout(offset = MaxSharedPushDataSize)
+-    D3D9VsPushData vs;
+-    D3D9FfvsPushData ffvs;
+-};
+-
+-// Return point size, min, max as raw float
+-vec3 decodePointSize() {
+-    uvec3 pointData = uvec3(
+-        bitfieldExtract(vs.packedReservedAndPointSize, 16, 16),
+-        bitfieldExtract(vs.packedPointSizeMinMax,  0, 16),
+-        bitfieldExtract(vs.packedPointSizeMinMax, 16, 16));
+-    return vec3(pointData) / 8.0f;
+-}
+-
+-// Functions to extract information from the VS data
+-// We can't use bools or uint8_t so we have to do this.
+-// Storing every single bool as a 32 bit integer would make the buffer a little too huge.
+-// See D3D9PackedFFVSData in d3d9_state.h
+-// Please, dearest compiler, inline all of this.
+-
+-uint extractByte(uint offset) {
+-    uint dword = data.DataPrimitives[offset / 4u];
+-    return bitfieldExtract(dword, (int(offset) % 4) * 8, 8);
+-}
+-
+-uint texcoordIndex(uint index) {
+-    return extractByte(index);
+-}
+-bool vertexHasPositionT() {
+-    return extractByte(28) != 0;
+-}
+-bool vertexHasColor0() {
+-    return extractByte(29) != 0;
+-}
+-bool vertexHasColor1() {
+-    return extractByte(30) != 0;
+-}
+-bool vertexHasPointSize() {
+-    return extractByte(31) != 0;
+-}
+-bool useLighting() {
+-    return extractByte(40) != 0;
+-}
+-bool normalizeNormals() {
+-    return extractByte(37) != 0;
+-}
+-bool localViewer() {
+-    return extractByte(38) != 0;
+-}
+-bool rangeFog() {
+-    return extractByte(39) != 0;
+-}
+-
+-uint texcoordFlags(uint index) {
+-    return extractByte(TextureStageCount + index);
+-}
+-uint diffuseSource() {
+-    return extractByte(42);
+-}
+-uint ambientSource() {
+-    return extractByte(43);
+-}
+-uint specularSource() {
+-    return extractByte(44);
+-}
+-uint emissiveSource() {
+-    return extractByte(45);
+-}
+-
+-uint texcoordTransformFlags(uint index) {
+-    return extractByte(TextureStageCount * 2 + index);
+-}
+-uint lightCount() {
+-    return extractByte(41);
+-}
+-
+-uint vertexTexcoordDeclMask() {
+-    return data.DataPrimitives[24 / 4];
+-}
+-bool vertexHasFog() {
+-    return extractByte(32) != 0;
+-}
+-D3D9FF_VertexBlendMode blendMode() {
+-    return extractByte(33);
+-}
+-bool vertexBlendIndexed() {
+-    return extractByte(34) != 0;
+-}
+-uint vertexBlendCount() {
+-    return extractByte(35);
+-}
+-bool vertexClipping() {
+-    return extractByte(36) != 0;
+-}
+-
+-
+-float calculateFog(vec4 vPos) {
+-    FogState fogState = getFogState();
+-
+-    vec4 specular = in_Color1;
+-    bool hasSpecular = vertexHasColor1();
+-
+-    float fogScale = global.fogDistanceScale;
+-    float fogEnd = global.fogDistanceEnd;
+-    float fogDensity = global.fogDensity;
+-
+-    if (!fogState.enable)
+-        return 0.0;
+-
+-    float w = vPos.w;
+-    float z = vPos.z;
+-    float depth;
+-    if (rangeFog()) {
+-        vec3 pos3 = vPos.xyz;
+-        depth = length(pos3);
+-    } else {
+-        depth = vertexHasFog() ? in_Fog : abs(z);
+-    }
+-    float fogFactor;
+-    if (vertexHasPositionT()) {
+-        fogFactor = hasSpecular ? specular.w : 1.0;
+-    } else {
+-        switch (fogState.vertexMode) {
+-            default:
+-            case D3DFOG_NONE:
+-                fogFactor = hasSpecular ? specular.w : 1.0;
+-                break;
+-
+-            // (end - d) / (end - start)
+-            case D3DFOG_LINEAR:
+-                fogFactor = fogEnd - depth;
+-                fogFactor = fogFactor * fogScale;
+-                fogFactor = spvNClamp(fogFactor, 0.0, 1.0);
+-                break;
+-
+-            // 1 / (e^[d * density])^2
+-            case D3DFOG_EXP2:
+-            // 1 / (e^[d * density])
+-            case D3DFOG_EXP:
+-                fogFactor = depth * fogDensity;
+-
+-                if (fogState.vertexMode == D3DFOG_EXP2)
+-                    fogFactor *= fogFactor;
+-
+-                // Provides the rcp.
+-                fogFactor = -fogFactor;
+-                fogFactor = exp(fogFactor);
+-                break;
+-        }
+-    }
+-
+-    return fogFactor;
+-}
+-
+-
+-float calculatePointSize(vec4 vtx) {
+-    vec3 pointSizeArgs = decodePointSize();
+-
+-    float value = vertexHasPointSize() ? in_PointSize : pointSizeArgs.x;
+-
+-    float scaleC = ffvs.pointScaleC;
+-    float scaleB = ffvs.pointScaleB;
+-    float scaleA = ffvs.pointScaleA;
+-
+-    vec3 vtx3 = vtx.xyz;
+-
+-    float DeSqr = dot(vtx3, vtx3);
+-    float De    = sqrt(DeSqr);
+-    float scaleValue = scaleC * DeSqr;
+-    scaleValue = fma(scaleB, De, scaleValue);
+-    scaleValue += scaleA;
+-    scaleValue = sqrt(scaleValue);
+-    scaleValue = value / scaleValue;
+-
+-    value = isPointScalingEnabled() ? scaleValue : value;
+-
+-    float pointSizeMin = pointSizeArgs.y;
+-    float pointSizeMax = pointSizeArgs.z;
+-
+-    return clamp(value, pointSizeMin, pointSizeMax);
+-}
+-
+-// Precise dot product and matrix-vector product helpers. This needs to match
+-// programmable shaders since some games rely on fixed-function and programmable
+-// VS producing identical vertex positions (e.g. Railroad Tycoon 3).
+-precise float dp4(vec4 a, vec4 b) {
+-    return fma(a.w, b.w, fma(a.z, b.z, fma(a.y, b.y, a.x * b.x)));
+-}
+-
+-precise vec4 vecTimesMat4(vec4 a, mat4 b) {
+-    return vec4(dp4(a, b[0]), dp4(a, b[1]),
+-                dp4(a, b[2]), dp4(a, b[3]));
+-}
+-
+-float mul_legacy(float a, float b) {
+-    return (b == 0.0f ? 0.0f : a) * (a == 0.0f ? 0.0f : b);
+-}
+-
+-void emitVsClipping(vec4 vtx) {
+-    vec4 worldPos = data.InverseView * vtx;
+-
+-    // Always consider clip planes enabled when doing GPL by forcing 6 for the quick value.
+-    // Ignore clip planes for pre-transformed vertices.
+-    uint clipPlaneCount = !vertexHasPositionT() ? getClipPlaneCount() : 0u;
+-
+-    // Compute clip distances
+-    for (uint i = 0u; i < MaxClipPlaneCount; i++)
+-        gl_ClipDistance[i] = i < clipPlaneCount ? dp4(worldPos, clipPlanes[i]) : 0.0;
+-}
+-
+-
+-vec4 pickMaterialSource(uint source, vec4 material) {
+-    if (source == D3DMCS_COLOR1 && vertexHasColor0())
+-        return in_Color0;
+-    else if (source == D3DMCS_COLOR2 && vertexHasColor1())
+-        return in_Color1;
+-    else
+-        return material;
+-}
+-
+-
+-struct Vertex {
+-    vec4 coord;
+-    vec4 transformed;
+-    vec3 normal;
+-};
+-
+-
+-Vertex transformVertex() {
+-    Vertex result;
+-    result.coord = in_Position0;
+-    result.normal = in_Normal0.xyz;
+-
+-    if (blendMode() == D3D9FF_VertexBlendMode_Tween) {
+-        result.coord = mix(result.coord, in_Position1, data.TweenFactor);
+-        result.normal = mix(result.normal, in_Normal1.xyz, data.TweenFactor);
+-    }
+-
+-    if (!vertexHasPositionT()) {
+-        if (blendMode() == D3D9FF_VertexBlendMode_Normal) {
+-            float blendWeightRemaining = 1.0;
+-
+-            vec4 vtxSum = vec4(0.0);
+-            vec3 nrmSum = vec3(0.0);
+-
+-            for (uint i = 0; i <= vertexBlendCount(); i++) {
+-                uint arrayIndex = i;
+-
+-                if (vertexBlendIndexed())
+-                    arrayIndex = uint(roundEven(in_BlendIndices[i]));
+-
+-                mat4 worldView = WorldViewArray[arrayIndex];
+-                mat3 nrmMtx = mat3(worldView);
+-
+-                vec4 vtxResult = vecTimesMat4(result.coord, worldView);
+-                vec3 nrmResult = result.normal * nrmMtx;
+-
+-                float weight = blendWeightRemaining;
+-
+-                if (i < vertexBlendCount()) {
+-                    weight = in_BlendWeight[i];
+-                    blendWeightRemaining -= weight;
+-                }
+-
+-                vtxSum = fma(vtxResult, weight.xxxx, vtxSum);
+-                nrmSum = fma(nrmResult, weight.xxx, nrmSum);
+-            }
+-
+-            result.coord = vtxSum;
+-            result.normal = nrmSum;
+-            result.transformed = vecTimesMat4(result.coord, data.Projection);
+-        } else {
+-            // Apply pre-multiplied world-view-projection matrix, Railroad Tycoon 3
+-            // relies on this and will break if we apply matrices one by one.
+-            result.transformed = vecTimesMat4(result.coord, data.WorldViewProj);
+-            result.coord = vecTimesMat4(result.coord, data.WorldView);
+-            result.normal = mat3(data.NormalMatrix) * result.normal;
+-        }
+-
+-        if (normalizeNormals()) {
+-            float normalScale = inversesqrt(dot(result.normal, result.normal));
+-            result.normal.x = mul_legacy(result.normal.x, normalScale);
+-            result.normal.y = mul_legacy(result.normal.y, normalScale);
+-            result.normal.z = mul_legacy(result.normal.z, normalScale);
+-        }
+-
+-        return result;
+-    } else {
+-        // We still need to account for perspective correction here...
+-        result.transformed = fma(result.coord, data.ViewportInfo.inverseExtent, data.ViewportInfo.inverseOffset);
+-
+-        float rhw = result.transformed.w == 0.0 ? 1.0 : 1.0 / result.transformed.w;
+-        result.transformed.xyz *= rhw;
+-        result.transformed.w = rhw;
+-        return result;
+-    }
+-}
+-
+-
+-vec4 loadTexcoord(uint idx) {
+-    vec4 result = vec4(0.0f);
+-    result = mix(result, in_Texcoord0, bvec4(idx == 0u));
+-    result = mix(result, in_Texcoord1, bvec4(idx == 1u));
+-    result = mix(result, in_Texcoord2, bvec4(idx == 2u));
+-    result = mix(result, in_Texcoord3, bvec4(idx == 3u));
+-    result = mix(result, in_Texcoord4, bvec4(idx == 4u));
+-    result = mix(result, in_Texcoord5, bvec4(idx == 5u));
+-    result = mix(result, in_Texcoord6, bvec4(idx == 6u));
+-    result = mix(result, in_Texcoord7, bvec4(idx == 7u));
+-    return result;
+-}
+-
+-
+-float vectorExtract(vec4 vector, uint idx) {
+-    float result = vector.x;
+-    result = mix(result, vector.y, idx == 1u);
+-    result = mix(result, vector.z, idx == 2u);
+-    result = mix(result, vector.w, idx == 3u);
+-    return result;
+-}
+-
+-
+-vec4 transformTexCoord(uint idx, vec4 vertex, vec3 normal) {
+-    // 0b111 = 7
+-    uint inputIndex = texcoordIndex(idx);
+-    uint inputFlags = texcoordFlags(idx) << TCIOffset;
+-    uint texcoordCount = bitfieldExtract(vertexTexcoordDeclMask(), int(inputIndex) * 3, 3);
+-
+-    vec4 transformed = vec4(0.0f);
+-
+-    uint flags = texcoordTransformFlags(idx);
+-
+-    // Passing 0xffffffff results in it getting clamped to the dimensions of the texture coords and getting treated as PROJECTED
+-    // but D3D9 does not apply the transformation matrix.
+-    bool applyTransform = flags > D3DTTFF_COUNT1 && flags <= D3DTTFF_COUNT4;
+-
+-    uint count = min(flags, 4u);
+-
+-    // A projection component index of 4 means we won't do projection
+-    uint projIndex = count != 0u ? count - 1u : 4u;
+-
+-    switch (inputFlags) {
+-        default:
+-        case DXVK_TSS_TCI_PASSTHRU:
+-            transformed = loadTexcoord(inputIndex & 0xffu);
+-
+-            if (texcoordCount < 4u) {
+-                // Vulkan sets the w component to 1.0 if that's not provided by the vertex buffer, D3D9 expects 0 here
+-                transformed.w = 0.0;
+-            }
+-
+-            if (applyTransform && !vertexHasPositionT()) {
+-                /*This doesn't happen every time and I cannot figure out the difference between when it does and doesn't.
+-                Keep it disabled for now, it's more likely that games rely on the zero texcoord than the weird 1 here.
+-                if (texcoordCount <= 1) {
+-                    // y gets padded to 1 for some reason
+-                    transformed.y = 1.0;
+-                }*/
+-
+-                // The first component after the last one thats backed by a vertex buffer gets padded to 1 for some reason.
+-                if (texcoordCount >= 1u)
+-                    transformed = mix(transformed, vec4(1.0f), equal(uvec4(0u, 1u, 2u, 3u), texcoordCount.xxxx));
+-            } else if (texcoordCount != 0 && !applyTransform) {
+-                // COUNT0, COUNT1, COUNT > 4 => take count from vertex decl if that's not zero
+-                count = texcoordCount;
+-            }
+-
+-            projIndex = count != 0u ? count - 1u : 4u;
+-            break;
+-
+-        case DXVK_TSS_TCI_CAMERASPACENORMAL:
+-            transformed = vec4(normal, 1.0f);
+-
+-            if (!applyTransform) {
+-                count = 3u;
+-                projIndex = 4u;
+-            }
+-            break;
+-
+-        case DXVK_TSS_TCI_CAMERASPACEPOSITION:
+-            transformed = vertex;
+-            if (!applyTransform) {
+-                count = 3u;
+-                projIndex = 4u;
+-            }
+-            break;
+-
+-        case DXVK_TSS_TCI_CAMERASPACEREFLECTIONVECTOR: {
+-            vec3 reflection = reflect(normalize(vertex.xyz), normal);
+-            transformed = vec4(reflection, 1.0f);
+-
+-            if (!applyTransform) {
+-                count = 3u;
+-                projIndex = 4u;
+-            }
+-
+-            break;
+-        }
+-
+-        case DXVK_TSS_TCI_SPHEREMAP: {
+-            vec3 reflection = reflect(normalize(vertex.xyz), normal);
+-
+-            float m = length(reflection + vec3(0.0f, 0.0f, 1.0f)) * 2.0f;
+-            transformed = vec4(reflection.xy / m + 0.5f, 0.0f, 1.0f);
+-            break;
+-        }
+-    }
+-
+-    if (applyTransform && !vertexHasPositionT())
+-        transformed = transformed * data.TexcoordMatrices[idx];
+-
+-    // Discard the components that exceed the specified D3DTTFF_COUNT
+-    vec4 result = mix(transformed, vec4(0.0f), lessThan(count.xxxx, uvec4(1u, 2u, 3u, 4u)));
+-
+-    if (isSamplerProjected(idx) && projIndex < 4u) {
+-        // The projection idx is always based on the flags, even when the input
+-        // mode is not DXVK_TSS_TCI_PASSTHRU. The w component is only used for
+-        // projection or unused, so always insert the divisor there. The pixel
+-        // shader will then decide whether to project or not.
+-        result.w = vectorExtract(transformed, projIndex);
+-    }
+-
+-    return result;
+-}
+-
+-
+-struct Lighting {
+-    vec4 diffuse;
+-    vec4 specular;
+-};
+-
+-
+-Lighting computeLighting(vec4 vertex, vec3 normal) {
+-    Lighting result;
+-    result.diffuse = vertexHasColor0() ? in_Color0 : vec4(1.0, 1.0, 1.0, 1.0);
+-    result.specular = vertexHasColor1() ? in_Color1 : vec4(0.0, 0.0, 0.0, boundPsIsShaderModel3() ? 0.0 : 1.0);
+-
+-    if (useLighting()) {
+-        vec4 diffuseValue = vec4(0.0);
+-        vec4 specularValue = vec4(0.0);
+-        vec4 ambientValue = vec4(0.0);
+-
+-        for (uint i = 0; i < lightCount(); i++) {
+-            D3D9Light light = data.Lights[i];
+-
+-            vec3 delta = light.Position.xyz - vertex.xyz;
+-            float dist = length(delta);
+-
+-            // Directional light properties
+-            vec3 hitDir = -light.Direction.xyz;
+-            float atten = 1.0f;
+-
+-            if (light.Type != D3DLIGHT_DIRECTIONAL) {
+-                // Range-based attenuation
+-                atten = fma(dist, light.Attenuation2, light.Attenuation1);
+-                atten = fma(dist, atten, light.Attenuation0);
+-                atten = 1.0 / atten;
+-                atten = spvNMin(atten, FloatMaxValue);
+-                atten = dist > light.Range ? 0.0 : atten;
+-
+-                hitDir = normalize(delta);
+-            }
+-
+-            if (light.Type == D3DLIGHT_SPOT) {
+-                // Angle-based attenuation
+-                float rho = dot(-hitDir, light.Direction.xyz);
+-                float spotAtten = rho - light.Phi;
+-                      spotAtten = spotAtten / (light.Theta - light.Phi);
+-                      spotAtten = pow(spotAtten, light.Falloff);
+-
+-                bool insideThetaAndPhi = rho <= light.Theta;
+-                bool insidePhi = rho > light.Phi;
+-                     spotAtten = insidePhi ? spotAtten : 0.0;
+-                     spotAtten = insideThetaAndPhi ? spotAtten : 1.0;
+-                     spotAtten = clamp(spotAtten, 0.0, 1.0);
+-
+-                atten *= spotAtten;
+-            }
+-
+-            // Ambient + Diffuse
+-            float hitDot = dot(normal, hitDir);
+-                  hitDot = clamp(hitDot, 0.0, 1.0);
+-
+-            float diffuseness = hitDot * atten;
+-            ambientValue += light.Ambient * atten;
+-            diffuseValue += light.Diffuse * diffuseness;
+-
+-            // Specular
+-            vec3 mid;
+-
+-            if (localViewer()) {
+-                mid = normalize(vertex.xyz);
+-                mid = hitDir - mid;
+-            } else {
+-                mid = hitDir - vec3(0.0, 0.0, 1.0);
+-            }
+-
+-            float midDot = dot(normal, normalize(mid));
+-                  midDot = clamp(midDot, 0.0, 1.0);
+-
+-            if (midDot > 0.0 && hitDot > 0.0) {
+-                float specularness = pow(midDot, data.Material.Power) * atten;
+-                specularValue += light.Specular * specularness;
+-            }
+-        }
+-
+-        vec4 matDiffuse  = pickMaterialSource(diffuseSource(), data.Material.Diffuse);
+-        vec4 matAmbient  = pickMaterialSource(ambientSource(), data.Material.Ambient);
+-        vec4 matEmissive = pickMaterialSource(emissiveSource(), data.Material.Emissive);
+-        vec4 matSpecular = pickMaterialSource(specularSource(), data.Material.Specular);
+-
+-        vec4 finalColor0 = fma(matAmbient, decodeD3DColor(data.GlobalAmbient), matEmissive);
+-             finalColor0 = fma(matAmbient, ambientValue, finalColor0);
+-             finalColor0 = fma(matDiffuse, diffuseValue, finalColor0);
+-             finalColor0.a = matDiffuse.a;
+-
+-        vec4 finalColor1 = matSpecular * specularValue;
+-
+-        // Saturate
+-        finalColor0 = clamp(finalColor0, vec4(0.0), vec4(1.0));
+-        finalColor1 = clamp(finalColor1, vec4(0.0), vec4(1.0));
+-
+-        result.diffuse = finalColor0;
+-
+-        if (isSpecularEnabled())
+-            result.specular = finalColor1;
+-    }
+-
+-    return result;
+-}
+-
+-
+-void main() {
+-    Vertex vtx = transformVertex();
+-
+-    gl_Position = vtx.transformed;
+-    gl_PointSize = calculatePointSize(vtx.coord);
+-
+-    emitVsClipping(vtx.coord);
+-
+-    out_Normal = vec4(vtx.normal, 1.0);
+-
+-    out_Texcoord0 = transformTexCoord(0u, vtx.coord, vtx.normal);
+-    out_Texcoord1 = transformTexCoord(1u, vtx.coord, vtx.normal);
+-    out_Texcoord2 = transformTexCoord(2u, vtx.coord, vtx.normal);
+-    out_Texcoord3 = transformTexCoord(3u, vtx.coord, vtx.normal);
+-    out_Texcoord4 = transformTexCoord(4u, vtx.coord, vtx.normal);
+-    out_Texcoord5 = transformTexCoord(5u, vtx.coord, vtx.normal);
+-    out_Texcoord6 = transformTexCoord(6u, vtx.coord, vtx.normal);
+-    out_Texcoord7 = transformTexCoord(7u, vtx.coord, vtx.normal);
+-
+-    Lighting lighting = computeLighting(vtx.coord, vtx.normal);
+-    out_Color0 = lighting.diffuse;
+-    out_Color1 = lighting.specular;
+-
+-    out_Fog = calculateFog(vtx.coord);
+-}
++#include "d3d9_fixed_function_vert_main.glsl"
+diff --git a/src/d3d9/shaders/d3d9_fixed_function_vert_main.glsl b/src/d3d9/shaders/d3d9_fixed_function_vert_main.glsl
+new file mode 100644
+index 0000000..1f73b9d
+--- /dev/null
++++ b/src/d3d9/shaders/d3d9_fixed_function_vert_main.glsl
+@@ -0,0 +1,732 @@
++// Shared by both variants, with and without clip distances
++#extension GL_GOOGLE_include_directive : enable
++#extension GL_EXT_scalar_block_layout : require
++#extension GL_EXT_spirv_intrinsics : require
++
++layout(location = 0) in vec4 in_Position0;
++layout(location = 1) in vec4 in_Normal0;
++layout(location = 2) in vec4 in_Position1;
++layout(location = 3) in vec4 in_Normal1;
++layout(location = 4) in vec4 in_Texcoord0;
++layout(location = 5) in vec4 in_Texcoord1;
++layout(location = 6) in vec4 in_Texcoord2;
++layout(location = 7) in vec4 in_Texcoord3;
++layout(location = 8) in vec4 in_Texcoord4;
++layout(location = 9) in vec4 in_Texcoord5;
++layout(location = 10) in vec4 in_Texcoord6;
++layout(location = 11) in vec4 in_Texcoord7;
++layout(location = 12) in vec4 in_Color0;
++layout(location = 13) in vec4 in_Color1;
++layout(location = 14) in float in_Fog;
++layout(location = 15) in float in_PointSize;
++layout(location = 16) in vec4 in_BlendWeight;
++layout(location = 17) in vec4 in_BlendIndices;
++
++invariant gl_Position;
++
++// The locations need to match with RegisterLinkerSlot in dxso_util.cpp
++const uint MaxClipPlaneCount = 6;
++#ifndef NO_CLIP_DISTANCE
++out float gl_ClipDistance[MaxClipPlaneCount];
++#endif
++
++layout(location = 0) out vec4 out_Normal;
++layout(location = 1) out vec4 out_Texcoord0;
++layout(location = 2) out vec4 out_Texcoord1;
++layout(location = 3) out vec4 out_Texcoord2;
++layout(location = 4) out vec4 out_Texcoord3;
++layout(location = 5) out vec4 out_Texcoord4;
++layout(location = 6) out vec4 out_Texcoord5;
++layout(location = 7) out vec4 out_Texcoord6;
++layout(location = 8) out vec4 out_Texcoord7;
++layout(location = 9) out vec4 out_Color0;
++layout(location = 10) out vec4 out_Color1;
++layout(location = 11) out float out_Fog;
++
++
++#include "d3d9_fixed_function_common.glsl"
++
++const uint MaxEnabledLights = 8;
++
++struct D3D9ViewportInfo {
++    vec4 inverseOffset;
++    vec4 inverseExtent;
++};
++
++#define D3DLIGHTTYPE uint
++const uint D3DLIGHT_POINT       = 1;
++const uint D3DLIGHT_SPOT        = 2;
++const uint D3DLIGHT_DIRECTIONAL = 3;
++
++struct D3D9Light {
++    vec4 Diffuse;
++    vec4 Specular;
++    vec4 Ambient;
++
++    vec4 Position;
++    vec4 Direction;
++
++    D3DLIGHTTYPE Type;
++    float Range;
++    float Falloff;
++    float Attenuation0;
++    float Attenuation1;
++    float Attenuation2;
++    float Theta;
++    float Phi;
++};
++
++#define D3DCOLORVALUE vec4
++
++struct D3DMATERIAL9 {
++    D3DCOLORVALUE   Diffuse;
++    D3DCOLORVALUE   Ambient;
++    D3DCOLORVALUE   Specular;
++    D3DCOLORVALUE   Emissive;
++    float           Power;
++};
++
++struct D3D9FixedFunctionVS {
++    mat4 WorldView;
++    mat4 NormalMatrix;
++    mat4 InverseView;
++    mat4 Projection;
++    mat4 WorldViewProj;
++
++    mat4 TexcoordMatrices[TextureStageCount];
++
++    D3D9ViewportInfo ViewportInfo;
++
++    D3D9Light Lights[MaxEnabledLights];
++    D3DMATERIAL9 Material;
++    uint GlobalAmbient;
++    float TweenFactor;
++
++    uint DataPrimitives[12];
++};
++
++#define D3D9FF_VertexBlendMode uint
++const uint D3D9FF_VertexBlendMode_Disabled = 0;
++const uint D3D9FF_VertexBlendMode_Normal   = 1;
++const uint D3D9FF_VertexBlendMode_Tween    = 2;
++
++#define D3DMATERIALCOLORSOURCE uint
++const uint D3DMCS_MATERIAL = 0;
++const uint D3DMCS_COLOR1   = 1;
++const uint D3DMCS_COLOR2   = 2;
++
++#define D3DTEXTURETRANSFORMFLAGS uint
++const uint D3DTTFF_DISABLE   = 0;
++const uint D3DTTFF_COUNT1    = 1;
++const uint D3DTTFF_COUNT2    = 2;
++const uint D3DTTFF_COUNT3    = 3;
++const uint D3DTTFF_COUNT4    = 4;
++const uint D3DTTFF_PROJECTED = 256;
++
++const uint DXVK_TSS_TCI_PASSTHRU                    = 0x00000000;
++const uint DXVK_TSS_TCI_CAMERASPACENORMAL           = 0x00010000;
++const uint DXVK_TSS_TCI_CAMERASPACEPOSITION         = 0x00020000;
++const uint DXVK_TSS_TCI_CAMERASPACEREFLECTIONVECTOR = 0x00030000;
++const uint DXVK_TSS_TCI_SPHEREMAP                   = 0x00040000;
++
++const uint TCIOffset = 16;
++const uint TCIMask = (7 << TCIOffset);
++
++// Number of active clipping planes
++uint getClipPlaneCount() {
++    return bitfieldExtract(alphaTestAndModeArgs, 16, 3);
++}
++
++// Checks whether point scaling is
++bool isPointScalingEnabled() {
++    return bitfieldExtract(packedProjMaskAndFfArgs, 16, 1) != 0;
++}
++
++// Checks whether active pixel shader is SM3
++bool boundPsIsShaderModel3() {
++    return bitfieldExtract(packedProjMaskAndFfArgs, 24, 1) != 0;
++}
++
++// Checks sampler projection state without accessing all sampler state
++bool isSamplerProjected(uint idx) {
++    return bitfieldExtract(packedProjMaskAndFfArgs, int(idx), 1) != 0;
++}
++
++layout(set = CBV_SET, binding = CBV_VS_FIXED_FUNCTION, scalar, row_major)
++uniform ShaderData {
++    D3D9FixedFunctionVS data;
++};
++
++layout(set = CBV_SET, binding = CBV_VS_VERTEX_BLEND, std140, row_major)
++readonly buffer VertexBlendData {
++    mat4 WorldViewArray[];
++};
++
++layout(set = CBV_SET, binding = CBV_VS_CLIP_PLANES, std140)
++uniform ClipPlanes {
++    vec4 clipPlanes[MaxClipPlaneCount];
++};
++
++layout(push_constant, scalar, row_major)
++uniform RenderStates {
++    D3D9SharedPushData global;
++
++    layout(offset = MaxSharedPushDataSize)
++    D3D9VsPushData vs;
++    D3D9FfvsPushData ffvs;
++};
++
++// Return point size, min, max as raw float
++vec3 decodePointSize() {
++    uvec3 pointData = uvec3(
++        bitfieldExtract(vs.packedReservedAndPointSize, 16, 16),
++        bitfieldExtract(vs.packedPointSizeMinMax,  0, 16),
++        bitfieldExtract(vs.packedPointSizeMinMax, 16, 16));
++    return vec3(pointData) / 8.0f;
++}
++
++// Functions to extract information from the VS data
++// We can't use bools or uint8_t so we have to do this.
++// Storing every single bool as a 32 bit integer would make the buffer a little too huge.
++// See D3D9PackedFFVSData in d3d9_state.h
++// Please, dearest compiler, inline all of this.
++
++uint extractByte(uint offset) {
++    uint dword = data.DataPrimitives[offset / 4u];
++    return bitfieldExtract(dword, (int(offset) % 4) * 8, 8);
++}
++
++uint texcoordIndex(uint index) {
++    return extractByte(index);
++}
++bool vertexHasPositionT() {
++    return extractByte(28) != 0;
++}
++bool vertexHasColor0() {
++    return extractByte(29) != 0;
++}
++bool vertexHasColor1() {
++    return extractByte(30) != 0;
++}
++bool vertexHasPointSize() {
++    return extractByte(31) != 0;
++}
++bool useLighting() {
++    return extractByte(40) != 0;
++}
++bool normalizeNormals() {
++    return extractByte(37) != 0;
++}
++bool localViewer() {
++    return extractByte(38) != 0;
++}
++bool rangeFog() {
++    return extractByte(39) != 0;
++}
++
++uint texcoordFlags(uint index) {
++    return extractByte(TextureStageCount + index);
++}
++uint diffuseSource() {
++    return extractByte(42);
++}
++uint ambientSource() {
++    return extractByte(43);
++}
++uint specularSource() {
++    return extractByte(44);
++}
++uint emissiveSource() {
++    return extractByte(45);
++}
++
++uint texcoordTransformFlags(uint index) {
++    return extractByte(TextureStageCount * 2 + index);
++}
++uint lightCount() {
++    return extractByte(41);
++}
++
++uint vertexTexcoordDeclMask() {
++    return data.DataPrimitives[24 / 4];
++}
++bool vertexHasFog() {
++    return extractByte(32) != 0;
++}
++D3D9FF_VertexBlendMode blendMode() {
++    return extractByte(33);
++}
++bool vertexBlendIndexed() {
++    return extractByte(34) != 0;
++}
++uint vertexBlendCount() {
++    return extractByte(35);
++}
++bool vertexClipping() {
++    return extractByte(36) != 0;
++}
++
++
++float calculateFog(vec4 vPos) {
++    FogState fogState = getFogState();
++
++    vec4 specular = in_Color1;
++    bool hasSpecular = vertexHasColor1();
++
++    float fogScale = global.fogDistanceScale;
++    float fogEnd = global.fogDistanceEnd;
++    float fogDensity = global.fogDensity;
++
++    if (!fogState.enable)
++        return 0.0;
++
++    float w = vPos.w;
++    float z = vPos.z;
++    float depth;
++    if (rangeFog()) {
++        vec3 pos3 = vPos.xyz;
++        depth = length(pos3);
++    } else {
++        depth = vertexHasFog() ? in_Fog : abs(z);
++    }
++    float fogFactor;
++    if (vertexHasPositionT()) {
++        fogFactor = hasSpecular ? specular.w : 1.0;
++    } else {
++        switch (fogState.vertexMode) {
++            default:
++            case D3DFOG_NONE:
++                fogFactor = hasSpecular ? specular.w : 1.0;
++                break;
++
++            // (end - d) / (end - start)
++            case D3DFOG_LINEAR:
++                fogFactor = fogEnd - depth;
++                fogFactor = fogFactor * fogScale;
++                fogFactor = spvNClamp(fogFactor, 0.0, 1.0);
++                break;
++
++            // 1 / (e^[d * density])^2
++            case D3DFOG_EXP2:
++            // 1 / (e^[d * density])
++            case D3DFOG_EXP:
++                fogFactor = depth * fogDensity;
++
++                if (fogState.vertexMode == D3DFOG_EXP2)
++                    fogFactor *= fogFactor;
++
++                // Provides the rcp.
++                fogFactor = -fogFactor;
++                fogFactor = exp(fogFactor);
++                break;
++        }
++    }
++
++    return fogFactor;
++}
++
++
++float calculatePointSize(vec4 vtx) {
++    vec3 pointSizeArgs = decodePointSize();
++
++    float value = vertexHasPointSize() ? in_PointSize : pointSizeArgs.x;
++
++    float scaleC = ffvs.pointScaleC;
++    float scaleB = ffvs.pointScaleB;
++    float scaleA = ffvs.pointScaleA;
++
++    vec3 vtx3 = vtx.xyz;
++
++    float DeSqr = dot(vtx3, vtx3);
++    float De    = sqrt(DeSqr);
++    float scaleValue = scaleC * DeSqr;
++    scaleValue = fma(scaleB, De, scaleValue);
++    scaleValue += scaleA;
++    scaleValue = sqrt(scaleValue);
++    scaleValue = value / scaleValue;
++
++    value = isPointScalingEnabled() ? scaleValue : value;
++
++    float pointSizeMin = pointSizeArgs.y;
++    float pointSizeMax = pointSizeArgs.z;
++
++    return clamp(value, pointSizeMin, pointSizeMax);
++}
++
++// Precise dot product and matrix-vector product helpers. This needs to match
++// programmable shaders since some games rely on fixed-function and programmable
++// VS producing identical vertex positions (e.g. Railroad Tycoon 3).
++precise float dp4(vec4 a, vec4 b) {
++    return fma(a.w, b.w, fma(a.z, b.z, fma(a.y, b.y, a.x * b.x)));
++}
++
++precise vec4 vecTimesMat4(vec4 a, mat4 b) {
++    return vec4(dp4(a, b[0]), dp4(a, b[1]),
++                dp4(a, b[2]), dp4(a, b[3]));
++}
++
++float mul_legacy(float a, float b) {
++    return (b == 0.0f ? 0.0f : a) * (a == 0.0f ? 0.0f : b);
++}
++
++void emitVsClipping(vec4 vtx) {
++#ifndef NO_CLIP_DISTANCE
++    vec4 worldPos = data.InverseView * vtx;
++
++    // Always consider clip planes enabled when doing GPL by forcing 6 for the quick value.
++    // Ignore clip planes for pre-transformed vertices.
++    uint clipPlaneCount = !vertexHasPositionT() ? getClipPlaneCount() : 0u;
++
++    // Compute clip distances
++    for (uint i = 0u; i < MaxClipPlaneCount; i++)
++        gl_ClipDistance[i] = i < clipPlaneCount ? dp4(worldPos, clipPlanes[i]) : 0.0;
++#endif
++}
++
++
++vec4 pickMaterialSource(uint source, vec4 material) {
++    if (source == D3DMCS_COLOR1 && vertexHasColor0())
++        return in_Color0;
++    else if (source == D3DMCS_COLOR2 && vertexHasColor1())
++        return in_Color1;
++    else
++        return material;
++}
++
++
++struct Vertex {
++    vec4 coord;
++    vec4 transformed;
++    vec3 normal;
++};
++
++
++Vertex transformVertex() {
++    Vertex result;
++    result.coord = in_Position0;
++    result.normal = in_Normal0.xyz;
++
++    if (blendMode() == D3D9FF_VertexBlendMode_Tween) {
++        result.coord = mix(result.coord, in_Position1, data.TweenFactor);
++        result.normal = mix(result.normal, in_Normal1.xyz, data.TweenFactor);
++    }
++
++    if (!vertexHasPositionT()) {
++        if (blendMode() == D3D9FF_VertexBlendMode_Normal) {
++            float blendWeightRemaining = 1.0;
++
++            vec4 vtxSum = vec4(0.0);
++            vec3 nrmSum = vec3(0.0);
++
++            for (uint i = 0; i <= vertexBlendCount(); i++) {
++                uint arrayIndex = i;
++
++                if (vertexBlendIndexed())
++                    arrayIndex = uint(roundEven(in_BlendIndices[i]));
++
++                mat4 worldView = WorldViewArray[arrayIndex];
++                mat3 nrmMtx = mat3(worldView);
++
++                vec4 vtxResult = vecTimesMat4(result.coord, worldView);
++                vec3 nrmResult = result.normal * nrmMtx;
++
++                float weight = blendWeightRemaining;
++
++                if (i < vertexBlendCount()) {
++                    weight = in_BlendWeight[i];
++                    blendWeightRemaining -= weight;
++                }
++
++                vtxSum = fma(vtxResult, weight.xxxx, vtxSum);
++                nrmSum = fma(nrmResult, weight.xxx, nrmSum);
++            }
++
++            result.coord = vtxSum;
++            result.normal = nrmSum;
++            result.transformed = vecTimesMat4(result.coord, data.Projection);
++        } else {
++            // Apply pre-multiplied world-view-projection matrix, Railroad Tycoon 3
++            // relies on this and will break if we apply matrices one by one.
++            result.transformed = vecTimesMat4(result.coord, data.WorldViewProj);
++            result.coord = vecTimesMat4(result.coord, data.WorldView);
++            result.normal = mat3(data.NormalMatrix) * result.normal;
++        }
++
++        if (normalizeNormals()) {
++            float normalScale = inversesqrt(dot(result.normal, result.normal));
++            result.normal.x = mul_legacy(result.normal.x, normalScale);
++            result.normal.y = mul_legacy(result.normal.y, normalScale);
++            result.normal.z = mul_legacy(result.normal.z, normalScale);
++        }
++
++        return result;
++    } else {
++        // We still need to account for perspective correction here...
++        result.transformed = fma(result.coord, data.ViewportInfo.inverseExtent, data.ViewportInfo.inverseOffset);
++
++        float rhw = result.transformed.w == 0.0 ? 1.0 : 1.0 / result.transformed.w;
++        result.transformed.xyz *= rhw;
++        result.transformed.w = rhw;
++        return result;
++    }
++}
++
++
++vec4 loadTexcoord(uint idx) {
++    vec4 result = vec4(0.0f);
++    result = mix(result, in_Texcoord0, bvec4(idx == 0u));
++    result = mix(result, in_Texcoord1, bvec4(idx == 1u));
++    result = mix(result, in_Texcoord2, bvec4(idx == 2u));
++    result = mix(result, in_Texcoord3, bvec4(idx == 3u));
++    result = mix(result, in_Texcoord4, bvec4(idx == 4u));
++    result = mix(result, in_Texcoord5, bvec4(idx == 5u));
++    result = mix(result, in_Texcoord6, bvec4(idx == 6u));
++    result = mix(result, in_Texcoord7, bvec4(idx == 7u));
++    return result;
++}
++
++
++float vectorExtract(vec4 vector, uint idx) {
++    float result = vector.x;
++    result = mix(result, vector.y, idx == 1u);
++    result = mix(result, vector.z, idx == 2u);
++    result = mix(result, vector.w, idx == 3u);
++    return result;
++}
++
++
++vec4 transformTexCoord(uint idx, vec4 vertex, vec3 normal) {
++    // 0b111 = 7
++    uint inputIndex = texcoordIndex(idx);
++    uint inputFlags = texcoordFlags(idx) << TCIOffset;
++    uint texcoordCount = bitfieldExtract(vertexTexcoordDeclMask(), int(inputIndex) * 3, 3);
++
++    vec4 transformed = vec4(0.0f);
++
++    uint flags = texcoordTransformFlags(idx);
++
++    // Passing 0xffffffff results in it getting clamped to the dimensions of the texture coords and getting treated as PROJECTED
++    // but D3D9 does not apply the transformation matrix.
++    bool applyTransform = flags > D3DTTFF_COUNT1 && flags <= D3DTTFF_COUNT4;
++
++    uint count = min(flags, 4u);
++
++    // A projection component index of 4 means we won't do projection
++    uint projIndex = count != 0u ? count - 1u : 4u;
++
++    switch (inputFlags) {
++        default:
++        case DXVK_TSS_TCI_PASSTHRU:
++            transformed = loadTexcoord(inputIndex & 0xffu);
++
++            if (texcoordCount < 4u) {
++                // Vulkan sets the w component to 1.0 if that's not provided by the vertex buffer, D3D9 expects 0 here
++                transformed.w = 0.0;
++            }
++
++            if (applyTransform && !vertexHasPositionT()) {
++                /*This doesn't happen every time and I cannot figure out the difference between when it does and doesn't.
++                Keep it disabled for now, it's more likely that games rely on the zero texcoord than the weird 1 here.
++                if (texcoordCount <= 1) {
++                    // y gets padded to 1 for some reason
++                    transformed.y = 1.0;
++                }*/
++
++                // The first component after the last one thats backed by a vertex buffer gets padded to 1 for some reason.
++                if (texcoordCount >= 1u)
++                    transformed = mix(transformed, vec4(1.0f), equal(uvec4(0u, 1u, 2u, 3u), texcoordCount.xxxx));
++            } else if (texcoordCount != 0 && !applyTransform) {
++                // COUNT0, COUNT1, COUNT > 4 => take count from vertex decl if that's not zero
++                count = texcoordCount;
++            }
++
++            projIndex = count != 0u ? count - 1u : 4u;
++            break;
++
++        case DXVK_TSS_TCI_CAMERASPACENORMAL:
++            transformed = vec4(normal, 1.0f);
++
++            if (!applyTransform) {
++                count = 3u;
++                projIndex = 4u;
++            }
++            break;
++
++        case DXVK_TSS_TCI_CAMERASPACEPOSITION:
++            transformed = vertex;
++            if (!applyTransform) {
++                count = 3u;
++                projIndex = 4u;
++            }
++            break;
++
++        case DXVK_TSS_TCI_CAMERASPACEREFLECTIONVECTOR: {
++            vec3 reflection = reflect(normalize(vertex.xyz), normal);
++            transformed = vec4(reflection, 1.0f);
++
++            if (!applyTransform) {
++                count = 3u;
++                projIndex = 4u;
++            }
++
++            break;
++        }
++
++        case DXVK_TSS_TCI_SPHEREMAP: {
++            vec3 reflection = reflect(normalize(vertex.xyz), normal);
++
++            float m = length(reflection + vec3(0.0f, 0.0f, 1.0f)) * 2.0f;
++            transformed = vec4(reflection.xy / m + 0.5f, 0.0f, 1.0f);
++            break;
++        }
++    }
++
++    if (applyTransform && !vertexHasPositionT())
++        transformed = transformed * data.TexcoordMatrices[idx];
++
++    // Discard the components that exceed the specified D3DTTFF_COUNT
++    vec4 result = mix(transformed, vec4(0.0f), lessThan(count.xxxx, uvec4(1u, 2u, 3u, 4u)));
++
++    if (isSamplerProjected(idx) && projIndex < 4u) {
++        // The projection idx is always based on the flags, even when the input
++        // mode is not DXVK_TSS_TCI_PASSTHRU. The w component is only used for
++        // projection or unused, so always insert the divisor there. The pixel
++        // shader will then decide whether to project or not.
++        result.w = vectorExtract(transformed, projIndex);
++    }
++
++    return result;
++}
++
++
++struct Lighting {
++    vec4 diffuse;
++    vec4 specular;
++};
++
++
++Lighting computeLighting(vec4 vertex, vec3 normal) {
++    Lighting result;
++    result.diffuse = vertexHasColor0() ? in_Color0 : vec4(1.0, 1.0, 1.0, 1.0);
++    result.specular = vertexHasColor1() ? in_Color1 : vec4(0.0, 0.0, 0.0, boundPsIsShaderModel3() ? 0.0 : 1.0);
++
++    if (useLighting()) {
++        vec4 diffuseValue = vec4(0.0);
++        vec4 specularValue = vec4(0.0);
++        vec4 ambientValue = vec4(0.0);
++
++        for (uint i = 0; i < lightCount(); i++) {
++            D3D9Light light = data.Lights[i];
++
++            vec3 delta = light.Position.xyz - vertex.xyz;
++            float dist = length(delta);
++
++            // Directional light properties
++            vec3 hitDir = -light.Direction.xyz;
++            float atten = 1.0f;
++
++            if (light.Type != D3DLIGHT_DIRECTIONAL) {
++                // Range-based attenuation
++                atten = fma(dist, light.Attenuation2, light.Attenuation1);
++                atten = fma(dist, atten, light.Attenuation0);
++                atten = 1.0 / atten;
++                atten = spvNMin(atten, FloatMaxValue);
++                atten = dist > light.Range ? 0.0 : atten;
++
++                hitDir = normalize(delta);
++            }
++
++            if (light.Type == D3DLIGHT_SPOT) {
++                // Angle-based attenuation
++                float rho = dot(-hitDir, light.Direction.xyz);
++                float spotAtten = rho - light.Phi;
++                      spotAtten = spotAtten / (light.Theta - light.Phi);
++                      spotAtten = pow(spotAtten, light.Falloff);
++
++                bool insideThetaAndPhi = rho <= light.Theta;
++                bool insidePhi = rho > light.Phi;
++                     spotAtten = insidePhi ? spotAtten : 0.0;
++                     spotAtten = insideThetaAndPhi ? spotAtten : 1.0;
++                     spotAtten = clamp(spotAtten, 0.0, 1.0);
++
++                atten *= spotAtten;
++            }
++
++            // Ambient + Diffuse
++            float hitDot = dot(normal, hitDir);
++                  hitDot = clamp(hitDot, 0.0, 1.0);
++
++            float diffuseness = hitDot * atten;
++            ambientValue += light.Ambient * atten;
++            diffuseValue += light.Diffuse * diffuseness;
++
++            // Specular
++            vec3 mid;
++
++            if (localViewer()) {
++                mid = normalize(vertex.xyz);
++                mid = hitDir - mid;
++            } else {
++                mid = hitDir - vec3(0.0, 0.0, 1.0);
++            }
++
++            float midDot = dot(normal, normalize(mid));
++                  midDot = clamp(midDot, 0.0, 1.0);
++
++            if (midDot > 0.0 && hitDot > 0.0) {
++                float specularness = pow(midDot, data.Material.Power) * atten;
++                specularValue += light.Specular * specularness;
++            }
++        }
++
++        vec4 matDiffuse  = pickMaterialSource(diffuseSource(), data.Material.Diffuse);
++        vec4 matAmbient  = pickMaterialSource(ambientSource(), data.Material.Ambient);
++        vec4 matEmissive = pickMaterialSource(emissiveSource(), data.Material.Emissive);
++        vec4 matSpecular = pickMaterialSource(specularSource(), data.Material.Specular);
++
++        vec4 finalColor0 = fma(matAmbient, decodeD3DColor(data.GlobalAmbient), matEmissive);
++             finalColor0 = fma(matAmbient, ambientValue, finalColor0);
++             finalColor0 = fma(matDiffuse, diffuseValue, finalColor0);
++             finalColor0.a = matDiffuse.a;
++
++        vec4 finalColor1 = matSpecular * specularValue;
++
++        // Saturate
++        finalColor0 = clamp(finalColor0, vec4(0.0), vec4(1.0));
++        finalColor1 = clamp(finalColor1, vec4(0.0), vec4(1.0));
++
++        result.diffuse = finalColor0;
++
++        if (isSpecularEnabled())
++            result.specular = finalColor1;
++    }
++
++    return result;
++}
++
++
++void main() {
++    Vertex vtx = transformVertex();
++
++    gl_Position = vtx.transformed;
++    gl_PointSize = calculatePointSize(vtx.coord);
++
++    emitVsClipping(vtx.coord);
++
++    out_Normal = vec4(vtx.normal, 1.0);
++
++    out_Texcoord0 = transformTexCoord(0u, vtx.coord, vtx.normal);
++    out_Texcoord1 = transformTexCoord(1u, vtx.coord, vtx.normal);
++    out_Texcoord2 = transformTexCoord(2u, vtx.coord, vtx.normal);
++    out_Texcoord3 = transformTexCoord(3u, vtx.coord, vtx.normal);
++    out_Texcoord4 = transformTexCoord(4u, vtx.coord, vtx.normal);
++    out_Texcoord5 = transformTexCoord(5u, vtx.coord, vtx.normal);
++    out_Texcoord6 = transformTexCoord(6u, vtx.coord, vtx.normal);
++    out_Texcoord7 = transformTexCoord(7u, vtx.coord, vtx.normal);
++
++    Lighting lighting = computeLighting(vtx.coord, vtx.normal);
++    out_Color0 = lighting.diffuse;
++    out_Color1 = lighting.specular;
++
++    out_Fog = calculateFog(vtx.coord);
++}
+diff --git a/src/d3d9/shaders/d3d9_fixed_function_vert_noclip.vert b/src/d3d9/shaders/d3d9_fixed_function_vert_noclip.vert
+new file mode 100644
+index 0000000..aab25c6
+--- /dev/null
++++ b/src/d3d9/shaders/d3d9_fixed_function_vert_noclip.vert
+@@ -0,0 +1,6 @@
++#version 450
++#extension GL_GOOGLE_include_directive : enable
++
++// For devices without clip distances: clip planes do nothing
++#define NO_CLIP_DISTANCE
++#include "d3d9_fixed_function_vert_main.glsl"
+diff --git a/src/dxvk/dxvk_adapter.cpp b/src/dxvk/dxvk_adapter.cpp
+index 96dfa5d..68a1918 100644
+--- a/src/dxvk/dxvk_adapter.cpp
++++ b/src/dxvk/dxvk_adapter.cpp
+@@ -1,6 +1,8 @@
+ #include <cstring>
+ #include <unordered_set>
+ 
++#include "../util/util_bc.h"
++
+ #include "dxvk_adapter.h"
+ #include "dxvk_device.h"
+ #include "dxvk_instance.h"
+@@ -137,6 +139,19 @@ namespace dxvk {
+ 
+ 
+   DxvkFormatFeatures DxvkAdapter::getFormatFeatures(VkFormat format) const {
++    if (needsUnpack(format)) {
++      // Only what BC formats can do on other devices, and no direct access: the data is laid out differently.
++      DxvkFormatFeatures result = getFormatFeatures(bc::getUnpackedFormat(format));
++      result.optimal &= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT
++                     |  VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT
++                     |  VK_FORMAT_FEATURE_2_BLIT_SRC_BIT
++                     |  VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT
++                     |  VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT;
++      result.linear = 0u;
++      result.buffer = 0u;
++      return result;
++    }
++
+     auto vk = m_instance->vki();
+ 
+     VkFormatProperties3 properties3 = { VK_STRUCTURE_TYPE_FORMAT_PROPERTIES_3 };
+@@ -151,8 +166,24 @@ namespace dxvk {
+   }
+ 
+ 
++  bool DxvkAdapter::needsUnpack(VkFormat format) const {
++    return !m_capabilities.getFeatures().core.features.textureCompressionBC
++        && bc::getUnpackedFormat(format) != VK_FORMAT_UNDEFINED;
++  }
++
++
+   std::optional<DxvkFormatLimits> DxvkAdapter::getFormatLimits(
+     const DxvkFormatQuery&          query) const {
++    if (needsUnpack(query.format)) {
++      if (query.tiling != VK_IMAGE_TILING_OPTIMAL)
++        return std::nullopt;
++
++      DxvkFormatQuery unpacked = query;
++      unpacked.format = bc::getUnpackedFormat(query.format);
++      unpacked.flags &= ~VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT;
++      return getFormatLimits(unpacked);
++    }
++
+     auto vk = m_instance->vki();
+ 
+     VkPhysicalDeviceExternalImageFormatInfo externalInfo = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO };
+diff --git a/src/dxvk/dxvk_adapter.h b/src/dxvk/dxvk_adapter.h
+index 79e1787..5a1c9d4 100644
+--- a/src/dxvk/dxvk_adapter.h
++++ b/src/dxvk/dxvk_adapter.h
+@@ -183,6 +183,14 @@ namespace dxvk {
+      */
+     DxvkAdapterMemoryInfo getMemoryHeapInfo() const;
+     
++    /**
++     * \brief Checks whether a BC format has to be unpacked
++     *
++     * \param [in] format The format to check
++     * \returns \c true if the device cannot read it itself
++     */
++    bool needsUnpack(VkFormat format) const;
++
+     /**
+      * \brief Queries format feature support
+      *
+diff --git a/src/dxvk/dxvk_cmdlist.cpp b/src/dxvk/dxvk_cmdlist.cpp
+index 1a5b3ad..9e7ca49 100644
+--- a/src/dxvk/dxvk_cmdlist.cpp
++++ b/src/dxvk/dxvk_cmdlist.cpp
+@@ -226,6 +226,8 @@ namespace dxvk {
+     m_vkd           (device->vkd()),
+     m_vki           (device->vki()),
+     m_checkpoints   (device->getCheckpointBuffer()) {
++    m_multiDrawIndirect = m_device->features().core.features.multiDrawIndirect;
++
+     const auto& graphicsQueue = m_device->queues().graphics;
+     const auto& transferQueue = m_device->queues().transfer;
+ 
+diff --git a/src/dxvk/dxvk_cmdlist.h b/src/dxvk/dxvk_cmdlist.h
+index 585d1c1..4e55481 100644
+--- a/src/dxvk/dxvk_cmdlist.h
++++ b/src/dxvk/dxvk_cmdlist.h
+@@ -860,6 +860,13 @@ namespace dxvk {
+       if (unlikely(m_checkpoints))
+         debugDrawIndirect(DxvkCmdBuffer::ExecBuffer, "DrawIndirect", drawCount, stride);
+ 
++      // Some phones take only one of these draws at a time
++      if (unlikely(drawCount > 1u && !m_multiDrawIndirect)) {
++        for (uint32_t i = 0; i < drawCount; i++)
++          m_vkd->vkCmdDrawIndirect(getCmdBuffer(), buffer, offset + VkDeviceSize(i) * stride, 1u, stride);
++        return;
++      }
++
+       m_vkd->vkCmdDrawIndirect(getCmdBuffer(),
+         buffer, offset, drawCount, stride);
+     }
+@@ -917,6 +924,13 @@ namespace dxvk {
+       if (unlikely(m_checkpoints))
+         debugDrawIndirect(DxvkCmdBuffer::ExecBuffer, "DrawIndexedIndirect", drawCount, stride);
+ 
++      // Some phones take only one of these draws at a time
++      if (unlikely(drawCount > 1u && !m_multiDrawIndirect)) {
++        for (uint32_t i = 0; i < drawCount; i++)
++          m_vkd->vkCmdDrawIndexedIndirect(getCmdBuffer(), buffer, offset + VkDeviceSize(i) * stride, 1u, stride);
++        return;
++      }
++
+       m_vkd->vkCmdDrawIndexedIndirect(getCmdBuffer(),
+         buffer, offset, drawCount, stride);
+     }
+@@ -1351,6 +1365,7 @@ namespace dxvk {
+   private:
+     
+     DxvkDevice*               m_device;
++    bool                      m_multiDrawIndirect = true;
+     Rc<vk::DeviceFn>          m_vkd;
+     Rc<vk::InstanceFn>        m_vki;
+ 
+diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
+index 28741ea..378e611 100644
+--- a/src/dxvk/dxvk_context.cpp
++++ b/src/dxvk/dxvk_context.cpp
+@@ -1,3 +1,5 @@
++#include "../util/util_bc.h"
++
+ #include <algorithm>
+ #include <cmath>
+ #include <cstring>
+@@ -493,6 +495,12 @@ namespace dxvk {
+           VkDeviceSize          rowAlignment,
+           VkDeviceSize          sliceAlignment,
+           VkFormat              srcFormat) {
++    if (unlikely(dstImage->packedFormat())) {
++      copyBufferToImageUnpacked(dstImage, dstSubresource, dstOffset, dstExtent,
++        srcBuffer, srcOffset, rowAlignment, sliceAlignment);
++      return;
++    }
++
+     bool useFb = !formatsAreBufferCopyCompatible(dstImage->info().format, srcFormat)
+               || dstImage->info().sampleCount != VK_SAMPLE_COUNT_1_BIT;
+ 
+@@ -515,6 +523,11 @@ namespace dxvk {
+           VkImageSubresourceLayers srcSubresource,
+           VkOffset3D            srcOffset,
+           VkExtent3D            extent) {
++    if (unlikely(!dstImage->packedFormat() != !srcImage->packedFormat())) {
++      Logger::warn("DxvkContext: Cannot copy blocks between a texture that was unpacked and another one");
++      return;
++    }
++
+     if (this->copyImageClear(dstImage, dstSubresource, dstOffset, extent, srcImage, srcSubresource)
+      || this->copyImageInline(*dstImage, dstSubresource, dstOffset, *srcImage, srcSubresource, srcOffset, extent))
+       return;
+@@ -622,6 +635,11 @@ namespace dxvk {
+           VkImageSubresourceLayers srcSubresource,
+           VkOffset3D            srcOffset,
+           VkExtent3D            srcExtent) {
++    if (unlikely(srcImage->packedFormat())) {
++      Logger::warn("DxvkContext: Cannot read back a texture that was unpacked");
++      return;
++    }
++
+     bool useFb = !formatsAreBufferCopyCompatible(srcImage->info().format, dstFormat);
+ 
+     if (useFb) {
+@@ -2745,6 +2763,11 @@ namespace dxvk {
+           VkDeviceSize              sourceOffset,
+           VkDeviceSize              subresourceAlignment,
+           VkFormat                  format) {
++    if (unlikely(image->packedFormat())) {
++      uploadImageUnpacked(image, source, sourceOffset, subresourceAlignment);
++      return;
++    }
++
+     // Always use framebuffer path for depth-stencil images since we know
+     // they are writeable and can't use Vulkan transfer queues. Stencil
+     // data is interleaved and needs to be decoded manually anyway.
+@@ -2777,7 +2800,7 @@ namespace dxvk {
+       }
+     }
+ 
+-    m_state.vp.viewportCount = viewportCount;
++    m_state.vp.viewportCount = std::min(viewportCount, m_device->properties().core.properties.limits.maxViewports);
+     m_flags.set(DxvkContextFlag::GpDirtyViewport);
+   }
+   
+@@ -2925,7 +2948,7 @@ namespace dxvk {
+ 
+     DxvkRsInfo rsInfo(
+       rs.depthClip(),
+-      rs.polygonMode(),
++      m_device->features().core.features.fillModeNonSolid ? rs.polygonMode() : VK_POLYGON_MODE_FILL,
+       rs.sampleCount(),
+       rs.conservativeMode(),
+       rs.flatShading(),
+@@ -6070,6 +6093,100 @@ namespace dxvk {
+   }
+ 
+ 
++  Rc<DxvkBuffer> DxvkContext::createUnpackBuffer(VkDeviceSize size) {
++    DxvkBufferCreateInfo info = { };
++    info.size = size;
++    info.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
++    info.stages = VK_PIPELINE_STAGE_TRANSFER_BIT;
++    info.access = VK_ACCESS_TRANSFER_READ_BIT;
++    info.debugName = "Unpacked texture";
++
++    return m_device->createBuffer(info,
++      VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
++  }
++
++
++  void DxvkContext::copyBufferToImageUnpacked(
++    const Rc<DxvkImage>&        image,
++    const VkImageSubresourceLayers& imageSubresource,
++          VkOffset3D            imageOffset,
++          VkExtent3D            imageExtent,
++    const Rc<DxvkBuffer>&       buffer,
++          VkDeviceSize          bufferOffset,
++          VkDeviceSize          bufferRowAlignment,
++          VkDeviceSize          bufferSliceAlignment) {
++    if (!buffer->mapPtr(0)) {
++      Logger::warn("DxvkContext: Cannot unpack a texture from memory of the graphics chip");
++      return;
++    }
++
++    auto formatInfo = lookupFormatInfo(image->packedFormat());
++    VkExtent3D blockCount = util::computeBlockCount(imageExtent, formatInfo->blockSize);
++
++    VkDeviceSize rowPitch = blockCount.width * formatInfo->elementSize;
++
++    if (bufferRowAlignment > formatInfo->elementSize)
++      rowPitch = bufferRowAlignment >= rowPitch ? bufferRowAlignment : align(rowPitch, bufferRowAlignment);
++
++    VkDeviceSize slicePitch = blockCount.height * rowPitch;
++
++    if (image->info().type == VK_IMAGE_TYPE_3D && bufferSliceAlignment > formatInfo->elementSize)
++      slicePitch = bufferSliceAlignment >= slicePitch ? bufferSliceAlignment : align(slicePitch, bufferSliceAlignment);
++
++    // Layers follow each other in the same way as the slices of a volume
++    VkExtent3D unpackExtent = imageExtent;
++    unpackExtent.depth *= imageSubresource.layerCount;
++
++    Rc<DxvkBuffer> unpacked = createUnpackBuffer(util::computeImageDataSize(image->info().format, unpackExtent));
++
++    bc::unpack(image->packedFormat(), unpackExtent,
++      buffer->mapPtr(bufferOffset), rowPitch, slicePitch, unpacked->mapPtr(0));
++
++    copyBufferToImageHw(image, imageSubresource, imageOffset, imageExtent, unpacked, 0, 0, 0);
++  }
++
++
++  void DxvkContext::uploadImageUnpacked(
++    const Rc<DxvkImage>&            image,
++    const Rc<DxvkBuffer>&           source,
++          VkDeviceSize              sourceOffset,
++          VkDeviceSize              subresourceAlignment) {
++    if (!source->mapPtr(0)) {
++      Logger::warn("DxvkContext: Cannot unpack a texture from memory of the graphics chip");
++      return;
++    }
++
++    auto formatInfo = lookupFormatInfo(image->packedFormat());
++    VkDeviceSize size = 0;
++
++    for (uint32_t m = 0; m < image->info().mipLevels; m++) {
++      size += image->info().numLayers * align(util::computeImageDataSize(
++        image->info().format, image->mipLevelExtent(m)), subresourceAlignment);
++    }
++
++    Rc<DxvkBuffer> unpacked = createUnpackBuffer(size);
++    VkDeviceSize offset = 0;
++
++    for (uint32_t m = 0; m < image->info().mipLevels; m++) {
++      VkExtent3D mipExtent = image->mipLevelExtent(m);
++      VkExtent3D blockCount = util::computeBlockCount(mipExtent, formatInfo->blockSize);
++
++      VkDeviceSize rowPitch = blockCount.width * formatInfo->elementSize;
++      VkDeviceSize slicePitch = blockCount.height * rowPitch;
++
++      for (uint32_t l = 0; l < image->info().numLayers; l++) {
++        bc::unpack(image->packedFormat(), mipExtent, source->mapPtr(sourceOffset),
++          rowPitch, slicePitch, unpacked->mapPtr(offset));
++
++        sourceOffset += align(blockCount.depth * slicePitch, subresourceAlignment);
++        offset += align(util::computeImageDataSize(image->info().format, mipExtent), subresourceAlignment);
++      }
++    }
++
++    uploadImageHw(image, unpacked, 0, subresourceAlignment);
++  }
++
++
+   void DxvkContext::uploadImageHw(
+     const Rc<DxvkImage>&            image,
+     const Rc<DxvkBuffer>&           source,
+diff --git a/src/dxvk/dxvk_context.h b/src/dxvk/dxvk_context.h
+index df247b9..9f06f54 100644
+--- a/src/dxvk/dxvk_context.h
++++ b/src/dxvk/dxvk_context.h
+@@ -1601,6 +1601,24 @@ namespace dxvk {
+             VkDeviceSize              subresourceAlignment,
+             VkFormat                  format);
+ 
++    Rc<DxvkBuffer> createUnpackBuffer(VkDeviceSize size);
++
++    void copyBufferToImageUnpacked(
++      const Rc<DxvkImage>&        image,
++      const VkImageSubresourceLayers& imageSubresource,
++            VkOffset3D            imageOffset,
++            VkExtent3D            imageExtent,
++      const Rc<DxvkBuffer>&       buffer,
++            VkDeviceSize          bufferOffset,
++            VkDeviceSize          bufferRowAlignment,
++            VkDeviceSize          bufferSliceAlignment);
++
++    void uploadImageUnpacked(
++      const Rc<DxvkImage>&            image,
++      const Rc<DxvkBuffer>&           source,
++            VkDeviceSize              sourceOffset,
++            VkDeviceSize              subresourceAlignment);
++
+     void uploadImageHw(
+       const Rc<DxvkImage>&            image,
+       const Rc<DxvkBuffer>&           source,
+diff --git a/src/dxvk/dxvk_device.cpp b/src/dxvk/dxvk_device.cpp
+index 0ac710c..8f73f50 100644
+--- a/src/dxvk/dxvk_device.cpp
++++ b/src/dxvk/dxvk_device.cpp
+@@ -771,6 +771,12 @@ namespace dxvk {
+         DxvkShaderCompileFlag::LowerF32toF16);
+     }
+ 
++    if (!m_features.core.features.shaderClipDistance || !m_features.core.features.shaderCullDistance)
++      m_shaderOptions.flags.set(DxvkShaderCompileFlag::RemoveClipDistance);
++
++    if (!m_features.core.features.multiViewport)
++      m_shaderOptions.flags.set(DxvkShaderCompileFlag::RemoveViewportIndex);
++
+     // Enable game workarounds
+     if (m_options.zeroShaderScratchMemory)
+       m_shaderOptions.spirv.set(DxvkShaderSpirvFlag::ZeroScratchMemory);
+diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
+index 0720e78..26d3b7c 100644
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -798,17 +798,17 @@ namespace dxvk {
+     if (m_queueMapping.graphics.family == VK_QUEUE_FAMILY_IGNORED)
+       return std::string("Device does not have a graphics queue");
+ 
+-    for (const auto& f : getFeatureList()) {
+-      if (f.featureRequired && !(*f.featureEnabled)) {
+-        std::string message = str::format("Device does not support required feature '", f.readableName, "'");
+-
+-        if (f.extensionEnabled)
+-          message += str::format(" (extension: ", f.extensionEnabled->extensionName, ")");
++    // Name everything that is missing at once, so that one report is enough.
++    std::string missing;
+ 
+-        return message;
+-      }
++    for (const auto& f : getFeatureList()) {
++      if (f.featureRequired && !(*f.featureEnabled))
++        missing += str::format(missing.empty() ? "" : ", ", f.readableName);
+     }
+ 
++    if (!missing.empty())
++      return str::format("Device does not support required feature '", missing, "'");
++
+     if (!m_featuresEnabled.extDescriptorHeap.descriptorHeap && m_properties.core.properties.limits.maxPushConstantsSize < MaxTotalPushDataSize)
+       return str::format("Device does not support ", MaxTotalPushDataSize, " of push data");
+ 
+@@ -873,7 +873,7 @@ namespace dxvk {
+       ENABLE_FEATURE(core.features, depthClamp, true),
+       ENABLE_FEATURE(core.features, drawIndirectFirstInstance, false),
+       ENABLE_FEATURE(core.features, dualSrcBlend, true),
+-      ENABLE_FEATURE(core.features, fillModeNonSolid, true),
++      ENABLE_FEATURE(core.features, fillModeNonSolid, false),
+       ENABLE_FEATURE(core.features, fragmentStoresAndAtomics, true),
+       ENABLE_FEATURE(core.features, fullDrawIndexUint32, true),
+       ENABLE_FEATURE(core.features, geometryShader, true),
+@@ -881,15 +881,15 @@ namespace dxvk {
+       ENABLE_FEATURE(core.features, independentBlend, true),
+       ENABLE_FEATURE(core.features, largePoints, false),
+       ENABLE_FEATURE(core.features, logicOp, false),
+-      ENABLE_FEATURE(core.features, multiDrawIndirect, true),
+-      ENABLE_FEATURE(core.features, multiViewport, true),
++      ENABLE_FEATURE(core.features, multiDrawIndirect, false),
++      ENABLE_FEATURE(core.features, multiViewport, false),
+       ENABLE_FEATURE(core.features, occlusionQueryPrecise, true),
+       ENABLE_FEATURE(core.features, pipelineStatisticsQuery, false),
+       ENABLE_FEATURE(core.features, robustBufferAccess, true),
+       ENABLE_FEATURE(core.features, sampleRateShading, true),
+       ENABLE_FEATURE(core.features, samplerAnisotropy, true),
+-      ENABLE_FEATURE(core.features, shaderClipDistance, true),
+-      ENABLE_FEATURE(core.features, shaderCullDistance, true),
++      ENABLE_FEATURE(core.features, shaderClipDistance, false),
++      ENABLE_FEATURE(core.features, shaderCullDistance, false),
+       ENABLE_FEATURE(core.features, shaderFloat64, false),
+       ENABLE_FEATURE(core.features, shaderImageGatherExtended, true),
+       ENABLE_FEATURE(core.features, shaderInt16, true),
+@@ -910,7 +910,7 @@ namespace dxvk {
+       ENABLE_FEATURE(core.features, shaderResourceResidency, false),
+       ENABLE_FEATURE(core.features, shaderResourceMinLod, false),
+       ENABLE_FEATURE(core.features, tessellationShader, false),
+-      ENABLE_FEATURE(core.features, textureCompressionBC, true),
++      ENABLE_FEATURE(core.features, textureCompressionBC, false),
+       ENABLE_FEATURE(core.features, variableMultisampleRate, false),
+       ENABLE_FEATURE(core.features, vertexPipelineStoresAndAtomics, false),
+       ENABLE_FEATURE(core.features, wideLines, false),
+@@ -1035,7 +1035,7 @@ namespace dxvk {
+       ENABLE_EXT_FEATURE(extPresentTiming, presentAtRelativeTime, false),
+ 
+       /* Robustness, all features effectively required for correctness */
+-      ENABLE_EXT_FEATURE(extRobustness2, robustBufferAccess2, true),
++      ENABLE_EXT_FEATURE(extRobustness2, robustBufferAccess2, false),
+       ENABLE_EXT_FEATURE(extRobustness2, robustImageAccess2, false),
+       ENABLE_EXT_FEATURE(extRobustness2, nullDescriptor, true),
+ 
+diff --git a/src/dxvk/dxvk_image.cpp b/src/dxvk/dxvk_image.cpp
+index b3d9254..1decd68 100644
+--- a/src/dxvk/dxvk_image.cpp
++++ b/src/dxvk/dxvk_image.cpp
+@@ -2,6 +2,8 @@
+ 
+ #include "dxvk_device.h"
+ 
++#include "../util/util_bc.h"
++
+ namespace dxvk {
+   
+   DxvkKeyedMutex::DxvkKeyedMutex(
+@@ -129,6 +131,12 @@ namespace dxvk {
+     m_info          (createInfo) {
+     m_allocator->registerResource(this);
+ 
++    if (device->adapter()->needsUnpack(createInfo.format)) {
++      m_packedFormat = createInfo.format;
++      m_info.format = bc::getUnpackedFormat(createInfo.format);
++      m_info.flags &= ~VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT;
++    }
++
+     copyFormatList(createInfo.viewFormatCount, createInfo.viewFormats);
+     m_unifiedLayoutAvailable = device->features().khrUnifiedImageLayouts.unifiedImageLayouts;
+ 
+@@ -261,10 +269,15 @@ namespace dxvk {
+ 
+   Rc<DxvkImageView> DxvkImage::createView(
+     const DxvkImageViewKey& info) {
++    DxvkImageViewKey key = info;
++
++    if (m_packedFormat && bc::getUnpackedFormat(key.format))
++      key.format = bc::getUnpackedFormat(key.format);
++
+     std::unique_lock lock(m_viewMutex);
+ 
+     auto entry = m_views.emplace(std::piecewise_construct,
+-      std::make_tuple(info), std::make_tuple(this, info));
++      std::make_tuple(key), std::make_tuple(this, key));
+ 
+     return &entry.first->second;
+   }
+@@ -609,7 +622,7 @@ namespace dxvk {
+     m_viewFormats.resize(formatCount);
+ 
+     for (uint32_t i = 0; i < formatCount; i++)
+-      m_viewFormats[i] = formats[i];
++      m_viewFormats[i] = m_packedFormat && bc::getUnpackedFormat(formats[i]) ? bc::getUnpackedFormat(formats[i]) : formats[i];
+ 
+     m_info.viewFormats = m_viewFormats.data();
+   }
+diff --git a/src/dxvk/dxvk_image.h b/src/dxvk/dxvk_image.h
+index 5dac215..2ca34f5 100644
+--- a/src/dxvk/dxvk_image.h
++++ b/src/dxvk/dxvk_image.h
+@@ -514,6 +514,14 @@ namespace dxvk {
+     const DxvkFormatInfo* formatInfo() const {
+       return lookupFormatInfo(m_info.format);
+     }
++
++    /**
++     * \brief BC format that gets unpacked for this image
++     * \returns \c VK_FORMAT_UNDEFINED for all other images
++     */
++    VkFormat packedFormat() const {
++      return m_packedFormat;
++    }
+     
+     /**
+      * \brief Size of a mipmap level
+@@ -864,6 +872,7 @@ namespace dxvk {
+     Rc<DxvkResourceAllocation>  m_storage     = nullptr;
+ 
+     small_vector<VkFormat, 4>   m_viewFormats;
++    VkFormat                    m_packedFormat = VK_FORMAT_UNDEFINED;
+ 
+     VkImageLayout               m_globalLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+     small_vector<VkImageLayout, 16> m_localLayouts;
+diff --git a/src/dxvk/dxvk_shader.h b/src/dxvk/dxvk_shader.h
+index c3628ba..2e8635a 100644
+--- a/src/dxvk/dxvk_shader.h
++++ b/src/dxvk/dxvk_shader.h
+@@ -63,6 +63,11 @@ namespace dxvk {
+     SemanticIo                  = 12u,
+     /// Whether to explicitly use BDA for fully-bound constant buffers.
+     LowerInBoundsCbvToBda       = 13u,
++    /// Whether the device lacks clip and cull distances. Shaders
++    /// lose them then: nothing gets cut off at a clip plane.
++    RemoveClipDistance          = 14u,
++    /// Whether the device knows only one viewport.
++    RemoveViewportIndex         = 15u,
+   };
+ 
+   using DxvkShaderCompileFlags = Flags<DxvkShaderCompileFlag>;
+diff --git a/src/dxvk/dxvk_shader_ir.cpp b/src/dxvk/dxvk_shader_ir.cpp
+index 853806d..305b9e3 100644
+--- a/src/dxvk/dxvk_shader_ir.cpp
++++ b/src/dxvk/dxvk_shader_ir.cpp
+@@ -611,7 +611,45 @@ namespace dxvk {
+     }
+ 
+ 
++    bool isUnsupportedBuiltIn(dxbc_spv::ir::BuiltIn builtIn) const {
++      switch (builtIn) {
++        case dxbc_spv::ir::BuiltIn::eClipDistance:
++        case dxbc_spv::ir::BuiltIn::eCullDistance:
++          return m_info.options.flags.test(DxvkShaderCompileFlag::RemoveClipDistance);
++
++        case dxbc_spv::ir::BuiltIn::eViewportIndex:
++          return m_info.options.flags.test(DxvkShaderCompileFlag::RemoveViewportIndex);
++
++        default:
++          return false;
++      }
++    }
++
++
++    /** Takes a built-in out of the shader: writes vanish, reads return zero. */
++    dxbc_spv::ir::Builder::iterator removeBuiltIn(dxbc_spv::ir::Builder::iterator op) {
++      auto def = op->getDef();
++
++      small_vector<dxbc_spv::ir::SsaDef, 64> uses;
++      m_builder.getUses(def, uses);
++
++      for (size_t i = 0; i < uses.size(); i++) {
++        auto use = m_builder.getOp(uses[i]);
++
++        if (use.getOpCode() == dxbc_spv::ir::OpCode::eInputLoad)
++          m_builder.rewriteDef(uses[i], m_builder.makeConstantZero(use.getType()));
++        else
++          m_builder.remove(uses[i]);
++      }
++
++      return m_builder.iter(m_builder.remove(def));
++    }
++
++
+     dxbc_spv::ir::Builder::iterator handleBuiltInInput(dxbc_spv::ir::Builder::iterator op) {
++      if (isUnsupportedBuiltIn(dxbc_spv::ir::BuiltIn(op->getOperand(op->getFirstLiteralOperandIndex()))))
++        return removeBuiltIn(op);
++
+       if (m_stage == dxbc_spv::ir::ShaderStage::ePixel)
+         handleInputInterpolation(op);
+ 
+@@ -635,6 +673,9 @@ namespace dxvk {
+ 
+ 
+     dxbc_spv::ir::Builder::iterator handleBuiltInOutput(dxbc_spv::ir::Builder::iterator op) {
++      if (isUnsupportedBuiltIn(dxbc_spv::ir::BuiltIn(op->getOperand(op->getFirstLiteralOperandIndex()))))
++        return removeBuiltIn(op);
++
+       auto builtIn = dxbc_spv::ir::BuiltIn(op->getOperand(op->getFirstLiteralOperandIndex()));
+ 
+       switch (builtIn) {
+diff --git a/src/util/meson.build b/src/util/meson.build
+index befb20b..315dbac 100644
+--- a/src/util/meson.build
++++ b/src/util/meson.build
+@@ -1,4 +1,5 @@
+ util_src = files([
++  'util_bc.cpp',
+   'util_env.cpp',
+   'util_string.cpp',
+   'util_file.cpp',
+diff --git a/src/util/util_bc.cpp b/src/util/util_bc.cpp
+new file mode 100644
+index 0000000..b942ebb
+--- /dev/null
++++ b/src/util/util_bc.cpp
+@@ -0,0 +1,264 @@
++#include <algorithm>
++#include <array>
++#include <atomic>
++#include <cassert>
++#include <cstring>
++#include <vector>
++
++#include "thread.h"
++#include "util_bc.h"
++
++namespace dxvk::bc {
++
++  namespace {
++
++    // What Mesa's decoders expect from its own headers
++    int ffs(uint32_t v) { return v ? __builtin_ctz(v) + 1 : 0; }
++
++    int64_t util_sign_extend(uint64_t v, unsigned width) {
++      unsigned shift = 64u - width;
++      return int64_t(v << shift) >> shift;
++    }
++
++#define MIN2(a, b) ((a) < (b) ? (a) : (b))
++
++#pragma GCC diagnostic push
++#pragma GCC diagnostic ignored "-Wsign-compare"
++#pragma GCC diagnostic ignored "-Wunused-function"
++#include "util_bc_mesa.h"
++#pragma GCC diagnostic pop
++#undef MIN2
++#undef BLOCK_SIZE
++#undef BLOCK_BYTES
++#undef N_PARTITIONS
++#undef FP16_ONE
++
++    struct Color { uint8_t r, g, b, a; };
++
++    Color expand565(uint32_t c) {
++      uint32_t r = (c >> 11) & 31u, g = (c >> 5) & 63u, b = c & 31u;
++      return { uint8_t((r << 3) | (r >> 2)), uint8_t((g << 2) | (g >> 4)), uint8_t((b << 3) | (b >> 2)), 255u };
++    }
++
++    Color mix(Color a, Color b, uint32_t wa, uint32_t wb) {
++      uint32_t s = wa + wb;
++      return { uint8_t((a.r * wa + b.r * wb + s / 2u) / s), uint8_t((a.g * wa + b.g * wb + s / 2u) / s),
++               uint8_t((a.b * wa + b.b * wb + s / 2u) / s), 255u };
++    }
++
++    /** Colors of BC1 to BC3. Only BC1 knows blocks with three colors and a hole. */
++    void unpackColor(const uint8_t* block, bool holes, std::array<Color, 16>& out) {
++      uint32_t c0 = block[0] | (block[1] << 8), c1 = block[2] | (block[3] << 8);
++      Color p[4] = { expand565(c0), expand565(c1) };
++
++      if (c0 > c1 || !holes) {
++        p[2] = mix(p[0], p[1], 2u, 1u);
++        p[3] = mix(p[0], p[1], 1u, 2u);
++      } else {
++        p[2] = mix(p[0], p[1], 1u, 1u);
++        p[3] = { 0u, 0u, 0u, 0u };
++      }
++
++      for (uint32_t i = 0; i < 16; i++)
++        out[i] = p[(block[4 + i / 4] >> (2 * (i % 4))) & 3u];
++    }
++
++    /** One channel of BC3 to BC5. */
++    template<typename T>
++    void unpackChannel(const uint8_t* block, std::array<T, 16>& out) {
++      constexpr int32_t Lo = std::is_signed_v<T> ? -127 : 0;
++      constexpr int32_t Hi = std::is_signed_v<T> ? 127 : 255;
++
++      int32_t a = std::max<int32_t>(T(block[0]), Lo), b = std::max<int32_t>(T(block[1]), Lo);
++      int32_t p[8] = { a, b };
++
++      auto divide = [] (int32_t v, int32_t d) { return (v + (v < 0 ? -d / 2 : d / 2)) / d; };
++
++      if (T(block[0]) > T(block[1])) {
++        for (int32_t i = 1; i < 7; i++)
++          p[i + 1] = divide(a * (7 - i) + b * i, 7);
++      } else {
++        for (int32_t i = 1; i < 5; i++)
++          p[i + 1] = divide(a * (5 - i) + b * i, 5);
++        p[6] = Lo;
++        p[7] = Hi;
++      }
++
++      uint64_t bits = 0u;
++      for (uint32_t i = 0; i < 6; i++)
++        bits |= uint64_t(block[2 + i]) << (8 * i);
++
++      for (uint32_t i = 0; i < 16; i++)
++        out[i] = T(p[(bits >> (3 * i)) & 7u]);
++    }
++
++    uint32_t blockBytes(VkFormat format) {
++      switch (format) {
++        case VK_FORMAT_BC1_RGB_UNORM_BLOCK:
++        case VK_FORMAT_BC1_RGB_SRGB_BLOCK:
++        case VK_FORMAT_BC1_RGBA_UNORM_BLOCK:
++        case VK_FORMAT_BC1_RGBA_SRGB_BLOCK:
++        case VK_FORMAT_BC4_UNORM_BLOCK:
++        case VK_FORMAT_BC4_SNORM_BLOCK:
++          return 8u;
++        default:
++          return 16u;
++      }
++    }
++
++    uint32_t pixelBytes(VkFormat format) {
++      switch (format) {
++        case VK_FORMAT_BC4_UNORM_BLOCK:
++        case VK_FORMAT_BC4_SNORM_BLOCK:
++          return 1u;
++        case VK_FORMAT_BC5_UNORM_BLOCK:
++        case VK_FORMAT_BC5_SNORM_BLOCK:
++          return 2u;
++        case VK_FORMAT_BC6H_UFLOAT_BLOCK:
++        case VK_FORMAT_BC6H_SFLOAT_BLOCK:
++          return 8u;
++        default:
++          return 4u;
++      }
++    }
++
++    template<typename T, uint32_t N>
++    void unpackChannels(const uint8_t* block, uint8_t* dst, size_t pitch, uint32_t w, uint32_t h) {
++      std::array<T, 16> c[N];
++      for (uint32_t n = 0; n < N; n++)
++        unpackChannel<T>(block + 8 * n, c[n]);
++
++      for (uint32_t y = 0; y < h; y++) {
++        for (uint32_t x = 0; x < w; x++) {
++          for (uint32_t n = 0; n < N; n++)
++            dst[y * pitch + x * N + n] = uint8_t(c[n][4 * y + x]);
++        }
++      }
++    }
++
++    /** One block; `w` and `h` are smaller than 4 at the edges of an image. */
++    void unpackBlock(VkFormat format, const uint8_t* block, uint8_t* dst, size_t pitch, uint32_t w, uint32_t h) {
++      switch (format) {
++        case VK_FORMAT_BC4_UNORM_BLOCK: return unpackChannels<uint8_t, 1>(block, dst, pitch, w, h);
++        case VK_FORMAT_BC4_SNORM_BLOCK: return unpackChannels<int8_t,  1>(block, dst, pitch, w, h);
++        case VK_FORMAT_BC5_UNORM_BLOCK: return unpackChannels<uint8_t, 2>(block, dst, pitch, w, h);
++        case VK_FORMAT_BC5_SNORM_BLOCK: return unpackChannels<int8_t,  2>(block, dst, pitch, w, h);
++
++        case VK_FORMAT_BC6H_UFLOAT_BLOCK:
++        case VK_FORMAT_BC6H_SFLOAT_BLOCK:
++          return decompress_rgb_fp16_block(w, h, block, reinterpret_cast<uint16_t*>(dst), pitch, format == VK_FORMAT_BC6H_SFLOAT_BLOCK);
++
++        case VK_FORMAT_BC7_UNORM_BLOCK:
++        case VK_FORMAT_BC7_SRGB_BLOCK:
++          return decompress_rgba_unorm_block(w, h, block, dst, pitch);
++
++        default:
++          break;
++      }
++
++      bool bc2 = format == VK_FORMAT_BC2_UNORM_BLOCK || format == VK_FORMAT_BC2_SRGB_BLOCK;
++      bool bc3 = format == VK_FORMAT_BC3_UNORM_BLOCK || format == VK_FORMAT_BC3_SRGB_BLOCK;
++      bool rgb = format == VK_FORMAT_BC1_RGB_UNORM_BLOCK || format == VK_FORMAT_BC1_RGB_SRGB_BLOCK;
++
++      std::array<Color, 16> colors;
++      unpackColor(block + ((bc2 || bc3) ? 8 : 0), !bc2 && !bc3, colors);
++
++      if (bc2) {
++        for (uint32_t i = 0; i < 16; i++)
++          colors[i].a = uint8_t(((block[i / 2] >> (4 * (i % 2))) & 15u) * 17u);
++      } else if (bc3) {
++        std::array<uint8_t, 16> alpha;
++        unpackChannel<uint8_t>(block, alpha);
++        for (uint32_t i = 0; i < 16; i++)
++          colors[i].a = alpha[i];
++      } else if (rgb) {
++        for (auto& c : colors)
++          c.a = 255u;
++      }
++
++      for (uint32_t y = 0; y < h; y++)
++        std::memcpy(dst + y * pitch, &colors[4 * y], w * sizeof(Color));
++    }
++
++  }
++
++
++  VkFormat getUnpackedFormat(VkFormat format) {
++    switch (format) {
++      case VK_FORMAT_BC1_RGB_UNORM_BLOCK:
++      case VK_FORMAT_BC1_RGBA_UNORM_BLOCK:
++      case VK_FORMAT_BC2_UNORM_BLOCK:
++      case VK_FORMAT_BC3_UNORM_BLOCK:
++      case VK_FORMAT_BC7_UNORM_BLOCK:
++        return VK_FORMAT_R8G8B8A8_UNORM;
++
++      case VK_FORMAT_BC1_RGB_SRGB_BLOCK:
++      case VK_FORMAT_BC1_RGBA_SRGB_BLOCK:
++      case VK_FORMAT_BC2_SRGB_BLOCK:
++      case VK_FORMAT_BC3_SRGB_BLOCK:
++      case VK_FORMAT_BC7_SRGB_BLOCK:
++        return VK_FORMAT_R8G8B8A8_SRGB;
++
++      case VK_FORMAT_BC4_UNORM_BLOCK:   return VK_FORMAT_R8_UNORM;
++      case VK_FORMAT_BC4_SNORM_BLOCK:   return VK_FORMAT_R8_SNORM;
++      case VK_FORMAT_BC5_UNORM_BLOCK:   return VK_FORMAT_R8G8_UNORM;
++      case VK_FORMAT_BC5_SNORM_BLOCK:   return VK_FORMAT_R8G8_SNORM;
++      case VK_FORMAT_BC6H_UFLOAT_BLOCK:
++      case VK_FORMAT_BC6H_SFLOAT_BLOCK: return VK_FORMAT_R16G16B16A16_SFLOAT;
++      default:                          return VK_FORMAT_UNDEFINED;
++    }
++  }
++
++
++  void unpack(
++          VkFormat              format,
++          VkExtent3D            extent,
++    const void*                 src,
++          VkDeviceSize          srcRowPitch,
++          VkDeviceSize          srcSlicePitch,
++          void*                 dst) {
++    const uint32_t bytes = blockBytes(format);
++    const size_t pitch = size_t(extent.width) * pixelBytes(format);
++    const uint32_t columns = (extent.width + 3u) / 4u, rows = (extent.height + 3u) / 4u;
++
++    auto work = [=] (uint32_t row) {
++      const uint32_t z = row / rows, y = row % rows;
++
++      // Read a whole row at once: the memory behind it can be slow to read in small pieces.
++      thread_local std::vector<uint8_t> line;
++      line.resize(size_t(columns) * bytes);
++      std::memcpy(line.data(), static_cast<const uint8_t*>(src) + z * srcSlicePitch + y * srcRowPitch, line.size());
++
++      uint8_t* out = static_cast<uint8_t*>(dst) + (size_t(z) * extent.height + size_t(y) * 4u) * pitch;
++
++      for (uint32_t x = 0; x < columns; x++) {
++        unpackBlock(format, line.data() + size_t(x) * bytes, out + size_t(x) * 4u * pixelBytes(format), pitch,
++          std::min(4u, extent.width - 4u * x), std::min(4u, extent.height - 4u * y));
++      }
++    };
++
++    const uint32_t total = rows * extent.depth;
++    std::atomic<uint32_t> next = { 0u };
++
++    auto run = [&] {
++      for (uint32_t i = next.fetch_add(8u); i < total; i = next.fetch_add(8u)) {
++        for (uint32_t row = i; row < std::min(total, i + 8u); row++)
++          work(row);
++      }
++    };
++
++    // Starting threads costs time too: only large pictures are shared out.
++    std::vector<dxvk::thread> helpers;
++    uint32_t count = (uint64_t(columns) * total >= 16384u)
++      ? std::min(3u, std::max(1u, dxvk::thread::hardware_concurrency()) - 1u) : 0u;
++
++    for (uint32_t i = 0; i < count; i++)
++      helpers.emplace_back(run);
++
++    run();
++
++    for (auto& t : helpers)
++      t.join();
++  }
++
++}
+diff --git a/src/util/util_bc.h b/src/util/util_bc.h
+new file mode 100644
+index 0000000..782077c
+--- /dev/null
++++ b/src/util/util_bc.h
+@@ -0,0 +1,36 @@
++#pragma once
++
++#include <cstdint>
++
++#include "../vulkan/vulkan_loader.h"
++
++namespace dxvk::bc {
++
++  /**
++   * \brief Uncompressed stand-in for a block-compressed format
++   *
++   * Many phones cannot read BC textures. Their images are created in
++   * this format instead and get unpacked data.
++   * \returns \c VK_FORMAT_UNDEFINED if the format is not a BC format
++   */
++  VkFormat getUnpackedFormat(VkFormat format);
++
++  /**
++   * \brief Unpacks blocks into tightly packed pixels
++   *
++   * \param [in] format BC format of the source
++   * \param [in] extent Size in pixels
++   * \param [in] src First block
++   * \param [in] srcRowPitch Bytes from one row of blocks to the next
++   * \param [in] srcSlicePitch Bytes from one slice to the next
++   * \param [out] dst Pixels in the format from \ref getUnpackedFormat
++   */
++  void unpack(
++          VkFormat              format,
++          VkExtent3D            extent,
++    const void*                 src,
++          VkDeviceSize          srcRowPitch,
++          VkDeviceSize          srcSlicePitch,
++          void*                 dst);
++
++}
+diff --git a/src/util/util_bc_mesa.h b/src/util/util_bc_mesa.h
+new file mode 100644
+index 0000000..72c3c11
+--- /dev/null
++++ b/src/util/util_bc_mesa.h
+@@ -0,0 +1,897 @@
++/*
++ * Copyright (C) 2014 Intel Corporation
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a
++ * copy of this software and associated documentation files (the "Software"),
++ * to deal in the Software without restriction, including without limitation
++ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
++ * and/or sell copies of the Software, and to permit persons to whom the
++ * Software is furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice (including the next
++ * paragraph) shall be included in all copies or substantial portions of the
++ * Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
++ * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
++ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
++ * DEALINGS IN THE SOFTWARE.
++ */
++
++/*
++ * The decoders for BC6H and BC7 from Mesa's src/util/format/texcompress_bptc_tmp.h, for util_bc.cpp only.
++ */
++
++#define FP16_ONE 0x3c00
++#define BLOCK_SIZE 4
++#define N_PARTITIONS 64
++#define BLOCK_BYTES 16
++
++struct bptc_unorm_mode {
++   int n_subsets;
++   int n_partition_bits;
++   bool has_rotation_bits;
++   bool has_index_selection_bit;
++   int n_color_bits;
++   int n_alpha_bits;
++   bool has_endpoint_pbits;
++   bool has_shared_pbits;
++   int n_index_bits;
++   int n_secondary_index_bits;
++};
++
++struct bptc_float_bitfield {
++   int8_t endpoint;
++   uint8_t component;
++   uint8_t offset;
++   uint8_t n_bits;
++   bool reverse;
++};
++
++struct bptc_float_mode {
++   bool reserved;
++   bool transformed_endpoints;
++   int n_partition_bits;
++   int n_endpoint_bits;
++   int n_index_bits;
++   int n_delta_bits[3];
++   struct bptc_float_bitfield bitfields[24];
++};
++
++struct bit_writer {
++   uint8_t buf;
++   int pos;
++   uint8_t *dst;
++};
++
++static const struct bptc_unorm_mode
++bptc_unorm_modes[] = {
++   /* 0 */ { 3, 4, false, false, 4, 0, true,  false, 3, 0 },
++   /* 1 */ { 2, 6, false, false, 6, 0, false, true,  3, 0 },
++   /* 2 */ { 3, 6, false, false, 5, 0, false, false, 2, 0 },
++   /* 3 */ { 2, 6, false, false, 7, 0, true,  false, 2, 0 },
++   /* 4 */ { 1, 0, true,  true,  5, 6, false, false, 2, 3 },
++   /* 5 */ { 1, 0, true,  false, 7, 8, false, false, 2, 2 },
++   /* 6 */ { 1, 0, false, false, 7, 7, true,  false, 4, 0 },
++   /* 7 */ { 2, 6, false, false, 5, 5, true,  false, 2, 0 }
++};
++
++static const struct bptc_float_mode
++bptc_float_modes[] = {
++   /* 00 */
++   { false, true, 5, 10, 3, { 5, 5, 5 },
++     { { 2, 1, 4, 1, false }, { 2, 2, 4, 1, false }, { 3, 2, 4, 1, false },
++       { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 5, false }, { 3, 1, 4, 1, false }, { 2, 1, 0, 4, false },
++       { 1, 1, 0, 5, false }, { 3, 2, 0, 1, false }, { 3, 1, 0, 4, false },
++       { 1, 2, 0, 5, false }, { 3, 2, 1, 1, false }, { 2, 2, 0, 4, false },
++       { 2, 0, 0, 5, false }, { 3, 2, 2, 1, false }, { 3, 0, 0, 5, false },
++       { 3, 2, 3, 1, false },
++       { -1 } }
++   },
++   /* 01 */
++   { false, true, 5, 7, 3, { 6, 6, 6 },
++     { { 2, 1, 5, 1, false }, { 3, 1, 4, 1, false }, { 3, 1, 5, 1, false },
++       { 0, 0, 0, 7, false }, { 3, 2, 0, 1, false }, { 3, 2, 1, 1, false },
++       { 2, 2, 4, 1, false }, { 0, 1, 0, 7, false }, { 2, 2, 5, 1, false },
++       { 3, 2, 2, 1, false }, { 2, 1, 4, 1, false }, { 0, 2, 0, 7, false },
++       { 3, 2, 3, 1, false }, { 3, 2, 5, 1, false }, { 3, 2, 4, 1, false },
++       { 1, 0, 0, 6, false }, { 2, 1, 0, 4, false }, { 1, 1, 0, 6, false },
++       { 3, 1, 0, 4, false }, { 1, 2, 0, 6, false }, { 2, 2, 0, 4, false },
++       { 2, 0, 0, 6, false },
++       { 3, 0, 0, 6, false },
++       { -1 } }
++   },
++   /* 00010 */
++   { false, true, 5, 11, 3, { 5, 4, 4 },
++     { { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 5, false }, { 0, 0, 10, 1, false }, { 2, 1, 0, 4, false },
++       { 1, 1, 0, 4, false }, { 0, 1, 10, 1, false }, { 3, 2, 0, 1, false },
++       { 3, 1, 0, 4, false }, { 1, 2, 0, 4, false }, { 0, 2, 10, 1, false },
++       { 3, 2, 1, 1, false }, { 2, 2, 0, 4, false }, { 2, 0, 0, 5, false },
++       { 3, 2, 2, 1, false }, { 3, 0, 0, 5, false }, { 3, 2, 3, 1, false },
++       { -1 } }
++   },
++   /* 00011 */
++   { false, false, 0, 10, 4, { 10, 10, 10 },
++     { { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 10, false }, { 1, 1, 0, 10, false }, { 1, 2, 0, 10, false },
++       { -1 } }
++   },
++   /* 00110 */
++   { false, true, 5, 11, 3, { 4, 5, 4 },
++     { { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 4, false }, { 0, 0, 10, 1, false }, { 3, 1, 4, 1, false },
++       { 2, 1, 0, 4, false }, { 1, 1, 0, 5, false }, { 0, 1, 10, 1, false },
++       { 3, 1, 0, 4, false }, { 1, 2, 0, 4, false }, { 0, 2, 10, 1, false },
++       { 3, 2, 1, 1, false }, { 2, 2, 0, 4, false }, { 2, 0, 0, 4, false },
++       { 3, 2, 0, 1, false }, { 3, 2, 2, 1, false }, { 3, 0, 0, 4, false },
++       { 2, 1, 4, 1, false }, { 3, 2, 3, 1, false },
++       { -1 } }
++   },
++   /* 00111 */
++   { false, true, 0, 11, 4, { 9, 9, 9 },
++     { { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 9, false }, { 0, 0, 10, 1, false }, { 1, 1, 0, 9, false },
++       { 0, 1, 10, 1, false }, { 1, 2, 0, 9, false }, { 0, 2, 10, 1, false },
++       { -1 } }
++   },
++   /* 01010 */
++   { false, true, 5, 11, 3, { 4, 4, 5 },
++     { { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 4, false }, { 0, 0, 10, 1, false }, { 2, 2, 4, 1, false },
++       { 2, 1, 0, 4, false }, { 1, 1, 0, 4, false }, { 0, 1, 10, 1, false },
++       { 3, 2, 0, 1, false }, { 3, 1, 0, 4, false }, { 1, 2, 0, 5, false },
++       { 0, 2, 10, 1, false }, { 2, 2, 0, 4, false }, { 2, 0, 0, 4, false },
++       { 3, 2, 1, 1, false }, { 3, 2, 2, 1, false }, { 3, 0, 0, 4, false },
++       { 3, 2, 4, 1, false }, { 3, 2, 3, 1, false },
++       { -1 } }
++   },
++   /* 01011 */
++   { false, true, 0, 12, 4, { 8, 8, 8 },
++     { { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 8, false }, { 0, 0, 10, 2, true }, { 1, 1, 0, 8, false },
++       { 0, 1, 10, 2, true }, { 1, 2, 0, 8, false }, { 0, 2, 10, 2, true },
++       { -1 } }
++   },
++   /* 01110 */
++   { false, true, 5, 9, 3, { 5, 5, 5 },
++     { { 0, 0, 0, 9, false }, { 2, 2, 4, 1, false }, { 0, 1, 0, 9, false },
++       { 2, 1, 4, 1, false }, { 0, 2, 0, 9, false }, { 3, 2, 4, 1, false },
++       { 1, 0, 0, 5, false }, { 3, 1, 4, 1, false }, { 2, 1, 0, 4, false },
++       { 1, 1, 0, 5, false }, { 3, 2, 0, 1, false }, { 3, 1, 0, 4, false },
++       { 1, 2, 0, 5, false }, { 3, 2, 1, 1, false }, { 2, 2, 0, 4, false },
++       { 2, 0, 0, 5, false }, { 3, 2, 2, 1, false }, { 3, 0, 0, 5, false },
++       { 3, 2, 3, 1, false },
++       { -1 } }
++   },
++   /* 01111 */
++   { false, true, 0, 16, 4, { 4, 4, 4 },
++     { { 0, 0, 0, 10, false }, { 0, 1, 0, 10, false }, { 0, 2, 0, 10, false },
++       { 1, 0, 0, 4, false }, { 0, 0, 10, 6, true }, { 1, 1, 0, 4, false },
++       { 0, 1, 10, 6, true }, { 1, 2, 0, 4, false }, { 0, 2, 10, 6, true },
++       { -1 } }
++   },
++   /* 10010 */
++   { false, true, 5, 8, 3, { 6, 5, 5 },
++     { { 0, 0, 0, 8, false }, { 3, 1, 4, 1, false }, { 2, 2, 4, 1, false },
++       { 0, 1, 0, 8, false }, { 3, 2, 2, 1, false }, { 2, 1, 4, 1, false },
++       { 0, 2, 0, 8, false }, { 3, 2, 3, 1, false }, { 3, 2, 4, 1, false },
++       { 1, 0, 0, 6, false }, { 2, 1, 0, 4, false }, { 1, 1, 0, 5, false },
++       { 3, 2, 0, 1, false }, { 3, 1, 0, 4, false }, { 1, 2, 0, 5, false },
++       { 3, 2, 1, 1, false }, { 2, 2, 0, 4, false }, { 2, 0, 0, 6, false },
++       { 3, 0, 0, 6, false },
++       { -1 } }
++   },
++   /* 10011 */
++   { true /* reserved */ },
++   /* 10110 */
++   { false, true, 5, 8, 3, { 5, 6, 5 },
++     { { 0, 0, 0, 8, false }, { 3, 2, 0, 1, false }, { 2, 2, 4, 1, false },
++       { 0, 1, 0, 8, false }, { 2, 1, 5, 1, false }, { 2, 1, 4, 1, false },
++       { 0, 2, 0, 8, false }, { 3, 1, 5, 1, false }, { 3, 2, 4, 1, false },
++       { 1, 0, 0, 5, false }, { 3, 1, 4, 1, false }, { 2, 1, 0, 4, false },
++       { 1, 1, 0, 6, false }, { 3, 1, 0, 4, false }, { 1, 2, 0, 5, false },
++       { 3, 2, 1, 1, false }, { 2, 2, 0, 4, false }, { 2, 0, 0, 5, false },
++       { 3, 2, 2, 1, false }, { 3, 0, 0, 5, false }, { 3, 2, 3, 1, false },
++       { -1 } }
++   },
++   /* 10111 */
++   { true /* reserved */ },
++   /* 11010 */
++   { false, true, 5, 8, 3, { 5, 5, 6 },
++     { { 0, 0, 0, 8, false }, { 3, 2, 1, 1, false }, { 2, 2, 4, 1, false },
++       { 0, 1, 0, 8, false }, { 2, 2, 5, 1, false }, { 2, 1, 4, 1, false },
++       { 0, 2, 0, 8, false }, { 3, 2, 5, 1, false }, { 3, 2, 4, 1, false },
++       { 1, 0, 0, 5, false }, { 3, 1, 4, 1, false }, { 2, 1, 0, 4, false },
++       { 1, 1, 0, 5, false }, { 3, 2, 0, 1, false }, { 3, 1, 0, 4, false },
++       { 1, 2, 0, 6, false }, { 2, 2, 0, 4, false }, { 2, 0, 0, 5, false },
++       { 3, 2, 2, 1, false }, { 3, 0, 0, 5, false }, { 3, 2, 3, 1, false },
++       { -1 } }
++   },
++   /* 11011 */
++   { true /* reserved */ },
++   /* 11110 */
++   { false, false, 5, 6, 3, { 6, 6, 6 },
++     { { 0, 0, 0, 6, false }, { 3, 1, 4, 1, false }, { 3, 2, 0, 1, false },
++       { 3, 2, 1, 1, false }, { 2, 2, 4, 1, false }, { 0, 1, 0, 6, false },
++       { 2, 1, 5, 1, false }, { 2, 2, 5, 1, false }, { 3, 2, 2, 1, false },
++       { 2, 1, 4, 1, false }, { 0, 2, 0, 6, false }, { 3, 1, 5, 1, false },
++       { 3, 2, 3, 1, false }, { 3, 2, 5, 1, false }, { 3, 2, 4, 1, false },
++       { 1, 0, 0, 6, false }, { 2, 1, 0, 4, false }, { 1, 1, 0, 6, false },
++       { 3, 1, 0, 4, false }, { 1, 2, 0, 6, false }, { 2, 2, 0, 4, false },
++       { 2, 0, 0, 6, false }, { 3, 0, 0, 6, false },
++       { -1 } }
++   },
++   /* 11111 */
++   { true /* reserved */ },
++};
++
++/* This partition table is used when the mode has two subsets. Each
++ * partition is represented by a 32-bit value which gives 2 bits per texel
++ * within the block. The value of the two bits represents which subset to use
++ * (0 or 1).
++ */
++static const uint32_t
++partition_table1[N_PARTITIONS] = {
++   0x50505050U, 0x40404040U, 0x54545454U, 0x54505040U,
++   0x50404000U, 0x55545450U, 0x55545040U, 0x54504000U,
++   0x50400000U, 0x55555450U, 0x55544000U, 0x54400000U,
++   0x55555440U, 0x55550000U, 0x55555500U, 0x55000000U,
++   0x55150100U, 0x00004054U, 0x15010000U, 0x00405054U,
++   0x00004050U, 0x15050100U, 0x05010000U, 0x40505054U,
++   0x00404050U, 0x05010100U, 0x14141414U, 0x05141450U,
++   0x01155440U, 0x00555500U, 0x15014054U, 0x05414150U,
++   0x44444444U, 0x55005500U, 0x11441144U, 0x05055050U,
++   0x05500550U, 0x11114444U, 0x41144114U, 0x44111144U,
++   0x15055054U, 0x01055040U, 0x05041050U, 0x05455150U,
++   0x14414114U, 0x50050550U, 0x41411414U, 0x00141400U,
++   0x00041504U, 0x00105410U, 0x10541000U, 0x04150400U,
++   0x50410514U, 0x41051450U, 0x05415014U, 0x14054150U,
++   0x41050514U, 0x41505014U, 0x40011554U, 0x54150140U,
++   0x50505500U, 0x00555050U, 0x15151010U, 0x54540404U,
++};
++
++/* This partition table is used when the mode has three subsets. In this case
++ * the values can be 0, 1 or 2.
++ */
++static const uint32_t
++partition_table2[N_PARTITIONS] = {
++   0xaa685050U, 0x6a5a5040U, 0x5a5a4200U, 0x5450a0a8U,
++   0xa5a50000U, 0xa0a05050U, 0x5555a0a0U, 0x5a5a5050U,
++   0xaa550000U, 0xaa555500U, 0xaaaa5500U, 0x90909090U,
++   0x94949494U, 0xa4a4a4a4U, 0xa9a59450U, 0x2a0a4250U,
++   0xa5945040U, 0x0a425054U, 0xa5a5a500U, 0x55a0a0a0U,
++   0xa8a85454U, 0x6a6a4040U, 0xa4a45000U, 0x1a1a0500U,
++   0x0050a4a4U, 0xaaa59090U, 0x14696914U, 0x69691400U,
++   0xa08585a0U, 0xaa821414U, 0x50a4a450U, 0x6a5a0200U,
++   0xa9a58000U, 0x5090a0a8U, 0xa8a09050U, 0x24242424U,
++   0x00aa5500U, 0x24924924U, 0x24499224U, 0x50a50a50U,
++   0x500aa550U, 0xaaaa4444U, 0x66660000U, 0xa5a0a5a0U,
++   0x50a050a0U, 0x69286928U, 0x44aaaa44U, 0x66666600U,
++   0xaa444444U, 0x54a854a8U, 0x95809580U, 0x96969600U,
++   0xa85454a8U, 0x80959580U, 0xaa141414U, 0x96960000U,
++   0xaaaa1414U, 0xa05050a0U, 0xa0a5a5a0U, 0x96000000U,
++   0x40804080U, 0xa9a8a9a8U, 0xaaaaaa44U, 0x2a4a5254U
++};
++
++static const uint8_t
++anchor_indices[][N_PARTITIONS] = {
++   /* Anchor index values for the second subset of two-subset partitioning */
++   {
++      0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,
++      0xf,0x2,0x8,0x2,0x2,0x8,0x8,0xf,0x2,0x8,0x2,0x2,0x8,0x8,0x2,0x2,
++      0xf,0xf,0x6,0x8,0x2,0x8,0xf,0xf,0x2,0x8,0x2,0x2,0x2,0xf,0xf,0x6,
++      0x6,0x2,0x6,0x8,0xf,0xf,0x2,0x2,0xf,0xf,0xf,0xf,0xf,0x2,0x2,0xf
++   },
++
++   /* Anchor index values for the second subset of three-subset partitioning */
++   {
++      0x3,0x3,0xf,0xf,0x8,0x3,0xf,0xf,0x8,0x8,0x6,0x6,0x6,0x5,0x3,0x3,
++      0x3,0x3,0x8,0xf,0x3,0x3,0x6,0xa,0x5,0x8,0x8,0x6,0x8,0x5,0xf,0xf,
++      0x8,0xf,0x3,0x5,0x6,0xa,0x8,0xf,0xf,0x3,0xf,0x5,0xf,0xf,0xf,0xf,
++      0x3,0xf,0x5,0x5,0x5,0x8,0x5,0xa,0x5,0xa,0x8,0xd,0xf,0xc,0x3,0x3
++   },
++
++   /* Anchor index values for the third subset of three-subset
++    * partitioning
++    */
++   {
++      0xf,0x8,0x8,0x3,0xf,0xf,0x3,0x8,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0x8,
++      0xf,0x8,0xf,0x3,0xf,0x8,0xf,0x8,0x3,0xf,0x6,0xa,0xf,0xf,0xa,0x8,
++      0xf,0x3,0xf,0xa,0xa,0x8,0x9,0xa,0x6,0xf,0x8,0xf,0x3,0x6,0x6,0x8,
++      0xf,0x3,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0xf,0x3,0xf,0xf,0x8
++   }
++};
++
++static int
++extract_bits(const uint8_t *block,
++             int offset,
++             int n_bits)
++{
++   int byte_index = offset / 8;
++   int bit_index = offset % 8;
++   int n_bits_in_byte = MIN2(n_bits, 8 - bit_index);
++   int result = 0;
++   int bit = 0;
++
++   while (true) {
++      result |= ((block[byte_index] >> bit_index) &
++                 ((1 << n_bits_in_byte) - 1)) << bit;
++
++      n_bits -= n_bits_in_byte;
++
++      if (n_bits <= 0)
++         return result;
++
++      bit += n_bits_in_byte;
++      byte_index++;
++      bit_index = 0;
++      n_bits_in_byte = MIN2(n_bits, 8);
++   }
++}
++
++static uint8_t
++expand_component(uint8_t byte,
++                 int n_bits)
++{
++   /* Expands a n-bit quantity into a byte by copying the most-significant
++    * bits into the unused least-significant bits.
++    */
++   return byte << (8 - n_bits) | (byte >> (2 * n_bits - 8));
++}
++
++static int
++extract_unorm_endpoints(const struct bptc_unorm_mode *mode,
++                        const uint8_t *block,
++                        int bit_offset,
++                        uint8_t endpoints[][4])
++{
++   int component;
++   int subset;
++   int endpoint;
++   int pbit;
++   int n_components;
++
++   /* Extract each color component */
++   for (component = 0; component < 3; component++) {
++      for (subset = 0; subset < mode->n_subsets; subset++) {
++         for (endpoint = 0; endpoint < 2; endpoint++) {
++            endpoints[subset * 2 + endpoint][component] =
++               extract_bits(block, bit_offset, mode->n_color_bits);
++            bit_offset += mode->n_color_bits;
++         }
++      }
++   }
++
++   /* Extract the alpha values */
++   if (mode->n_alpha_bits > 0) {
++      for (subset = 0; subset < mode->n_subsets; subset++) {
++         for (endpoint = 0; endpoint < 2; endpoint++) {
++            endpoints[subset * 2 + endpoint][3] =
++               extract_bits(block, bit_offset, mode->n_alpha_bits);
++            bit_offset += mode->n_alpha_bits;
++         }
++      }
++
++      n_components = 4;
++   } else {
++      for (subset = 0; subset < mode->n_subsets; subset++)
++         for (endpoint = 0; endpoint < 2; endpoint++)
++            endpoints[subset * 2 + endpoint][3] = 255;
++
++      n_components = 3;
++   }
++
++   /* Add in the p-bits */
++   if (mode->has_endpoint_pbits) {
++      for (subset = 0; subset < mode->n_subsets; subset++) {
++         for (endpoint = 0; endpoint < 2; endpoint++) {
++            pbit = extract_bits(block, bit_offset, 1);
++            bit_offset += 1;
++
++            for (component = 0; component < n_components; component++) {
++               endpoints[subset * 2 + endpoint][component] <<= 1;
++               endpoints[subset * 2 + endpoint][component] |= pbit;
++            }
++         }
++      }
++   } else if (mode->has_shared_pbits) {
++      for (subset = 0; subset < mode->n_subsets; subset++) {
++         pbit = extract_bits(block, bit_offset, 1);
++         bit_offset += 1;
++
++         for (endpoint = 0; endpoint < 2; endpoint++) {
++            for (component = 0; component < n_components; component++) {
++               endpoints[subset * 2 + endpoint][component] <<= 1;
++               endpoints[subset * 2 + endpoint][component] |= pbit;
++            }
++         }
++      }
++   }
++
++   /* Expand the n-bit values to a byte */
++   for (subset = 0; subset < mode->n_subsets; subset++) {
++      for (endpoint = 0; endpoint < 2; endpoint++) {
++         for (component = 0; component < 3; component++) {
++            endpoints[subset * 2 + endpoint][component] =
++               expand_component(endpoints[subset * 2 + endpoint][component],
++                                mode->n_color_bits +
++                                mode->has_endpoint_pbits +
++                                mode->has_shared_pbits);
++         }
++
++         if (mode->n_alpha_bits > 0) {
++            endpoints[subset * 2 + endpoint][3] =
++               expand_component(endpoints[subset * 2 + endpoint][3],
++                                mode->n_alpha_bits +
++                                mode->has_endpoint_pbits +
++                                mode->has_shared_pbits);
++         }
++      }
++   }
++
++   return bit_offset;
++}
++
++static bool
++is_anchor(int n_subsets,
++          int partition_num,
++          int texel)
++{
++   if (texel == 0)
++      return true;
++
++   switch (n_subsets) {
++   case 1:
++      return false;
++   case 2:
++      return anchor_indices[0][partition_num] == texel;
++   case 3:
++      return (anchor_indices[1][partition_num] == texel ||
++              anchor_indices[2][partition_num] == texel);
++   default:
++      assert(false);
++      return false;
++   }
++}
++
++static int
++count_anchors_before_texel(int n_subsets,
++                           int partition_num,
++                           int texel)
++{
++   int count = 1;
++
++   if (texel == 0)
++      return 0;
++
++   switch (n_subsets) {
++   case 1:
++      break;
++   case 2:
++      if (texel > anchor_indices[0][partition_num])
++         count++;
++      break;
++   case 3:
++      if (texel > anchor_indices[1][partition_num])
++         count++;
++      if (texel > anchor_indices[2][partition_num])
++         count++;
++      break;
++   default:
++      assert(false);
++      return 0;
++   }
++
++   return count;
++}
++
++static int32_t
++interpolate(int32_t a, int32_t b,
++            int index,
++            int index_bits)
++{
++   static const uint8_t weights2[] = { 0, 21, 43, 64 };
++   static const uint8_t weights3[] = { 0, 9, 18, 27, 37, 46, 55, 64 };
++   static const uint8_t weights4[] =
++      { 0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64 };
++   static const uint8_t *weights[] = {
++      NULL, NULL, weights2, weights3, weights4
++   };
++   int weight;
++
++   weight = weights[index_bits][index];
++
++   return ((64 - weight) * a + weight * b + 32) >> 6;
++}
++
++static void
++apply_rotation(int rotation,
++               uint8_t *result)
++{
++   uint8_t t;
++
++   if (rotation == 0)
++      return;
++
++   rotation--;
++
++   t = result[rotation];
++   result[rotation] = result[3];
++   result[3] = t;
++}
++static void
++decompress_rgba_unorm_block(int src_width, int src_height,
++                            const uint8_t *block,
++                            uint8_t *dst_row, int dst_rowstride)
++{
++   int mode_num = ffs(block[0]);
++   const struct bptc_unorm_mode *mode;
++   int bit_offset_head, bit_offset, secondary_bit_offset;
++   int partition_num;
++   int subset_num;
++   int rotation;
++   int index_selection;
++   int index_bits;
++   int indices[2];
++   int index;
++   int anchors_before_texel;
++   bool anchor;
++   uint8_t endpoints[3 * 2][4];
++   uint32_t subsets;
++   int component;
++   unsigned x, y;
++
++   if (mode_num == 0) {
++      /* According to the spec this mode is reserved and shouldn't be used. */
++      for(y = 0; y < src_height; y += 1) {
++         uint8_t *result = dst_row;
++         memset(result, 0, 4 * src_width);
++         dst_row += dst_rowstride;
++      }
++      return;
++   }
++
++   mode = bptc_unorm_modes + mode_num - 1;
++   bit_offset_head = mode_num;
++
++   partition_num = extract_bits(block, bit_offset_head, mode->n_partition_bits);
++   bit_offset_head += mode->n_partition_bits;
++
++   switch (mode->n_subsets) {
++   case 1:
++      subsets = 0;
++      break;
++   case 2:
++      subsets = partition_table1[partition_num];
++      break;
++   case 3:
++      subsets = partition_table2[partition_num];
++      break;
++   default:
++      assert(false);
++      return;
++   }
++
++   if (mode->has_rotation_bits) {
++      rotation = extract_bits(block, bit_offset_head, 2);
++      bit_offset_head += 2;
++   } else {
++      rotation = 0;
++   }
++
++   if (mode->has_index_selection_bit) {
++      index_selection = extract_bits(block, bit_offset_head, 1);
++      bit_offset_head++;
++   } else {
++      index_selection = 0;
++   }
++
++   bit_offset_head = extract_unorm_endpoints(mode, block, bit_offset_head, endpoints);
++
++   for(y = 0; y < src_height; y += 1) {
++      uint8_t *result = dst_row;
++      for(x = 0; x < src_width; x += 1) {
++         int texel;
++         texel = x + y * 4;
++         bit_offset = bit_offset_head;
++
++         anchors_before_texel = count_anchors_before_texel(mode->n_subsets,
++                                                           partition_num,
++                                                           texel);
++
++         /* Calculate the offset to the secondary index */
++         secondary_bit_offset = (bit_offset +
++                                 BLOCK_SIZE * BLOCK_SIZE * mode->n_index_bits -
++                                 mode->n_subsets +
++                                 mode->n_secondary_index_bits * texel -
++                                 anchors_before_texel);
++
++         /* Calculate the offset to the primary index for this texel */
++         bit_offset += mode->n_index_bits * texel - anchors_before_texel;
++
++         subset_num = (subsets >> (texel * 2)) & 3;
++
++         anchor = is_anchor(mode->n_subsets, partition_num, texel);
++
++         index_bits = mode->n_index_bits;
++         if (anchor)
++            index_bits--;
++         indices[0] = extract_bits(block, bit_offset, index_bits);
++
++         if (mode->n_secondary_index_bits) {
++            index_bits = mode->n_secondary_index_bits;
++            if (anchor)
++               index_bits--;
++            indices[1] = extract_bits(block, secondary_bit_offset, index_bits);
++         }
++
++         index = indices[index_selection];
++         index_bits = (index_selection ?
++                       mode->n_secondary_index_bits :
++                       mode->n_index_bits);
++
++         for (component = 0; component < 3; component++)
++            result[component] = interpolate(endpoints[subset_num * 2][component],
++                                            endpoints[subset_num * 2 + 1][component],
++                                            index,
++                                            index_bits);
++
++         /* Alpha uses the opposite index from the color components */
++         if (mode->n_secondary_index_bits && !index_selection) {
++            index = indices[1];
++            index_bits = mode->n_secondary_index_bits;
++         } else {
++            index = indices[0];
++            index_bits = mode->n_index_bits;
++         }
++
++         result[3] = interpolate(endpoints[subset_num * 2][3],
++                                 endpoints[subset_num * 2 + 1][3],
++                                 index,
++                                 index_bits);
++
++         apply_rotation(rotation, result);
++         result += 4;
++      }
++      dst_row += dst_rowstride;
++   }
++}
++
++static int
++signed_unquantize(int value, int n_endpoint_bits)
++{
++   bool sign;
++
++   if (n_endpoint_bits >= 16)
++      return value;
++
++   if (value == 0)
++      return 0;
++
++   sign = false;
++
++   if (value < 0) {
++      sign = true;
++      value = -value;
++   }
++
++   if (value >= (1 << (n_endpoint_bits - 1)) - 1)
++      value = 0x7fff;
++   else
++      value = ((value << 15) + 0x4000) >> (n_endpoint_bits - 1);
++
++   if (sign)
++      value = -value;
++
++   return value;
++}
++
++static int
++unsigned_unquantize(int value, int n_endpoint_bits)
++{
++   if (n_endpoint_bits >= 15)
++      return value;
++
++   if (value == 0)
++      return 0;
++
++   if (value == (1 << n_endpoint_bits) - 1)
++      return 0xffff;
++
++   return ((value << 15) + 0x4000) >> (n_endpoint_bits - 1);
++}
++
++
++static int
++extract_float_endpoints(const struct bptc_float_mode *mode,
++                        const uint8_t *block,
++                        int bit_offset,
++                        int32_t endpoints[][3],
++                        bool is_signed)
++{
++   const struct bptc_float_bitfield *bitfield;
++   int endpoint, component;
++   int n_endpoints;
++   int value;
++   int i;
++
++   if (mode->n_partition_bits)
++      n_endpoints = 4;
++   else
++      n_endpoints = 2;
++
++   memset(endpoints, 0, sizeof endpoints[0][0] * n_endpoints * 3);
++
++   for (bitfield = mode->bitfields; bitfield->endpoint != -1; bitfield++) {
++      value = extract_bits(block, bit_offset, bitfield->n_bits);
++      bit_offset += bitfield->n_bits;
++
++      if (bitfield->reverse) {
++         for (i = 0; i < bitfield->n_bits; i++) {
++            if (value & (1 << i))
++               endpoints[bitfield->endpoint][bitfield->component] |=
++                  1 << ((bitfield->n_bits - 1 - i) + bitfield->offset);
++         }
++      } else {
++         endpoints[bitfield->endpoint][bitfield->component] |=
++            value << bitfield->offset;
++      }
++   }
++
++   if (mode->transformed_endpoints) {
++      /* The endpoints are specified as signed offsets from e0 */
++      for (endpoint = 1; endpoint < n_endpoints; endpoint++) {
++         for (component = 0; component < 3; component++) {
++            value = util_sign_extend(endpoints[endpoint][component],
++                                     mode->n_delta_bits[component]);
++            endpoints[endpoint][component] =
++               ((endpoints[0][component] + value) &
++                ((1 << mode->n_endpoint_bits) - 1));
++         }
++      }
++   }
++
++   if (is_signed) {
++      for (endpoint = 0; endpoint < n_endpoints; endpoint++) {
++         for (component = 0; component < 3; component++) {
++            value = util_sign_extend(endpoints[endpoint][component],
++                                     mode->n_endpoint_bits);
++            endpoints[endpoint][component] =
++               signed_unquantize(value, mode->n_endpoint_bits);
++         }
++      }
++   } else {
++      for (endpoint = 0; endpoint < n_endpoints; endpoint++) {
++         for (component = 0; component < 3; component++) {
++            endpoints[endpoint][component] =
++               unsigned_unquantize(endpoints[endpoint][component],
++                                   mode->n_endpoint_bits);
++         }
++      }
++   }
++
++   return bit_offset;
++}
++
++static int32_t
++finish_unsigned_unquantize(int32_t value)
++{
++   return value * 31 / 64;
++}
++
++static int32_t
++finish_signed_unquantize(int32_t value)
++{
++   if (value < 0)
++      return (-value * 31 / 32) | 0x8000;
++   else
++      return value * 31 / 32;
++}
++
++
++static void
++decompress_rgb_fp16_block(unsigned src_width, unsigned src_height,
++                          const uint8_t *block,
++                          uint16_t *dst_row, unsigned dst_rowstride,
++                          bool is_signed)
++{
++   int mode_num;
++   const struct bptc_float_mode *mode;
++   int bit_offset_head, bit_offset;
++   int partition_num;
++   int subset_num;
++   int index_bits;
++   int index;
++   int anchors_before_texel;
++   int32_t endpoints[2 * 2][3];
++   uint32_t subsets;
++   int n_subsets;
++   int component;
++   int32_t value;
++   unsigned x, y;
++
++   if (block[0] & 0x2) {
++      mode_num = (((block[0] >> 1) & 0xe) | (block[0] & 1)) + 2;
++      bit_offset_head = 5;
++   } else {
++      mode_num = block[0] & 3;
++      bit_offset_head = 2;
++   }
++
++   mode = bptc_float_modes + mode_num;
++
++   if (mode->reserved) {
++      for(y = 0; y < src_height; y += 1) {
++         uint16_t *result = dst_row;
++         memset(result, 0, sizeof result[0] * 4 * src_width);
++         for(x = 0; x < src_width; x += 1) {
++            result[3] = FP16_ONE;
++            result += 4;
++         }
++         dst_row += dst_rowstride / sizeof dst_row[0];
++      }
++      return;
++   }
++
++   bit_offset_head = extract_float_endpoints(mode, block, bit_offset_head,
++                                        endpoints, is_signed);
++
++   if (mode->n_partition_bits) {
++      partition_num = extract_bits(block, bit_offset_head, mode->n_partition_bits);
++      bit_offset_head += mode->n_partition_bits;
++
++      subsets = partition_table1[partition_num];
++      n_subsets = 2;
++   } else {
++      partition_num = 0;
++      subsets = 0;
++      n_subsets = 1;
++   }
++
++   for(y = 0; y < src_height; y += 1) {
++      uint16_t *result = dst_row;
++      for(x = 0; x < src_width; x += 1) {
++         int texel;
++
++         bit_offset = bit_offset_head;
++
++         texel = x + y * 4;
++
++         anchors_before_texel =
++            count_anchors_before_texel(n_subsets, partition_num, texel);
++
++         /* Calculate the offset to the primary index for this texel */
++         bit_offset += mode->n_index_bits * texel - anchors_before_texel;
++
++         subset_num = (subsets >> (texel * 2)) & 3;
++
++         index_bits = mode->n_index_bits;
++         if (is_anchor(n_subsets, partition_num, texel))
++            index_bits--;
++         index = extract_bits(block, bit_offset, index_bits);
++
++         for (component = 0; component < 3; component++) {
++            value = interpolate(endpoints[subset_num * 2][component],
++                                endpoints[subset_num * 2 + 1][component],
++                                index,
++                                mode->n_index_bits);
++
++            if (is_signed)
++               value = finish_signed_unquantize(value);
++            else
++               value = finish_unsigned_unquantize(value);
++
++            result[component] = (uint16_t)value;
++         }
++
++         result[3] = FP16_ONE;
++         result += 4;
++      }
++      dst_row += dst_rowstride / sizeof dst_row[0];
++   }
++}

@@ -254,8 +254,8 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     public boolean dispatchKeyEvent( KeyEvent event )
     {
         int code = event.getKeyCode();
-        if (desktop_window != null && glass != null && !glass.getMenu() && glass.controller( event )) return true;
-        if (code == KeyEvent.KEYCODE_BACK || event.isSystem() || desktop_window == null || glass == null || glass.getMenu()) return super.dispatchKeyEvent( event );
+        if (desktop_window != null && glass != null && !glass.getCovered() && glass.controller( event )) return true;
+        if (code == KeyEvent.KEYCODE_BACK || event.isSystem() || desktop_window == null || glass == null || glass.getCovered()) return super.dispatchKeyEvent( event );
         if ((event.getFlags() & KeyEvent.FLAG_SOFT_KEYBOARD) == 0) glass.getTouch().stepAside();
         if (event.getAction() == KeyEvent.ACTION_MULTIPLE) return super.dispatchKeyEvent( event );
         return wine_keyboard_event( desktop_window.hwnd, event.getAction(), code, event.getMetaState() ) || super.dispatchKeyEvent( event );
@@ -264,7 +264,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     @Override
     public boolean dispatchGenericMotionEvent( MotionEvent event )
     {
-        return desktop_window != null && glass != null && !glass.getMenu() && glass.controller( event ) || super.dispatchGenericMotionEvent( event );
+        return desktop_window != null && glass != null && !glass.getCovered() && glass.controller( event ) || super.dispatchGenericMotionEvent( event );
     }
 
     // The frames the games note down (struct frame_times in wineandroid.drv)

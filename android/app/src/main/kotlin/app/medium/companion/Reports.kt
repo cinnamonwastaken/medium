@@ -157,11 +157,13 @@ object Reports {
     /** What the user writes by hand. One entry per report: in a common one, only the first person's words would ever be seen. The same title as on the Mac and Windows. */
     /** An idea or praise is no problem: only the words, the version and the system go along. */
     fun opinion(about: String?) = about == "Idea" || about == "Likes something"
-    fun byHand(about: String, words: String): Draft {
+    internal fun named(game: Pair<String, Int?>?) = game?.second?.let { mapOf("app" to game.first.take(60), "steam" to "$it") } ?: emptyMap()
+    /** `game` and `log`: the game the window was opened over, named only when it comes from Steam, and its last error lines. */
+    fun byHand(about: String, words: String, game: Pair<String, Int?>? = null, log: List<String> = emptyList()): Draft {
         val said = words.trim().replace(Regex("\\s+"), " "); val short = if (said.length > 90) said.take(90).trimEnd() + "…" else said.ifEmpty { "nothing written" }
         if (opinion(about)) return Draft("Report ($about): $short", mapOf("kind" to "byhand", "discord" to "yes"), mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }), listOf("byhand", UUID.randomUUID().toString()))
-        return Draft((if (about.isEmpty()) "Report: " else "Report ($about): ") + short, phone() + power() + ("kind" to "byhand"),
-            mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }, "steps" to Step.last(), "settings" to settings()), listOf("byhand", UUID.randomUUID().toString()))
+        return Draft((if (about.isEmpty()) "Report: " else "Report ($about): ") + short, phone() + power() + ("kind" to "byhand") + named(game),
+            mapOf("error" to clean(said, 1000)!!.chunked(300).filter { it.isNotBlank() }, "log" to log, "steps" to Step.last(), "settings" to settings()).filterValues { it.isNotEmpty() }, listOf("byhand", UUID.randomUUID().toString()))
     }
     /** The user has read it and pressed Send: it goes out also when everything else is off. */
     fun send(d: Draft, hand: Boolean = false) {
@@ -214,11 +216,11 @@ object Reports {
     /** In steps: the exact number would single a phone out, and nobody needs it. */
     fun free(b: Long) = when (b / 1_000_000_000) { in Long.MIN_VALUE until 5 -> "under 5 GB"; in 5 until 20 -> "5 to 20 GB"; in 20 until 100 -> "20 to 100 GB"; else -> "over 100 GB" }
 
-    /** The last different error lines of Wine, DXVK and vkd3d-proton, cleaned. Everything else in a log stays here. */
-    fun errors(log: String): List<String> {
+    /** The last different error lines of Wine, DXVK and vkd3d-proton, cleaned. Everything else in a log stays here. `mesa`: those of OpenGL as well, for a report somebody writes. */
+    fun errors(log: String, mesa: Boolean = false): List<String> {
         val out = mutableListOf<String>(); val seen = HashSet<String>()
         for (l in log.lines().asReversed()) { if (out.size == 15) break
-            if (!line.containsMatchIn(l)) continue
+            if (!line.containsMatchIn(l) && !(mesa && l.startsWith("MESA: error: "))) continue
             // Places in the memory of a crashed game, in the way the cleaning leaves alone: they say where it crashed and nothing about anybody.
             val rest = l.replace(Regex("^([0-9a-f]{4}:)+"), "").replace(Regex("\\b0{3,}([0-9A-Fa-f]{1,13})\\b"), "0x$1"); if ("steam" in rest.lowercase() || noise.any { it in rest }) continue
             val c = clean(rest)!!.trim(); if (seen.add(pattern(c))) out += c }

@@ -17,7 +17,7 @@ if sys.argv[1:] == ["news"]:
     sys.exit()
 
 if len(sys.argv) > 1:
-    where = {"mac": "Mac: ", "windows": "Windows: "}
+    where = {"mac": "Mac: ", "windows": "Windows: ", "android": "Android: "}
     print("\n".join(f"• {where.get(i.get('only'), '')}{i[sys.argv[1]][0]}: {i[sys.argv[1]][1]}" for i in versions[0]["items"]))
     sys.exit()
 
@@ -31,7 +31,7 @@ if order != sorted(set(order), reverse=True): wrong.append("versions are not in 
 for v in versions:
     if not v["items"]: wrong.append(f"{v['version']} says nothing")
     for i in v["items"]:
-        if i.get("only") not in (None, "mac", "windows"): wrong.append(f"{v['version']}: only {i['only']}?")
+        if i.get("only") not in (None, "mac", "windows", "android"): wrong.append(f"{v['version']}: only {i['only']}?")
         for l in ("en", "de"):
             if len(i.get(l, [])) != 2 or not all(i[l]): wrong.append(f"{v['version']}: {l} is missing in {i}")
         for d in ("launcher/Resources/Icons", "windows/Medium/Assets/Icons"):
@@ -41,6 +41,6 @@ if wrong: sys.exit("changelog.json: " + "\nchangelog.json: ".join(wrong))
 text = "# What is new in Medium\n\nWritten by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.\n"
 for v in versions:
     text += f"\n## {v['version']} ({v['date']})\n\n"
-    text += "".join(f"- **{i['en'][0]}**{ {'mac': ' (Mac)', 'windows': ' (Windows)'}.get(i.get('only'), '')}: {i['en'][1]}{' _Thanks to everyone who reported this._' if i.get('reported') else ''}\n" for i in v["items"])
+    text += "".join(f"- **{i['en'][0]}**{ {'mac': ' (Mac)', 'windows': ' (Windows)', 'android': ' (Android)'}.get(i.get('only'), '')}: {i['en'][1]}{' _Thanks to everyone who reported this._' if i.get('reported') else ''}\n" for i in v["items"])
 (ROOT / "CHANGELOG.md").write_text(text, encoding="utf-8")
 print(f"changelog ok: {new}")

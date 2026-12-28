@@ -60,9 +60,10 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     var trouble by mutableStateOf<String?>(null)
     /** What went wrong, for the developer. Sent with a yes given before; without one a button beside the message shows it first. */
     private var draft by mutableStateOf<Draft?>(null); private var reads by mutableStateOf(false); private var telling by mutableStateOf(false)
+    private fun errors(mesa: Boolean = false) = Reports.errors(Reports.tail(java.io.File(activity.filesDir, "wine.log")) + "\n" + Windows.errors12(activity), mesa)
     fun failed(what: String, code: Int, error: Throwable?, lacks: String?, seconds: Long, asks: Boolean) = runCatching {
         Step.note(Step.Fails); Timing.runs(false)
-        val d = Reports.problem(what, error, name to app, code.takeIf { it > 0 }?.toString(), Reports.errors(Reports.tail(java.io.File(activity.filesDir, "wine.log")) + "\n" + Windows.errors12(activity)), lacks, seconds.takeIf { it > 0 }?.let { "$it s" }, asks = false)
+        val d = Reports.problem(what, error, name to app, code.takeIf { it > 0 }?.toString(), errors(), lacks, seconds.takeIf { it > 0 }?.let { "$it s" }, asks = false)
         if (asks) ui { draft = d }
     }.let { }
     /** Whether Wine says in its log that a program crashed. */
@@ -77,6 +78,8 @@ class GameGlass(private val host: GameHost, private val name: String, private va
         activity.addContentView(touch, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         activity.addContentView(ComposeView(activity).apply { setContent { Glass() } }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
+    /** Something of Medium lies over the game: keys and controllers belong to it and not to Windows. */
+    val covered get() = menu || telling || reads
     fun open(on: Boolean) { if (on) touch.release(); menu = on; if (!on) next = null }
     private var next by mutableStateOf<String?>(null)
     /** The user wants to play something else, but this game still runs. */
@@ -92,7 +95,7 @@ class GameGlass(private val host: GameHost, private val name: String, private va
             AnimatedVisibility(menu, Modifier.align(Alignment.CenterStart), enter = slideInHorizontally(spring(1f, 480f)) { -it }, exit = slideOutHorizontally(spring(1f, 560f)) { -it }) { Menu(side.calculateLeftPadding(dir)) }
             if (touch.arranging) Arrange()
             if (reads) draft?.let { d -> OfferSheet(d) { reads = false; draft = null } }
-            if (telling) ProblemSheet { telling = false }
+            if (telling) ProblemSheet(name to app, { errors(true) }) { telling = false }
         }
     }
 

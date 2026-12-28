@@ -96,7 +96,7 @@ import kotlinx.coroutines.launch
 }
 
 /** The user says what is wrong. Goes out with the press, whatever else is switched off. */
-@Composable fun ProblemSheet(close: () -> Unit) {
+@Composable fun ProblemSheet(game: Pair<String, Int?>? = null, log: () -> List<String> = { emptyList() }, close: () -> Unit) {
     var about by remember { mutableStateOf<String?>(null) }; var words by remember { mutableStateOf("") }; var sent by remember { mutableStateOf(false) }; val scope = rememberCoroutineScope()
     val room = LocalConfiguration.current.screenHeightDp.dp
     if (sent) LaunchedEffect(Unit) { kotlinx.coroutines.delay(1800); close() }
@@ -112,11 +112,11 @@ import kotlinx.coroutines.launch
                 }
             androidx.compose.foundation.text.BasicTextField(words, { words = it.take(1000) }, Modifier.fillMaxWidth().heightIn(min = 96.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp)).background(Soft).padding(18.dp, 15.dp), textStyle = type(16.sp),
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White), decorationBox = { f -> Box { if (words.isEmpty()) Words(when (about) { "Idea" -> t("What would you like?", "Was wünschst du dir?"); "Likes something" -> t("What do you like?", "Was gefällt dir?"); else -> t("What happened? (optional)", "Was ist passiert? (freiwillig)") }, 16.sp, color = Quiet); f() } })
-            Words(if (Reports.opinion(about)) t("Included: only your words, Medium’s version and the version of Android.\nThe report is stored at Sentry (EU), its title with your words also at Discord (USA).\nPlease write no names or passwords.", "Mit dabei: nur deine Worte, Mediums Version und die von Android.\nDer Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).\nSchreib bitte keine Namen oder Passwörter dazu.") else t("Included: which phone, its graphics chip, power and heat, Medium’s version, last steps and settings.\nThe report is stored at Sentry (EU), its title with your words also at Discord (USA).\nPlease write no names or passwords.", "Mit dabei: welches Handy, sein Grafikchip, Strom und Wärme, Mediums Version, letzte Schritte und Einstellungen.\nDer Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).\nSchreib bitte keine Namen oder Passwörter dazu."), 13.sp, color = Quiet)
+            Words(if (Reports.opinion(about)) t("Included: only your words, Medium’s version and the version of Android.\nThe report is stored at Sentry (EU), its title with your words also at Discord (USA).\nPlease write no names or passwords.", "Mit dabei: nur deine Worte, Mediums Version und die von Android.\nDer Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).\nSchreib bitte keine Namen oder Passwörter dazu.") else t((if (game?.second != null) "Included: which game, its error lines, which phone," else if (game != null) "Included: the game’s error lines, which phone," else "Included: which phone,") + " its graphics chip, power and heat, Medium’s version, last steps and settings.\nThe report is stored at Sentry (EU), its title with your words also at Discord (USA).\nPlease write no names or passwords.", (if (game?.second != null) "Mit dabei: welches Spiel, seine Fehlerzeilen, welches Handy," else if (game != null) "Mit dabei: die Fehlerzeilen des Spiels, welches Handy," else "Mit dabei: welches Handy,") + " sein Grafikchip, Strom und Wärme, Mediums Version, letzte Schritte und Einstellungen.\nDer Bericht liegt bei Sentry (EU), seine Überschrift mit deinen Worten auch bei Discord (USA).\nSchreib bitte keine Namen oder Passwörter dazu."), 13.sp, color = Quiet)
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Second(t("Cancel", "Abbrechen"), modifier = Modifier.weight(1f)) { close() }
-            about?.takeUnless { Reports.opinion(it) && words.isBlank() }?.let { a -> Main(if (Reports.opinion(a)) t("Send", "Senden") else t("Send Report", "Bericht senden"), null, Modifier.weight(1f)) { sent = true; scope.launch(kotlinx.coroutines.Dispatchers.IO) { Reports.send(Reports.byHand(a, words), true) } } }
+            about?.takeUnless { Reports.opinion(it) && words.isBlank() }?.let { a -> Main(if (Reports.opinion(a)) t("Send", "Senden") else t("Send Report", "Bericht senden"), null, Modifier.weight(1f)) { sent = true; scope.launch(kotlinx.coroutines.Dispatchers.IO) { Reports.send(Reports.byHand(a, words, game, log()), true) } } }
         }
     }
 }
