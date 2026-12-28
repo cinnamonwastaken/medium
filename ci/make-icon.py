@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Writes Medium's app icon as an Icon Composer document and compiles the fallback .icns.
+"""Writes Medium's app icon in every form it is needed in.
 
-Design: system blue with the automatic gradient, one white rounded play triangle,
-optically centred. Nothing else. macOS 26+ renders glass, dark and tinted variants itself.
+Design: a shiny disc on near-black whose hole is the play sign. Nothing else. The disc is drawn by ci/icon.swift.
 
-  launcher/Resources/AppIcon.icon   source (also opens in Xcode's Icon Composer)
+  launcher/Resources/AppIcon.icon   source for the Mac (also opens in Xcode's Icon Composer)
   launcher/Resources/AppIcon.icns   fallback for builds without actool
+  windows/Medium/Assets/medium.ico  the same picture for Windows
+  android/app/src/main/res          foreground, background, one-colour version, notification
+  mark.medium.svg                   the disc in one colour, for both icon folders
+  build/dist/discord/medium-icon.png  a full square for places that cut the shape themselves
 
 Run from the repo root: python3 ci/make-icon.py
 """
@@ -13,62 +16,91 @@ import json
 import math
 import pathlib
 import shutil
+import struct
 import subprocess
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 RES = ROOT / "launcher" / "Resources"
 ICON = RES / "AppIcon.icon"
-
-# Geometry on Icon Composer's 1024 pt canvas.
-HEIGHT = 540.0           # left edge of the triangle
-RADIUS = 70.0            # corner rounding
-OPTICAL = 0.4167         # canvas centre sits between centroid (1/3) and box centre (1/2)
+DROID = ROOT / "android/app/src/main/res"
+RADIUS, HIGH, SOFT = 330.0, 250.0, 34.0   # the same as in ci/icon.swift
 
 
-def play_path() -> str:
-    width = HEIGHT * math.sqrt(3) / 2
-    x0 = 512 - OPTICAL * width
-    a, c, b = (x0, 512 - HEIGHT / 2), (x0 + width, 512.0), (x0, 512 + HEIGHT / 2)
-    cut = RADIUS / math.tan(math.radians(30))  # 60° corners
+def mark(size: float, disc: float) -> str:
+    """The disc as one path. The hole runs the other way round, so every fill rule leaves it open."""
+    m, k = size / 2, disc / RADIUS
+    w = HIGH * math.sqrt(3) / 2
+    pts = [(-0.4 * w, -HIGH / 2), (-0.4 * w, HIGH / 2), (0.6 * w, 0.0)]   # against the clock
+    cut = SOFT / math.tan(math.radians(30))
+    at = lambda p: f"{m + p[0] * k:.2f} {m + p[1] * k:.2f}"
 
-    def toward(p, q, k):
+    def toward(p, q):
         dx, dy = q[0] - p[0], q[1] - p[1]
         n = math.hypot(dx, dy)
-        return (p[0] + dx / n * k, p[1] + dy / n * k)
+        return (p[0] + dx / n * cut, p[1] + dy / n * cut)
 
-    pts = [a, c, b]
-    corners = [(toward(v, pts[i - 1], cut), toward(v, pts[(i + 1) % 3], cut)) for i, v in enumerate(pts)]
-    fmt = lambda p: f"{p[0]:.2f} {p[1]:.2f}"
-    d = f"M {fmt(corners[0][1])} "
-    for start, end in (corners[1], corners[2], corners[0]):
-        d += f"L {fmt(start)} A {RADIUS:.0f} {RADIUS:.0f} 0 0 1 {fmt(end)} "
+    d = f"M{m:.2f} {m - disc:.2f}A{disc:.2f} {disc:.2f} 0 1 1 {m:.2f} {m + disc:.2f}A{disc:.2f} {disc:.2f} 0 1 1 {m:.2f} {m - disc:.2f}Z"
+    for i, v in enumerate(pts):
+        d += f"{'L' if i else 'M'}{at(toward(v, pts[i - 1]))}A{SOFT * k:.2f} {SOFT * k:.2f} 0 0 0 {at(toward(v, pts[(i + 1) % 3]))}"
     return d + "Z"
 
 
-def main() -> None:
-    (ICON / "Assets").mkdir(parents=True, exist_ok=True)
-    (ICON / "Assets" / "play.svg").write_text(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">'
-        f'<path d="{play_path()}" fill="#FFFFFF"/></svg>\n')
-    icon = {
-        "fill": {"automatic-gradient": "extended-srgb:0.00000,0.53333,1.00000,1.00000"},
-        "groups": [{
-            "layers": [{"glass": True, "image-name": "play.svg", "name": "Play"}],
-            "shadow": {"kind": "neutral", "opacity": 0.45},
-            "translucency": {"enabled": True, "value": 0.2},
-        }],
-        "supported-platforms": {"circles": ["watchOS"], "squares": "shared"},
-    }
-    (ICON / "icon.json").write_text(json.dumps(icon, indent=2) + "\n")
+def vector(dp: int, path: str) -> str:
+    return (f'<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="{dp}dp" android:height="{dp}dp" android:viewportWidth="{dp}" '
+            f'android:viewportHeight="{dp}"><path android:fillColor="#FFFFFFFF" android:pathData="{path}"/></vector>\n')
 
-    with tempfile.TemporaryDirectory() as out:
-        subprocess.run(["xcrun", "actool", str(ICON), "--compile", out, "--platform", "macosx",
-                        "--minimum-deployment-target", "11.0", "--app-icon", "AppIcon",
-                        "--output-partial-info-plist", f"{out}/partial.plist"],
-                       check=True, stdout=subprocess.DEVNULL)
-        shutil.copy(f"{out}/AppIcon.icns", RES / "AppIcon.icns")
-    print(f"wrote {ICON.relative_to(ROOT)} and {(RES / 'AppIcon.icns').relative_to(ROOT)}")
+
+def ico(pictures: list) -> bytes:
+    head, at = struct.pack("<HHH", 0, 1, len(pictures)), 6 + 16 * len(pictures)
+    for size, data in pictures:
+        head += struct.pack("<BBBBHHII", size % 256, size % 256, 0, 0, 1, 32, len(data), at)
+        at += len(data)
+    return head + b"".join(data for _, data in pictures)
+
+
+def main() -> None:
+    with tempfile.TemporaryDirectory() as t:
+        out = pathlib.Path(t)
+        subprocess.run(["swiftc", "-O", str(ROOT / "ci/icon.swift"), "-o", f"{t}/icon"], check=True)
+        subprocess.run([f"{t}/icon", t], check=True)
+        assets = ICON / "Assets"
+        shutil.rmtree(assets, ignore_errors=True)
+        assets.mkdir(parents=True)
+        shutil.copy(out / "disc.png", assets / "disc.png")
+        (ICON / "icon.json").write_text(json.dumps({
+            "fill": {"linear-gradient": ["srgb:0.14118,0.14902,0.18431,1.00000", "srgb:0.04314,0.04706,0.06667,1.00000"]},
+            "groups": [{
+                "layers": [{"glass": False, "image-name": "disc.png", "name": "Disc", "position": {"scale": 1.12, "translation-in-points": [0, 0]}}],
+                "shadow": {"kind": "neutral", "opacity": 0.6},
+                "translucency": {"enabled": False, "value": 0.2},
+            }],
+            "supported-platforms": {"circles": ["watchOS"], "squares": "shared"},
+        }, indent=2) + "\n")
+        subprocess.run(["xcrun", "actool", str(ICON), "--compile", t, "--platform", "macosx", "--minimum-deployment-target", "11.0",
+                        "--app-icon", "AppIcon", "--output-partial-info-plist", f"{t}/partial.plist"], check=True, stdout=subprocess.DEVNULL)
+        shutil.copy(out / "AppIcon.icns", RES / "AppIcon.icns")
+        # Windows gets what macOS drew, in its four sizes.
+        pictures = []
+        for size in (16, 32, 48, 256):
+            subprocess.run(["sips", "-s", "format", "png", "-z", str(size), str(size), str(out / "AppIcon.icns"), "--out", f"{t}/{size}.png"], check=True, stdout=subprocess.DEVNULL)
+            pictures.append((size, (out / f"{size}.png").read_bytes()))
+        (ROOT / "windows/Medium/Assets/medium.ico").write_bytes(ico(pictures))
+        (DROID / "drawable-nodpi").mkdir(exist_ok=True)
+        shutil.copy(out / "android.png", DROID / "drawable-nodpi/ic_disc.png")
+        (ROOT / "build/dist/discord").mkdir(parents=True, exist_ok=True)
+        shutil.copy(out / "square.png", ROOT / "build/dist/discord/medium-icon.png")
+    draw = DROID / "drawable"
+    (draw / "ic_front.xml").unlink(missing_ok=True)
+    (draw / "ic_back.xml").write_text('<shape xmlns:android="http://schemas.android.com/apk/res/android"><gradient android:startColor="#24262F" android:endColor="#0B0C11" android:angle="270"/></shape>\n')
+    (draw / "ic_mono.xml").write_text(vector(108, mark(108, 27.8)))
+    (draw / "ic_small.xml").write_text(vector(24, mark(24, 10.5)))
+    (DROID / "mipmap-anydpi/ic_launcher.xml").write_text('<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"><background android:drawable="@drawable/ic_back"/>'
+                                                         '<foreground android:drawable="@drawable/ic_disc"/><monochrome android:drawable="@drawable/ic_mono"/></adaptive-icon>\n')
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="{mark(256, 118)}"/></svg>\n'
+    for folder in (RES / "Icons", ROOT / "windows/Medium/Assets/Icons"):
+        (folder / "mark.medium.svg").write_text(svg)
+    print("wrote the icon for Mac, Windows, Android and Discord")
 
 
 if __name__ == "__main__":
