@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-28, version 1.15.0
+← [Medium for Windows](../README.md) · as of 2026-12-28, version 1.15.1
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -62,7 +62,7 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.15.0 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.15.1 (below): tests and pictures on a Mac only
 - [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
 - [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
 - [ ] The launchers new in 1.8.0 with the real programs: Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming
@@ -128,6 +128,7 @@ and the first disc moved; now that happens while the opening's finished word sta
 |---|---|
 | `Medium-Setup.exe` installs Medium, with an icon on the desktop ([build.md](build.md#the-installer)) | in Wine: installing, a newer version over a running one, an old copy handing over; **not on real Windows, removing not at all** |
 | Minecraft and HoYoPlay's games ([stores-and-launching.md](stores-and-launching.md)) | tests with a made-up registry; **not with the real launchers** |
+| Windows that a page opens, such as PayPal's (1.15.1) | tests of the rules; **the window itself not on a real Windows PC** |
 | Search and filters in the shop, For You, Help (1.15.0) | tests, pictures on a Mac with the stores' real answers |
 | Steam sign-in handed to the shop window, PayPal staying signed in until Medium closes, the larger window (1.15.0) | tests of the rules; **not with a real account, not on a real Windows PC** |
 | The shorter question about reports, their title at Discord, the link to the server (1.14.0) | tests, pictures on a Mac; **no real report has arrived at Discord yet** |
