@@ -8,6 +8,8 @@ Run it after a release: only versions that are published on GitHub count. From 1
 belongs where (`only`, `phone`); for older ones it stands below.
 """
 import json, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from card import card
 ROOT, GUILD, REPO = pathlib.Path(__file__).resolve().parents[2], '1587133220174962820', 'cinnamonwastaken/medium'
 NOT = {'mac': ('Told about sales on Windows', 'On the phone:', 'Riot and many', 'No more dead end', 'Medium moves in on Windows', 'Small things on Windows', 'Medium for Android'),
        'windows': ('Covers stay sharp on the Mac', 'On the phone:', 'More Mac games', 'Games in step with your display', 'Medium for Android')}
@@ -51,13 +53,13 @@ def main():
         room = f'{where}-updates'
         if room not in rooms and go:
             rooms[room] = call('POST', f'/guilds/{GUILD}/channels', {'name': room, 'type': 0, 'parent_id': rooms['announcements']['parent_id'], 'topic': f'What is new in Medium for {device}, version by version.', 'permission_overwrites': rooms['welcome']['permission_overwrites']})
-        have = {m['content'].split('\n')[0][3:] for m in call('GET', f"/channels/{rooms[room]['id']}/messages?limit=100")} if room in rooms else set()
+        have = {m['embeds'][0].get('title') if m['embeds'] else m['content'].split('\n')[0][3:] for m in call('GET', f"/channels/{rooms[room]['id']}/messages?limit=100")} if room in rooms else set()
         n = 0
         for name, ping, text in posts(where, out):
             if name in have: continue
             if ping: text += f'\n-# <@&{roles[device]}>'
             assert len(text) <= 2000, name; n += 1
-            if go: call('POST', f"/channels/{rooms[room]['id']}/messages", {'content': text, 'flags': 4 if ping else 4 | 4096, 'allowed_mentions': {'roles': [roles[device]] if ping else []}}); time.sleep(1.2)
+            if go: call('POST', f"/channels/{rooms[room]['id']}/messages", card({'content': text, 'flags': 0 if ping else 4096, 'allowed_mentions': {'roles': [roles[device]] if ping else []}})); time.sleep(1.2)
             elif where == 'android' or n in (3, 14): print(text, '\n')
         print(room, n, 'posted' if go else 'to post')
 

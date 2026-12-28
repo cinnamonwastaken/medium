@@ -8,6 +8,7 @@ gateway with Python's own library. It learns that somebody wrote, then answer.py
 import base64, hashlib, json, os, pathlib, random, select, socket, ssl, struct, sys, time, urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import answer as A, moderate as M
+from card import card
 G = A.GUILD
 MEMBER = {'type': 6, 'name': 'person', 'description': 'Who', 'required': True}
 WHY = {'type': 3, 'name': 'reason', 'description': 'Why', 'max_length': 300}
@@ -73,7 +74,7 @@ def save(state): p = A.HOME / 'state.new'; p.write_text(json.dumps(state)); os.r
 def reply(i, app, text=None, open_=False, first=True):
     """Answers a slash command: first that it is being done, then what came out. Its address is a secret and never printed."""
     path, method = (f"interactions/{i['id']}/{i['token']}/callback", 'POST') if first else (f"webhooks/{app}/{i['token']}/messages/@original", 'PATCH')
-    body = {'type': 5, 'data': {'flags': 0 if open_ else 64}} if first else {'content': text[:2000], 'allowed_mentions': {'parse': []}}
+    body = {'type': 5, 'data': {'flags': 0 if open_ else 64}} if first else card({'content': text, 'allowed_mentions': {'parse': []}})
     q = urllib.request.Request('https://discord.com/api/v10/' + path, method=method, data=json.dumps(body).encode(), headers={'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://discord.com, 1.0)'})
     try: urllib.request.urlopen(q, timeout=20).close(); return True
     except OSError as e: print('a slash command got no answer', getattr(e, 'code', '')); return False

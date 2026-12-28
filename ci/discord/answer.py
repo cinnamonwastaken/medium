@@ -10,6 +10,7 @@ import json, math, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.
 HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import moderate
+from card import card
 GUILD, HOME = '1587133220174962820', pathlib.Path.home() / 'Library/Application Support/Medium Discord'
 ALL = json.loads((HERE / 'answers.json').read_text())
 MOST = 5                    # answers in one look
@@ -38,12 +39,15 @@ def connect():
     """Questions to Discord, signed with the bot's token."""
     key = subprocess.run(['security', 'find-generic-password', '-a', 'medium', '-s', 'medium-discord-bot', '-w'], capture_output=True, text=True, timeout=30).stdout.strip()
     if not key: sys.exit('no key in the Keychain')
-    def call(method, path, body=None, why=None):
+    def call(method, path, body=None, why=None, again=3):
+        if method in ('POST', 'PATCH') and re.search(r'/messages(/\d+)?$', path): body = card(body)
         q = urllib.request.Request('https://discord.com/api/v10' + path, method=method, data=None if body is None else json.dumps(body).encode(),
                                    headers={'Authorization': 'Bot ' + key, 'Content-Type': 'application/json', 'User-Agent': 'DiscordBot (https://discord.com, 1.0)', **({'X-Audit-Log-Reason': urllib.parse.quote(why[:200])} if why else {})})
         try:
             with urllib.request.urlopen(q, timeout=20) as r: return json.loads(r.read() or b'{}')
-        except urllib.error.HTTPError as e: print('HTTP', e.code, method, path)
+        except urllib.error.HTTPError as e:
+            if e.code == 429 and again: time.sleep(min(float(e.headers.get('Retry-After') or 1), 15) + .1); return call(method, path, body, why, again - 1)
+            print('HTTP', e.code, method, path)
         except OSError: print('no connection')
     return call
 
