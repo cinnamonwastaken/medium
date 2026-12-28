@@ -695,3 +695,4 @@ Runtime components are expected in `~/Library/Application Support/Medium/Runtime
 - 2026-12-28: Small things (owner: "pick out the small things that could be adjusted"). Windows: the search's rules from the Mac (`Core/Finder.cs`, keep in step with `Model/Search.swift`), right click on games (`UI/GameMenu.cs`), the window's old place and screen, the display stays on during a game. Both: a message about a low controller battery, on in Windows,
   off on the Mac because macOS has to be asked for messages. Not tried with a real controller or a real Windows PC.
 - 2026-12-28: The question about reports comes back every time what they may hold changes, also after "Allow All" (owner's wish, a test keeps it): raise `ReportKind.words`, `Reports.Words` and `Reports.kt`'s `Words` together. 1.12.0 has 4.
+- 2026-12-28: Released: Mac and Windows 1.12.0, Android 0.10.0. Tests: 194 (Mac), 257 (Windows), 50 (Android).
