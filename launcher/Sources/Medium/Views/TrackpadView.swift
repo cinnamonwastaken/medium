@@ -10,21 +10,19 @@ struct TrackpadSettings: View {
     var body: some View {
         if !store.usesRosetta {
             // Without any Windows support, Rosetta is not what is missing.
-            Text(!store.rosetta.isReady && !store.vm.isSetUp ? L("Zum Spielen fehlt noch die Windows-Unterstützung. Du installierst sie in den Einstellungen unter „Windows“.")
-                 : L("Das geht bisher nur, wenn Spiele über Rosetta laufen.")).font(.ui(14)).foregroundStyle(QuietStyle())
+            SettingsCard { Text(!store.rosetta.isReady && !store.vm.isSetUp ? L("Zum Spielen fehlt noch die Windows-Unterstützung. Du installierst sie in den Einstellungen unter „Windows“.")
+                 : L("Das geht bisher nur, wenn Spiele über Rosetta laufen.")).font(.ui(14)).foregroundStyle(QuietStyle()).inRow() }
         } else {
             SettingsCard {
                 SettingsToggle(title: L("Trackpad an Spiele anpassen"), text: L("Medium wählt für jedes Spiel Gesten, die dazu passen. Gilt für neue Spiele."),
                                isOn: Binding { standard != .off } set: { standard = $0 ? .auto : .off })
                 if !TrackpadHardware.isPresent {
-                    Text("Medium findet gerade kein Trackpad an diesem Mac.").font(.ui(14)).foregroundStyle(QuietStyle())
+                    Text("Medium findet gerade kein Trackpad an diesem Mac.").font(.ui(14)).foregroundStyle(QuietStyle()).inRow()
                 }
             }
+            SettingsCard(L("Was die Gesten tun")) { TrackpadTable().inRow() }
             MoreOptions {
-                SettingsRow(title: L("Für alle Spiele übernehmen"), text: L("Auch für die, die schon in deiner Mediathek sind.")) {
-                    Button("Übernehmen …") { confirmApply = true }.buttonStyle(SoftButtonStyle()).disabled(store.games.isEmpty)
-                }
-                TrackpadTable()
+                SettingsLink(title: L("Für alle Spiele übernehmen"), text: L("Auch für die, die schon in deiner Mediathek sind."), value: L("Übernehmen …")) { confirmApply = true }.disabled(store.games.isEmpty)
             }
             .confirmationDialog("Diese Einstellung für alle Spiele übernehmen?", isPresented: $confirmApply) {
                 Button("Übernehmen") { store.applyTrackpadToAllGames() }
@@ -129,7 +127,7 @@ private struct TrackpadGameRows: View {
         let choice = Binding { mode.preset } set: { new in
             store.setTrackpad(TrackpadMode(preset: new, speed: mode.speed, keys: mode.keys), for: game.id)
         }
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 2) {
             SettingsRow(title: L("Belegung"), text: (mode.preset == .auto ? suggested : mode.preset).text) {}
             ViewThatFits(in: .horizontal) {
                 ChoiceChips(selection: choice, choices: choices)
@@ -147,6 +145,7 @@ private struct TrackpadGameRows: View {
             gesture(L("Finger auf und zu"), l.pinchZoom ? L("Zoomt mit dem Mausrad") : L("Nichts"))
             gesture(L("Drei Finger ziehen"), l.middleDrag ? L("Zieht mit der mittleren Maustaste, meist die Karte") : L("Wie in macOS"))
         }
+        .inRow()
     }
 
     private func gesture(_ title: String, _ text: String) -> some View {
@@ -216,6 +215,7 @@ private struct TrackpadGameRows: View {
             Spacer(minLength: 16)
             KeyRecorder(title: title, code: l.keys[button]) { code in change { $0.setKey(code, for: button) } }
         }
+        .frame(minHeight: SettingsStyle.height)
     }
 
     /// W A S D, Q E R F, Space, Shift, Control, Tab.

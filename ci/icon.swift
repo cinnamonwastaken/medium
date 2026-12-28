@@ -23,3 +23,9 @@ func draw(_ size: Int, scale: CGFloat, back: Bool, shadow: Bool, _ name: String)
 draw(1024, scale: 1, back: false, shadow: false, "disc")
 draw(1024, scale: 1.12, back: true, shadow: true, "square")
 draw(432, scale: 0.8, back: false, shadow: true, "android")
+// The large disc of the installer and the welcome: drawn three times as large and made smaller, so that its edge is smooth while it turns.
+draw(4320, scale: 1, back: false, shadow: false, "large")
+let large = NSBitmapImageRep(data: try! Data(contentsOf: URL(fileURLWithPath: "\(out)/large.png")))!.cgImage!
+let small = CGContext(data: nil, width: 1440, height: 1440, bitsPerComponent: 8, bytesPerRow: 0, space: sp, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+small.interpolationQuality = .high; small.draw(large, in: CGRect(x: 0, y: 0, width: 1440, height: 1440))
+try! NSBitmapImageRep(cgImage: small.makeImage()!).representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(out)/installer.png"))

@@ -7,10 +7,8 @@ struct PhoneSettings: View {
     @State private var leaving: Phone?
 
     var body: some View {
-        SettingsRow(title: L("Handy verbinden"), text: link.failed ? L("Ein anderes Programm belegt den Anschluss, den Medium dafür braucht.")
-                    : L("Mit der Medium-App für Android siehst du deine Spiele auf dem Handy, startest sie von dort und steuerst sie damit.")) {
-            Button("Verbinden") { pairing = true }.buttonStyle(SoftButtonStyle())
-        }
+        SettingsLink(title: L("Handy verbinden"), state: link.failed ? L("Ein anderes Programm belegt den Anschluss, den Medium dafür braucht.") : nil,
+                     text: L("Mit der Medium-App für Android siehst du deine Spiele auf dem Handy, startest sie von dort und steuerst sie damit."), value: L("Verbinden")) { pairing = true }
         .sheet(isPresented: $pairing) { PhonePairSheet() }
         .confirmationDialog("Dieses Handy entfernen?", isPresented: Binding { leaving != nil } set: { if !$0 { leaving = nil } }, presenting: leaving) { p in
             Button("Entfernen", role: .destructive) { link.forget(p.id) }

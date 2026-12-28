@@ -138,10 +138,7 @@ struct SheetGroup<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.ui(20, .bold)).accessibilityAddTraits(.isHeader)
-            SettingsCard { content }
-        }
+        SettingsCard(title) { content }
     }
 }
 

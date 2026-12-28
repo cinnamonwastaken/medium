@@ -31,44 +31,39 @@ enum HelpPart: CaseIterable {
 struct HelpTexts: View {
     var parts: [HelpPart] = HelpPart.allCases
     var body: some View {
-        VStack(alignment: .leading, spacing: 34) {
+        VStack(alignment: .leading, spacing: 24) {
             ForEach(parts, id: \.self) { p in
-                VStack(alignment: .leading, spacing: 18) {
-                    Text(p.title).font(.ui(22, .semibold)).accessibilityAddTraits(.isHeader)
+                SettingsCard(p.title) {
+                    // Who sells is the one answer nobody should have to look for.
                     ForEach(p.answers, id: \.ask) { a in
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(a.ask).font(.ui(15.5, .semibold))
-                            Text(a.say).font(.ui(15)).foregroundStyle(.white.opacity(0.82)).lineSpacing(3)
+                        SettingsFold(title: a.ask, starts: a.ask == HelpPart.buying.answers[0].ask) {
+                            Text(a.say).font(.ui(15)).foregroundStyle(.white.opacity(0.82)).lineSpacing(3).frame(maxWidth: 600, alignment: .leading)
                         }
                     }
                 }
             }
         }
-        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 620, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
 /// What the question mark in the shop window opens.
 struct BuyingHelp: View {
     var body: some View {
-        SheetFrame(L("Wie funktioniert der Kauf?"), subtitle: L("Auch unter Einstellungen → Hilfe."), width: 580, height: 600) { HelpTexts(parts: [.buying, .account]) }
+        SheetFrame(L("Wie funktioniert der Kauf?"), subtitle: L("Auch unter Einstellungen → Medium → Hilfe."), width: 580, height: 600) { HelpTexts(parts: [.buying, .account]) }
     }
 }
 
 struct HelpSettings: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 34) {
+        VStack(alignment: .leading, spacing: 24) {
             HelpTexts()
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Mehr Hilfe").font(.ui(22, .semibold)).accessibilityAddTraits(.isHeader)
-                HStack(spacing: 10) {
-                    Button("Steams Hilfe zu Käufen") { Links.open(URL(string: "https://help.steampowered.com/")!, "Steam") }
-                    Button("Auf Discord fragen") { NSWorkspace.shared.open(URL(string: "https://discord.gg/5yNquwsZMH")!) }
-                }
-                .buttonStyle(SoftButtonStyle())
-                Text("Medium ist ein unabhängiges Projekt und gehört nicht zu Valve, Epic Games, GOG, PayPal oder CheapShark.").font(.ui(13.5)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+            SettingsCard(L("Mehr Hilfe")) {
+                SettingsLink(title: L("Steams Hilfe zu Käufen")) { Links.open(URL(string: "https://help.steampowered.com/")!, "Steam") }
+                SettingsLink(title: L("Auf Discord fragen")) { NSWorkspace.shared.open(URL(string: "https://discord.gg/5yNquwsZMH")!) }
             }
-            .frame(maxWidth: 620, alignment: .leading)
+            Text("Medium ist ein unabhängiges Projekt und gehört nicht zu Valve, Epic Games, GOG, PayPal oder CheapShark.").font(.ui(13.5)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, SettingsStyle.gap + SettingsStyle.inset)
         }
     }
 }

@@ -68,6 +68,7 @@ def main() -> None:
         shutil.rmtree(assets, ignore_errors=True)
         assets.mkdir(parents=True)
         shutil.copy(out / "disc.png", assets / "disc.png")
+        for p in ("launcher/Resources", "windows/Medium/Assets"): shutil.copy(out / "installer.png", ROOT / p / "disc.png")   # installer and welcome
         (ICON / "icon.json").write_text(json.dumps({
             "fill": {"linear-gradient": ["srgb:0.14118,0.14902,0.18431,1.00000", "srgb:0.04314,0.04706,0.06667,1.00000"]},
             "groups": [{

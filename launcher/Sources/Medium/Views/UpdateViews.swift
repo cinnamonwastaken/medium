@@ -104,13 +104,13 @@ struct UpdateSettings: View {
         SettingsRow(title: L("Version \(updater.current)"), text: status, tapped: { turns += Eggs.shared.tapVersion() }, beside: AnyView(SmallDisc(turns: turns))) {
             HStack(spacing: 10) {
                 if updater.found != nil {
-                    Button("Aktualisieren") { updater.offering = true }.buttonStyle(SoftButtonStyle())
+                    Button("Aktualisieren") { updater.offering = true }.buttonStyle(SoftButtonStyle(beside: true))
                 }
                 Button("Jetzt suchen") { Task { await updater.look(byHand: true) } }
-                    .buttonStyle(SoftButtonStyle()).disabled(updater.looking || updater.phase.isBusy || updater.phase == .installed)
+                    .buttonStyle(SoftButtonStyle(beside: true)).disabled(updater.looking || updater.phase.isBusy || updater.phase == .installed)
             }
         }
-        SettingsRow(title: L("Neuigkeiten"), text: L("Was mit jeder Version dazugekommen ist.")) { Button("Ansehen") { tells = true }.buttonStyle(SoftButtonStyle()) }
+        SettingsLink(title: L("Neuigkeiten"), text: L("Was mit jeder Version dazugekommen ist."), value: L("Ansehen")) { tells = true }
             .sheet(isPresented: $tells) { ChangelogSheet() }
     }
 

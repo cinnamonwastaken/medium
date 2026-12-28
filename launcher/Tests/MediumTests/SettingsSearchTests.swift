@@ -9,7 +9,7 @@ import Testing
         var there: Set<String> = []
         for f in ["Views/SettingsPages", "App/Accessible", "Views/CrashReportViews", "Views/UpdateViews"] {
             let text = try String(contentsOf: folder.appending(path: f + ".swift"), encoding: .utf8)
-            for m in text.matches(of: /Settings(?:Row|Toggle)\(title: (?:L\()?"([^"\\]+)"/) { there.insert(String(m.1)) }
+            for m in text.matches(of: /Settings(?:Row|Toggle|Choice|Link|Picker)\(title: (?:L\()?"([^"\\]+)"/) { there.insert(String(m.1)) }
         }
         #expect(there.count > 50)
         let source = try String(contentsOf: folder.appending(path: "Model/SettingsSearch.swift"), encoding: .utf8)

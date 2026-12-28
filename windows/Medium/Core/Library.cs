@@ -389,7 +389,10 @@ public sealed partial class Launcher
             while (true)
             {
                 await Task.Delay(2000, stop);
-                var alive = await Task.Run(() => Alive(g), stop);
+                bool alive;
+                // One look that fails must not leave the game "running" for good.
+                try { alive = await Task.Run(() => Alive(g), stop); }
+                catch (Exception e) when (e is not OperationCanceledException) { Log.Write("watch", e.Message); alive = false; }
                 stop.ThrowIfCancellationRequested();   // another game was started meanwhile
                 var now = Environment.TickCount64;
                 if (Starting && alive) { Trail.Add(Trail.Step.GameRuns); Timing.Runs(g.Id); Starting = false; looked = saved = now; Boost.Begin(); Changed?.Invoke(); }
@@ -397,7 +400,7 @@ public sealed partial class Launcher
                 // A PC that slept did not play: one look never counts for more than ten seconds.
                 else if (alive) { var more = Math.Min(now - looked, 10_000); played += TimeSpan.FromMilliseconds(more); ran += more; looked = now; }
                 // A game often starts more programs in its first half minute; later a look now and then is enough.
-                if (alive && (looks < 15 || looks % 15 == 0)) await Task.Run(() => Boost.Lift(g, Programs(g)), stop);
+                if (alive && (looks < 15 || looks % 15 == 0)) await Task.Run(() => { try { Boost.Lift(g, Programs(g)); } catch (Exception e) { Log.Write("boost", e.Message); } }, stop);
                 if (alive) looks++;
                 if (alive && now - saved > 300_000) Settle();   // a crash costs five minutes at most
                 missing = alive || Starting ? 0 : missing + 1; lost = missing > 0;
@@ -445,9 +448,14 @@ public sealed partial class Launcher
     {
         while (OperatingSystem.IsWindows())
         {
-            var ids = Library.Now.Games.Where(g => g is { Store: Store.Steam, Installed: true, SteamId: not null }).Select(g => g.SteamId!.Value).ToList();
-            var now = await Task.Run(() => SteamAlive() ? Open(new WindowsRegistry(), ids) : []);
-            if (!now.SetEquals(open)) { open = now; Seen?.Invoke(); }
+            try
+            {
+                var ids = Library.Now.Games.Where(g => g is { Store: Store.Steam, Installed: true, SteamId: not null }).Select(g => g.SteamId!.Value).ToList();
+                var now = await Task.Run(() => SteamAlive() ? Open(new WindowsRegistry(), ids) : []);
+                if (!now.SetEquals(open)) { open = now; Seen?.Invoke(); }
+            }
+            // One look that fails must not be the last one.
+            catch (Exception e) { Log.Write("follow", e.Message); }
             await Task.Delay(4000);
         }
     }
@@ -458,7 +466,7 @@ public sealed partial class Launcher
     private static bool SteamAlive()
     {
         if (!int.TryParse(new WindowsRegistry().Text("HKCU", @"Software\Valve\Steam\ActiveProcess", "pid"), out var pid) || pid == 0) return false;
-        try { using var p = Process.GetProcessById(pid); return p.ProcessName.Equals("steam", StringComparison.OrdinalIgnoreCase); } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return false; }
+        try { using var p = Process.GetProcessById(pid); return p.ProcessName.Equals("steam", StringComparison.OrdinalIgnoreCase); } catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { return false; }
     }
 
     /// <summary>The game's window comes to the front.</summary>
@@ -478,7 +486,7 @@ public sealed partial class Launcher
     private bool Alive(Game g)
     {
         if (!OperatingSystem.IsWindows()) return false;
-        if (g.Store == Store.Steam) return g.SteamId is { } steam && Noted(new WindowsRegistry(), steam);
+        if (g.Store == Store.Steam) return g.SteamId is { } steam && SteamAlive() && Noted(new WindowsRegistry(), steam);
         try { if (process is { HasExited: false }) return true; } catch (InvalidOperationException) { } catch (System.ComponentModel.Win32Exception) { }
         // While the program seen last still runs, there is no need to go through every process on the PC.
         if (seen is { } s && ReferenceEquals(s.Game, g) && Program(s.Id) == s.Path) return true;

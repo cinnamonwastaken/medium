@@ -33,6 +33,7 @@ public static partial class Program
         }
         // One installed Medium for all: an old exe opened again hands over to it.
         if (Setup.Begin(args)) return 0;
+        if (Setup.Asks) return Build().StartWithClassicDesktopLifetime(args);
         var arrived = Arrivals.TextOf(args);
         // One Medium at a time: a second start brings the first one to the front.
         Mutex? one = null; bool first;
@@ -99,6 +100,7 @@ public sealed class App : Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime d)
         {
+            if (Setup.Asks) { d.MainWindow = new SetupWindow(Setup.Installed()); base.OnFrameworkInitializationCompleted(); return; }
             Dispatcher.UIThread.UnhandledException += (_, e) => { Log.Write("window", e.Exception.ToString()); Reports.Tell(e.Exception); e.Handled = true; };
             var w = new MainWindow();
             d.MainWindow = w;

@@ -46,7 +46,7 @@ public sealed class Introduction : Dialog
         Background = new RadialGradientBrush { Center = new(0.2, 0.05, RelativeUnit.Relative), GradientOrigin = new(0.2, 0.05, RelativeUnit.Relative), RadiusX = new(1.15, RelativeUnit.Relative), RadiusY = new(1.2, RelativeUnit.Relative), GradientStops = { near, far } };
         line.Children.Add(new Border { Background = Kit.White(0.16), CornerRadius = new(1) }); line.Children.Add(fill);
         line.SizeChanged += (_, _) => fill.Width = Math.Max(0, line.Bounds.Width * shown);
-        later = Kit.Button(L("Alles überspringen", "Skip Everything"), null, Look.Bare, Ask, 13.5);
+        later = Kit.Button(L("Alles überspringen", "Skip Everything"), null, Look.Bare, Ask, 13.5); later.Margin = new(0, 0, -12, 0);
         back = Kit.Button(L("Zurück", "Back"), "chevron.left", Look.Bare, () => Go(-1), 13.5);
         head = new Grid { ColumnDefinitions = new("*,20,Auto"), Height = 36, Children = { line, later.With(x => Grid.SetColumn(x, 2)) } };
         right.HorizontalAlignment = HorizontalAlignment.Right;
@@ -177,8 +177,8 @@ public sealed class Introduction : Dialog
         if (behind.Children.Count > 0 && step == Step.Hello) { var low = behind.Opacity; Clock.Glide(0.5, t => { if (step == Step.Hello) behind.Opacity = low + (1 - low) * t; }); return; }
         if (step != Step.Hello) { var gone = behind.Children[0]; var was = behind.Opacity; Clock.Glide(0.35, t => { if (step != Step.Hello) behind.Opacity = was * (1 - t); }, () => { if (step != Step.Hello) behind.Children.Remove(gone); }); return; }
         var games = Library.Now.Games.Where(g => g.Installed).OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).Take(8).ToList();
-        if (games.Count == 0) return;
-        behind.Children.Add(new Passing(games)); Clock.Glide(1.6, t => { if (step == Step.Hello) behind.Opacity = t; });
+        // Nothing installed yet: Medium's own disc, as in the installer.
+        behind.Children.Add(games.Count == 0 ? new TurningDisc() : new Passing(games)); Clock.Glide(1.6, t => { if (step == Step.Hello) behind.Opacity = t; });
     }
     private void Foot()
     {
@@ -264,7 +264,7 @@ public sealed class Introduction : Dialog
     private readonly ReportChoice reports = new();
     private Control Reports()
     {
-        var page = reports.Choice(null, Foot); page.MaxWidth = 640; page.HorizontalAlignment = HorizontalAlignment.Left;
+        var page = reports.Choice(null, Foot); page.MaxWidth = 560; page.HorizontalAlignment = HorizontalAlignment.Left; page.MinWidth = 420;
         return Question(ReportChoice.Name, ReportChoice.Sentry, page, true);
     }
 
@@ -276,9 +276,9 @@ public sealed class Introduction : Dialog
         field.AttachedToVisualTree += (_, _) => Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (!MainWindow.Now.PadUsed && step == Step.Hello && !asking) field.Focus(); }, Avalonia.Threading.DispatcherPriority.Background);
         var under = new Border { Height = 1, Background = Kit.White(0.35) };
         var col = Kit.Col(8, Kit.T(L("Wie heißt du?", "What is your name?"), 18, FontWeight.Bold), field, under, Kit.T(L("Du kannst das Feld auch leer lassen. Dein Name bleibt auf diesem PC.", "You can leave this empty. Your name stays on this PC."), 12.5, FontWeight.Normal, 0.62, true));
-        col.Children.Add(Kit.T(L("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, melde es über die Flagge oben rechts. Ich sehe es mir so bald wie möglich an.", "Medium is still a beta. If something looks wrong or doesn’t work, report it with the flag at the top right. I’ll look at it as soon as I can."), 14, FontWeight.Normal, 0.72, true).Margin(0, 34, 0, 0));
+        col.Children.Add(Kit.T(L("Medium ist noch eine Beta. Wenn etwas nicht klappt, sag es mir über die Flagge oben rechts.", "Medium is still a beta. If something doesn’t work, tell me with the flag at the top right."), 14, FontWeight.Normal, 0.72, true).Margin(0, 34, 0, 0));
         col.MaxWidth = 440; col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 440;
-        var page = (Grid)Question("", L("Ein paar kurze Fragen, dann sucht Medium Spiele aus, die zu dir passen.", "A few short questions, then Medium picks games that suit you."), col);
+        var page = (Grid)Question("", L("Alle deine Spiele an einem Ort.\nEin paar kurze Fragen, dann findet Medium neue, die zu dir passen.", "All your games in one place.\nA few short questions, then Medium finds new ones that suit you."), col);
         page.Children[0] = new Welcome(L("Willkommen bei ", "Welcome to "), arrives ? this : null);
         return page;
     }
@@ -286,30 +286,30 @@ public sealed class Introduction : Dialog
     private Control Steam()
     {
         var lib = Library.Now;
-        var col = Kit.Col(4); col.MaxWidth = 520; col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 520;
-        col.Children.Add(Kit.T(L("Auf diesem PC gefunden", "Found on this PC"), 14, FontWeight.SemiBold, 0.65).Margin(0, 0, 0, 6));
+        var col = Kit.Col(0); col.MaxWidth = 520; col.HorizontalAlignment = HorizontalAlignment.Left; col.MinWidth = 520;
+        var found = new List<Control>();
         foreach (var s in new[] { Store.Steam, Store.Epic, Store.Gog, Store.Itch }.Concat(Enum.GetValues<Store>().Where(s => s > Store.Own).Where(s => lib.Games.Any(g => g.Store == s))))
         {
             var n = lib.Games.Count(g => g.Store == s && g.Installed);
-            var row = new Grid { ColumnDefinitions = new("*,Auto"), Height = 34, Opacity = n > 0 ? 1 : 0.5 };
+            var row = new Grid { ColumnDefinitions = new("*,Auto"), Height = 40, Margin = new(Panels.Inset, 0), Opacity = n > 0 ? 1 : 0.5 };
             row.Children.Add(Kit.T(s.Title(), 15, FontWeight.SemiBold));
             row.Children.Add(Kit.T(n > 0 ? n == 1 ? L("1 Spiel", "1 game") : L($"{n} Spiele", $"{n} games") : L("Nichts gefunden", "Nothing found"), 15, FontWeight.SemiBold).With(t => Grid.SetColumn(t, 1)));
-            col.Children.Add(row);
+            found.Add(row);
         }
+        col.Children.Add(Panels.Card(L("Auf diesem PC gefunden", "Found on This PC"), [.. found]));
         col.Children.Add(SteamAccount.SignedIn ? Kit.T(L($"Steam ist verbunden: {Settings.Now.SteamAccount}", $"Steam is connected: {Settings.Now.SteamAccount}"), 15, FontWeight.SemiBold).Margin(0, 22, 0, 0)
             : Kit.Button(L("Mit Steam verbinden", "Connect to Steam"), "qrcode", Look.Soft, () => MainWindow.Now.Show(new SteamSignIn { Closed = () => { if (step == Step.Steam && !over) Show(true, false); } }), 15).Margin(0, 22, 0, 0));
         return Question(L("Deine Spiele", "Your Games"), L("Mit Steam siehst du auch Spiele, die gerade nicht installiert sind. Ohne Passwort: Du bestätigst in der Steam-App.", "With Steam you also see games that are not installed right now. No password: you confirm in the Steam app."), col);
     }
 
     /// <summary>The same switches stand in Settings.</summary>
-    public static StackPanel Speed()
+    public static Control Speed()
     {
         var s = Settings.Now;
-        return Kit.Col(20,
-            Kit.Line(L("Spiele bevorzugen", "Put games first"), L("Das Spiel bekommt Vorrang vor anderen Programmen, Medium selbst hält sich zurück.", "The game goes before other programs, and Medium itself steps back."), Kit.Switch(s.Favor, on => { s.Favor = on; Settings.Save(false); })),
-            Kit.Line(L("Schnellster Energieplan", "Fastest power plan"), L("Windows schaltet beim Spielen auf „Höchstleistung“ und danach wieder zurück. Braucht mehr Strom, nur am Netzteil.", "Windows switches to “High performance” while you play and back afterwards. Uses more power, only when plugged in."), Kit.Switch(s.FastPlan, on => { s.FastPlan = on; Settings.Save(false); })),
-            Kit.Line(L("Steam bereithalten", "Keep Steam ready"), L("Medium startet Steam leise im Hintergrund, damit ein Spiel nicht darauf warten muss.", "Medium starts Steam quietly in the background, so a game does not have to wait for it."),
-                Kit.Choice<SteamHead>([(SteamHead.Never, L("Nie", "Never")), (SteamHead.Page, L("Auf der Spielseite", "On a game’s page")), (SteamHead.Start, L("Mit Medium", "With Medium"))], s.SteamHead, v => { s.SteamHead = v; Settings.Save(false); if (v == SteamHead.Start) Boost.WarmSteam(); })));
+        return Panels.Card(null,
+            Panels.Toggle(L("Spiele bevorzugen", "Put games first"), s.Favor, on => { s.Favor = on; Settings.Save(false); }, L("Das Spiel bekommt Vorrang vor anderen Programmen, Medium selbst hält sich zurück.", "The game goes before other programs, and Medium itself steps back.")),
+            Panels.Toggle(L("Schnellster Energieplan", "Fastest power plan"), s.FastPlan, on => { s.FastPlan = on; Settings.Save(false); }, L("Windows schaltet beim Spielen auf „Höchstleistung“ und danach wieder zurück. Braucht mehr Strom, nur am Netzteil.", "Windows switches to “High performance” while you play and back afterwards. Uses more power, only when plugged in.")),
+            Panels.Choice<SteamHead>(L("Steam bereithalten", "Keep Steam ready"), [(SteamHead.Never, L("Nie", "Never")), (SteamHead.Page, L("Auf der Spielseite", "On a game’s page")), (SteamHead.Start, L("Mit Medium", "With Medium"))], s.SteamHead, v => { s.SteamHead = v; Settings.Save(false); if (v == SteamHead.Start) Boost.WarmSteam(); }, L("Medium startet Steam leise im Hintergrund, damit ein Spiel nicht darauf warten muss.", "Medium starts Steam quietly in the background, so a game does not have to wait for it.")));
     }
 
     /// <summary>The games are dealt out from the middle, one after the other.</summary>

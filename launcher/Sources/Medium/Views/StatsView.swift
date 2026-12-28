@@ -9,14 +9,12 @@ struct StatsPage: View {
     @State private var showsYear = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 34) {
+        VStack(alignment: .leading, spacing: 24) {
             if let stats {
-                if stats.minutes > 0 { total(stats) } else { empty }
+                if stats.minutes > 0 { total(stats).padding(.horizontal, SettingsStyle.gap + SettingsStyle.inset) } else { SettingsCard { empty.inRow() } }
                 PlayedLately(title: L("Diese Woche"))
                 if let review, review.top.count >= 3 {
-                    SetupRow(title: L("Dein Rückblick auf \(String(review.year))"), text: L("Deine meistgespielten Spiele als Bild zum Teilen.")) {
-                        Button("Ansehen", icon: "photo") { showsYear = true }.buttonStyle(SoftButtonStyle())
-                    }
+                    SettingsCard { SettingsLink(title: L("Dein Rückblick auf \(String(review.year))"), text: L("Deine meistgespielten Spiele als Bild zum Teilen."), value: L("Ansehen")) { showsYear = true } }
                 }
                 if let most = stats.played.first?.minutes {
                     part(L("Meistgespielt"), spacing: 4) {
@@ -41,6 +39,7 @@ struct StatsPage: View {
                 if stats.minutes > 0 {
                     Text("Die Zeiten kommen von Steam. Bei anderen Spielen zählt Medium selbst mit, seit Dezember 2026.")
                         .font(.ui(.callout)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, SettingsStyle.gap + SettingsStyle.inset)
                 }
             }
         }
@@ -87,17 +86,14 @@ struct StatsPage: View {
     }
 
     private func unplayed(_ games: [CatalogEntry]) -> some View {
-        SetupRow(title: games.count == 1 ? L("Ein Spiel hast du noch nie gestartet") : L("\(games.count) Spiele hast du noch nie gestartet"),
-                 text: L("Vielleicht ist heute eines davon dran.")) {
-            Button("Zufälliges Spiel öffnen") { if let e = games.randomElement() { nav.open(e) } }.buttonStyle(SoftButtonStyle())
+        SettingsCard {
+            SettingsLink(title: games.count == 1 ? L("Ein Spiel hast du noch nie gestartet") : L("\(games.count) Spiele hast du noch nie gestartet"),
+                         text: L("Vielleicht ist heute eines davon dran."), value: L("Zufälliges Spiel öffnen")) { if let e = games.randomElement() { nav.open(e) } }
         }
     }
 
     private func part<C: View>(_ title: String, spacing: CGFloat, @ViewBuilder _ rows: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.ui(17, .bold)).accessibilityAddTraits(.isHeader)
-            VStack(alignment: .leading, spacing: spacing) { rows() }
-        }
+        SettingsCard(title) { VStack(alignment: .leading, spacing: spacing) { rows() }.inRow() }
     }
 }
 

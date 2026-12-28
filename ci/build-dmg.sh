@@ -22,7 +22,7 @@ cat > "$STAGE/Read Me First.txt" <<'NOTE'
 Medium: Windows games on Apple silicon Macs
 Needs macOS 27 or later and an Apple silicon Mac (M1 or later).
 
-1. Drag Medium onto Applications.
+1. Drag Medium onto Applications. Or just open it: it offers to move there by itself.
 2. Open Medium. macOS warns that it couldn't check the app for malware. That is not a virus alert: it appears for
    every app whose maker hasn't paid for Apple's check, and Medium is a free hobby project. Click Done, not Move to Trash.
 3. Open System Settings > Privacy & Security, scroll down and click Open Anyway next to Medium.
@@ -32,7 +32,7 @@ Needs macOS 27 or later and an Apple silicon Mac (M1 or later).
 
 ---
 
-1. Medium auf Programme ziehen.
+1. Medium auf Programme ziehen. Oder einfach öffnen: Es bietet an, selbst dorthin umzuziehen.
 2. Medium öffnen. macOS warnt, dass es die App nicht auf Schadsoftware prüfen konnte. Das ist kein Virenfund: Die Meldung
    kommt bei jeder App, für die Apples Prüfung nicht bezahlt wurde, und Medium ist ein kostenloses Hobbyprojekt.
    Fertig klicken, nicht "In den Papierkorb legen".
@@ -41,6 +41,17 @@ Needs macOS 27 or later and an Apple silicon Mac (M1 or later).
    Öffne Medium nur, wenn du es von github.com/cinnamonwastaken/medium hast. Dort steht auch der ganze Code.
 4. Der Willkommensbildschirm führt durch die Steam-Anmeldung und installiert, was Spiele brauchen.
 NOTE
-rm -f "$OUT/Medium.dmg"
-hdiutil create -quiet -volname Medium -srcfolder "$STAGE" -format ULFO "$OUT/Medium.dmg"
+# The window: Medium's own picture, big icons in their places. Finder reads it from .DS_Store, which ci/dmg/layout.py writes.
+WORK="$(mktemp -d)"
+trap 'hdiutil detach -quiet "$WORK/image" 2>/dev/null || true; rm -rf "$STAGE" "$WORK"' EXIT
+swiftc -O "$ROOT/ci/dmg/background.swift" -o "$WORK/background" && clang "$ROOT/ci/dmg/alias.c" -framework CoreServices -o "$WORK/alias"
+mkdir -p "$STAGE/.background" "$WORK/image"
+"$WORK/background" "$STAGE/.background/background.tiff" "$ROOT/launcher/Resources/Fonts"
+hdiutil create -quiet -volname Medium -srcfolder "$STAGE" -fs HFS+ -format UDRW "$WORK/open.dmg"
+hdiutil attach -quiet -nobrowse -noautoopen -mountpoint "$WORK/image" "$WORK/open.dmg"
+"$WORK/alias" "$WORK/image/.background/background.tiff" > "$WORK/picture.alias"
+python3 -I "$ROOT/ci/dmg/layout.py" "$WORK/picture.alias" "$WORK/image/.DS_Store"
+codesign --verify --strict "$WORK/image/Medium.app"
+hdiutil detach -quiet "$WORK/image"
+hdiutil convert -quiet "$WORK/open.dmg" -format ULFO -ov -o "$OUT/Medium.dmg"
 echo "built $OUT/Medium.dmg ($(du -h "$OUT/Medium.dmg" | cut -f1))"

@@ -175,6 +175,17 @@ public sealed class ShopPage : Page
     private async void Fill()
     {
         var mine = ++asked;
+        try { await Fill(mine); }
+        // Whatever goes wrong, the page never stays with the places of games that will not come.
+        catch (Exception e)
+        {
+            Log.Write("shop", e.ToString()); Reports.Tell(e);
+            if (mine != asked) return;
+            filled = default; Clear(); body.Children.Add(Note(L("Die Shops antworten gerade nicht.", "The stores are not answering right now.")));
+        }
+    }
+    private async Task Fill(int mine)
+    {
         filled = DateTime.UtcNow; filledFor = Who();
         var wait = Ghosts(!Finds);
         // Another filter: the games from before stay, dimmed, until the new ones are here.

@@ -82,8 +82,8 @@ struct AccessibilitySettings: View {
     @AppStorage(Preferences.Key.lessMotion) private var less = false
 
     var body: some View {
-        SettingsCard {
-            SettingsRow(title: L("Textgröße")) { ChoiceChips(selection: $size, choices: Accessible.TextSize.allCases.map { ($0, $0.title) }) }
+        SettingsCard(L("Bedienungshilfen")) {
+            SettingsChoice(title: L("Textgröße"), selection: $size, choices: Accessible.TextSize.allCases.map { ($0, $0.title) })
             SettingsToggle(title: L("Fetter Text"), isOn: $bold)
             SettingsToggle(title: L("Mehr Kontrast"), text: L("Hellere Schrift auf dunklerem Hintergrund."), isOn: $contrast)
             SettingsToggle(title: L("Weniger Bewegung"), text: L("Seiten blenden nur über, Discs und Hintergrund stehen still."), isOn: $less)

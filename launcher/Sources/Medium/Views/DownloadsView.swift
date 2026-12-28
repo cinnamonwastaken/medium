@@ -264,12 +264,28 @@ struct PageHeader<Trailing: View>: View {
 struct SoftButtonStyle: ButtonStyle {
     /// As wide as there is room, higher for it.
     var wide = false
+    var opensMenu = false
+    /// Several beside each other in a panel: words alone.
+    var beside = false
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.inPanel) private var inPanel
     @State private var hovering = false
 
     func makeBody(configuration: Configuration) -> some View {
+        if inPanel, !wide {
+            HStack(spacing: 10) { configuration.label.font(.ui(15, .medium)).lineLimit(1).fixedSize(); if !beside { RowArrow(turned: opensMenu) } }
+                .foregroundStyle(.white.opacity(configuration.isPressed || hovering ? 1 : beside ? 0.82 : 0.6))
+                .padding(.vertical, 6).padding(.leading, 10)
+                .contentShape(Rectangle()).keyStop(corner: 9, look: .soft)
+                .opacity(isEnabled ? 1 : 0.4)
+                .onPointer { hovering = $0 }
+                .animation(.smooth(duration: 0.15), value: hovering)
+        } else { capsule(configuration) }
+    }
+
+    private func capsule(_ configuration: Configuration) -> some View {
         configuration.label
-            .font(.ui(13.5, .semibold))
+            .font(.ui(wide ? 15 : 13.5, .semibold))
             .lineLimit(1).fixedSize()
             .foregroundStyle(configuration.role == .destructive ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
             .padding(.horizontal, 16).frame(maxWidth: wide ? .infinity : nil, minHeight: wide ? 40 : 32)

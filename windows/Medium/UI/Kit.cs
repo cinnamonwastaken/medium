@@ -103,9 +103,9 @@ public static class Kit
     /// <summary>Words left, a control right.</summary>
     public static Control Line(string title, string? detail, Control right) => LineOf(title, detail is null ? null : T(detail, 12.5, FontWeight.Normal, 0.62, true), right);
     /// <summary>`detail` may change its words later.</summary>
-    public static Control LineOf(string title, TextBlock? detail, Control right, Func<Control, Control>? around = null)
+    public static Control LineOf(string title, TextBlock? detail, Control right, Func<Control, Control>? around = null, string? found = null)
     {
-        var g = new TwoSides { MinHeight = 46, Title = title, Detail = detail?.Text };
+        var g = new TwoSides { MinHeight = 46, Title = title, Detail = found ?? detail?.Text };
         if (detail is not null)   // an empty line takes no room
         {
             void Fit() => detail.IsVisible = detail.Text is { Length: > 0 };
@@ -243,7 +243,7 @@ public sealed class TwoSides : Panel
         double w = right.DesiredSize.Width, h = right.DesiredSize.Height;
         if (stacked) { words.Arrange(new(0, 0, s.Width, words.DesiredSize.Height)); right.Arrange(new(0, s.Height - h, w, h)); }
         else { words.Arrange(new(0, 0, s.Width - w, s.Height)); right.Arrange(new(s.Width - w, (s.Height - h) / 2, w, h)); }
-        if (Children.Count > 2) Children[2].Arrange(new Rect(s).Inflate(new Thickness(14, 5)));
+        if (Children.Count > 2) Children[2].Arrange(new Rect(s).Inflate(new Thickness(14, 0)));
         return s;
     }
 }
@@ -577,6 +577,8 @@ public sealed class Scroller : ScrollViewer
     }
     /// <summary>In a pop-up there is no bar to stay clear of: it fades at an end only while something goes on there, and the first and the last line stand clear.</summary>
     public bool InCard { get; init; }
+    /// <summary>Fades at the bottom too, for a page that ends above something.</summary>
+    public bool FootFades { get; init; }
     private void MeltInCard()
     {
         double Step(double more) => Math.Clamp(Math.Round(more / 6) * 6, 0, 36);
@@ -593,7 +595,7 @@ public sealed class Scroller : ScrollViewer
     {
         if (Sideways) return;
         if (InCard) { MeltInCard(); return; }
-        var foot = MainWindow.Now?.BigPicture == true && Offset.Y < Most - 2;
+        var foot = (FootFades || MainWindow.Now?.BigPicture == true) && Offset.Y < Most - 2;
         if (Offset.Y < 2 && !foot || Bounds.Height < 200) { OpacityMask = null; return; }
         var now = (Offset.Y < 2, foot, Bounds.Height);
         if (OpacityMask is not null && now == melted) return;   // the same again: no new layer for every step

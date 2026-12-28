@@ -51,14 +51,11 @@ struct TasteQuestions: View {
     @State private var update: Task<Void, Never>?
     /// One kind of tags at a time.
     @State private var group = TasteTag.groups[0].id
-    /// The question whose answers show.
-    @State private var open: String?
-    @Environment(\.lessMotion) private var reduceMotion
 
     var body: some View {
         @Bindable var store = store
-        VStack(alignment: .leading, spacing: 0) {
-        SettingsCard {
+        VStack(alignment: .leading, spacing: 24) {
+        SettingsCard(L("Dein Geschmack")) {
             SettingsRow(title: L("Dein Name")) {
                 TextField("Dein Name", text: $store.taste.name, prompt: Text("Freiwillig"))
                     .textFieldStyle(.plain).labelsHidden().font(.ui(15)).multilineTextAlignment(.trailing).frame(maxWidth: 260)
@@ -85,10 +82,9 @@ struct TasteQuestions: View {
         }
         if !store.taste.unwanted.isEmpty {
             let n = store.taste.unwanted.count
-            SetupRow(title: n == 1 ? L("Ein Spiel schlägt Medium nicht mehr vor") : L("\(n) Spiele schlägt Medium nicht mehr vor"), text: L("Du hast sie weggeschickt.")) {
-                Button("Wieder vorschlagen") { store.taste.unwanted = [] }.buttonStyle(SoftButtonStyle())
+            SettingsCard {
+                SettingsLink(title: n == 1 ? L("Ein Spiel schlägt Medium nicht mehr vor") : L("\(n) Spiele schlägt Medium nicht mehr vor"), text: L("Du hast sie weggeschickt."), value: L("Wieder vorschlagen")) { store.taste.unwanted = [] }
             }
-            .padding(.top, 24)
         }
         }
         .onChange(of: store.taste) { old, new in
@@ -113,44 +109,7 @@ struct TasteQuestions: View {
     }
 
     private func question<A: View>(_ title: String, _ now: [String], @ViewBuilder _ answers: () -> A) -> some View {
-        TasteRow(title: title, now: now, isOpen: open == title) {
-            Haptics.tick()
-            withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { open = open == title ? nil : title }
-        } answers: { answers() }
-    }
-}
-
-/// The question and what was answered, on one line. A click shows the answers to choose from below it.
-private struct TasteRow<Answers: View>: View {
-    var title: String
-    var now: [String]
-    var isOpen: Bool
-    var toggle: () -> Void
-    @ViewBuilder var answers: Answers
-    @State private var hovering = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Button(action: toggle) {
-                HStack(spacing: 12) {
-                    Text(title).font(.ui(15, .semibold))
-                    Spacer(minLength: 24)
-                    Text(now.isEmpty ? L("Noch offen") : now.prefix(3).joined(separator: ", ") + (now.count > 3 ? " +\(now.count - 3)" : ""))
-                        .font(.ui(15)).foregroundStyle(.white.opacity(now.isEmpty ? 0.45 : 0.75)).lineLimit(1)
-                        .opacity(isOpen ? 0 : 1)
-                    Icon("chevron.right").font(.system(size: 13)).rotationEffect(.degrees(isOpen ? 90 : 0)).opacity(hovering || isOpen ? 1 : 0.6)
-                }
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .contentShape(Rectangle())
-                .keyStop(corner: 10)
-                .padding(.horizontal, -12).padding(.vertical, -7)
-            }
-            .buttonStyle(.plain).focusable(false)
-            .onPointer { hovering = $0 }
-            .accessibilityLabel(title)
-            .accessibilityValue(now.joined(separator: ", "))
-            if isOpen { answers.frame(maxWidth: .infinity, alignment: .leading).transition(.opacity) }
-        }
+        SettingsFold(title: title, value: now.isEmpty ? L("Noch offen") : now.prefix(3).joined(separator: ", ") + (now.count > 3 ? " +\(now.count - 3)" : "")) { answers() }
     }
 }
 

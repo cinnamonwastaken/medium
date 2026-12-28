@@ -25,6 +25,7 @@ extension EnvironmentValues {
     static func now(_ store: LibraryStore, _ nav: Navigation) {
         guard !done, !nav.showsPage, !store.anyGameRunning, let game = store.games.first(where: { store.lock(store.entry($0)) == nil }) else { return }
         done = true
+        SmallDisc.prepare()
         let page = GameDetailView(gameID: game.id).environment(\.isRehearsal, true)
             .environment(store).environment(nav).environment(WindowBackdrop()).font(.ui(.body)).preferredColorScheme(.dark)
         let host = NSHostingView(rootView: page)

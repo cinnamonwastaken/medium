@@ -18,7 +18,7 @@ struct SettingEntry: Identifiable, Hashable, Sendable {
     static func all(_ store: LibraryStore?) -> [SettingEntry] {
         func r(_ p: SettingsPage, _ title: String, _ also: String..., rare: Bool = false) -> SettingEntry { SettingEntry(page: p, row: title, title: title, also: also, isRare: rare) }
         let rosetta = store?.usesRosetta ?? true, trackpad = store == nil || TrackpadHardware.isPresent, junior = store?.family.isOn ?? false
-        var out = SettingsPage.allCases.filter { $0.topic == $0 }.map { SettingEntry(page: $0, title: $0.title, also: LibraryStore.settingsWords[$0.rawValue] ?? []) }
+        var out = SettingsPage.allCases.map { SettingEntry(page: $0, title: $0.title, also: LibraryStore.settingsWords[$0.rawValue] ?? []) }
         out += [
             r(.performance, L("Bildrate begrenzen"), "FPS", "Frame rate", "Framerate", "Limit"),
             r(.performance, L("Am Akku sparsamer spielen"), "Batterie", "Battery", "Energie", "Energy", "Strom", "Power"),
@@ -76,7 +76,9 @@ struct SettingEntry: Identifiable, Hashable, Sendable {
 
     /// Rows that come and go with the state of things: found by their page.
     static let passing: Set<String> = ["Eigenes Bild", "Eigene Laufzeit", "Schlüssel", "Steam-ID", "Deine Anmeldung ist abgelaufen", "Steam für Windows ist offen",
-                                       "Spiele laufen mit", "Linux-VM", "x86-Speicherordnung", "Zufällige Nummer", "Sticks neu einmessen", "Home-Taste", "Tasten belegen"]
+                                       "Spiele laufen mit", "Linux-VM", "x86-Speicherordnung", "Zufällige Nummer", "Sticks neu einmessen", "Home-Taste", "Tasten belegen",
+                                       // Pages of their own, which are found by their names.
+                                       "Controller und Handy", "Trackpad", "Statistik", "Medium Mini", "Hilfe", "Speicher"]
 
     static func index(_ store: LibraryStore) -> SearchIndex<SettingEntry> { SearchIndex(all(store).map { .init(item: $0, title: $0.title, also: $0.also) }) }
 }

@@ -2,6 +2,15 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.16.0 (2026-12-29)
+
+- **Settings, tidied up**: Every page now has the same calm panels, with everything on one line and in one column. What belongs together stands together, and there is a line below that explains what you point at.
+- **An installer of its own**: Medium now installs itself in a window of its own. On the Mac you can also just open it from the disk image, and it moves into Applications.
+- **A nicer welcome**: The first page has more room, fewer words and Medium’s own disc.
+- **The question about reports is shorter**: Four lines instead of a wall of text, the details one press away.
+- **“Don’t Allow” now means all of it** (Windows): Reports about speed stayed on when you said no in Settings or in the pop-up. Now every kind is off.
+- **Games no longer seem to run forever** (Windows): When Steam crashed, a game could stay marked as running until the next start. The shop no longer stays empty after an error either.
+
 ## 1.15.1 (2026-12-28)
 
 - **Paying with PayPal**: The shop window went dark when PayPal asked you to authorize the payment. PayPal’s own window now opens inside Medium, and closing it brings you back to the checkout. _Thanks to everyone who reported this._

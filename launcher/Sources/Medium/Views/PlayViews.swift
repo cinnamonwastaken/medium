@@ -211,7 +211,7 @@ struct ControllerList: View {
     var body: some View {
         Group {
             if monitor.pads.isEmpty {
-                Text("Kein Controller verbunden").foregroundStyle(QuietStyle())
+                Text("Kein Controller verbunden").font(.ui(15)).foregroundStyle(QuietStyle()).inRow()
             }
             ForEach(monitor.pads) { pad in
                 SettingsRow(title: pad.name) {
@@ -248,6 +248,7 @@ struct PadMapSheet: View {
                         Spacer(minLength: 16)
                         MenuChoice(title: b.title(style), selection: $map[b], choices: PadButton.allCases.map { ($0, $0.title(style)) })
                     }
+                    .frame(height: 42)
                 }
             }
         } footer: {

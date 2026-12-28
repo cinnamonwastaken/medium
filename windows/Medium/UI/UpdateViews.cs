@@ -196,11 +196,19 @@ public sealed class ReportChoice
     /// <summary>What holds whatever is chosen. The same words stand in CrashReportViews.swift, android's ReportViews.kt and PRIVACY.md.</summary>
     private static (string Icon, string Text)[] Facts =>
     [
-        ("lock.fill", L("Nie dein Name, Konto, Passwörter oder Dateien. Eine zufällige Nummer zeigt, welche Berichte zusammengehören.", "Never your name, account, passwords or files. A random number shows which reports belong together.")),
-        ("globe", L("Liegt bei Sentry in der EU, höchstens 90 Tage. Die Überschrift (der Fehler oder deine Worte) geht auch in einen privaten Kanal bei Discord in den USA und bleibt dort, bis sie gelöscht wird. Nur der Entwickler liest mit.", "Kept at Sentry in the EU for 90 days at most. The title (the error or your words) also goes to a private channel at Discord in the USA and stays until deleted. Only the developer reads them.")),
-        ("arrow.counterclockwise", L("Du kannst es jederzeit unter Einstellungen → Datenschutz ändern.", "You can change it under Settings → Privacy at any time.")),
+        ("lock.fill", L("Kein Name, kein Konto, keine Passwörter, keine Dateien", "No name, no account, no passwords, no files")),
+        ("globe", L("Bei Sentry in der EU, nach 90 Tagen gelöscht", "Kept at Sentry in the EU, deleted after 90 days")),
+        ("person", L("Nur der Entwickler liest sie", "Only the developer reads them")),
+        ("arrow.counterclockwise", L("Jederzeit zu ändern unter Einstellungen → Datenschutz", "Change it any time under Settings → Privacy")),
     ];
-    public const double Width = 640;
+    /// <summary>The rest, one press further.</summary>
+    private static string[] More =>
+    [
+        L("Die Überschrift eines Berichts (der Fehler oder deine Worte) geht auch in einen privaten Kanal bei Discord in den USA und bleibt dort, bis sie gelöscht wird.", "The title of a report (the error or your words) also goes to a private channel at Discord in the USA and stays there until it is deleted."),
+        L("Eine zufällige Nummer zeigt, welche Berichte zusammengehören.", "A random number shows which reports belong together."),
+        L("Beim Senden sieht Sentry technisch bedingt deine IP-Adresse. Sie steht nicht im Bericht.", "For technical reasons, Sentry sees your IP address while sending. It is not in the report."),
+    ];
+    public const double Width = 560;
     public static string Name => L("Darf Medium Fehlerberichte senden?", "May Medium send error reports?");
     public static string Sentry => L("Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet.", "They help the developer fix what breaks.\nNothing is sent without your consent.");
     private (bool, bool, bool, bool, bool) Now => (Crashes, Problems, Names, Number, Speed);
@@ -213,7 +221,7 @@ public sealed class ReportChoice
         if (!changes) Set(false);
         var before = Now;
         var title = Kit.Title(Name, 30); title.TextWrapping = TextWrapping.Wrap; title.TextAlignment = TextAlignment.Center; title.Margin = new(0, 16, 0, 0);
-        var words = Kit.T(Sentry, 15, FontWeight.Normal, 0.75, true); words.TextAlignment = TextAlignment.Center; words.Margin = new(0, 6, 0, 16);
+        var words = Kit.T(Sentry, 15, FontWeight.Normal, 0.75, true); words.TextAlignment = TextAlignment.Center; words.Margin = new(0, 6, 0, 20);
         var page = Kit.Col(0, new LinkPicture(60, true) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 4, 0, 0) }, title, words);
         var some = Kit.Button(L("Auswahl erlauben", "Allow Selection"), null, Look.White, () => answer(null), 13.5); some.Height = 40; some.HorizontalAlignment = HorizontalAlignment.Right;
         var save = Kit.Button(L("Sichern", "Save"), null, Look.White, () => answer(null), 13.5); save.Height = 40; save.HorizontalAlignment = HorizontalAlignment.Right;
@@ -225,35 +233,29 @@ public sealed class ReportChoice
         page.Children.Add(last);
         return page;
     }
-    private static Tap Policy { get { var b = Kit.Button(L("Datenschutz bei Sentry", "Sentry’s Privacy Policy"), null, Look.Soft, () => Opener.Open("https://sentry.io/privacy/"), 14); b.HorizontalAlignment = HorizontalAlignment.Left; return b; } }
     /// <summary>For the introduction and the pop-up. Without `answer` the two buttons only turn the switches.</summary>
     public Control Choice(Action<bool>? answer = null, Action? changed = null)
     {
-        var col = Kit.Col(12); var rows = new Panel(); var example = new Panel { IsVisible = false }; Tap? shows = null;
-        void Turn(Action? then) { then?.Invoke(); if (example.IsVisible) Example(); }
-        void Fill() { rows.Children.Clear(); rows.Children.Add(Rows(() => Turn(changed)).With(r => r.Spacing = 7)); }
+        var rows = new Panel(); var example = new Panel();
+        void Turn() { changed?.Invoke(); if (example.Children.Count > 0) Example(); }
+        void Fill() { rows.Children.Clear(); rows.Children.Add(Rows(Turn)); }
         void Example()
         {
             example.Children.Clear();
-            var box = new Border { Background = new SolidColorBrush(Color.FromArgb(71, 0, 0, 0)), CornerRadius = new(18), Child = new ScrollViewer { MaxHeight = 260, Content = Lines(Medium.Reports.Example(Crashes, Problems, Names, Number, Speed)).Margin(18, 16, 18, 16) } };
-            example.Children.Add(Kit.Col(12, Kit.T(L("Das ist alles, was beim Entwickler ankommt, hier von deinem PC. Nur was passiert ist, ist ausgedacht.", "This is all the developer receives, here from your PC. Only what happened is made up."), 13.5, FontWeight.Normal, 0.7, true), box,
-                Kit.T(L("Beim Senden sieht Sentry technisch bedingt deine IP-Adresse. Sie steht nicht im Bericht.", "For technical reasons, Sentry sees your IP address while sending. It is not in the report."), 13.5, FontWeight.Normal, 0.7, true)));
+            example.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(71, 0, 0, 0)), CornerRadius = new(Panels.Corner - Panels.Gap), Margin = new(0, 0, 0, 4), Child = new ScrollViewer { MaxHeight = 230, Content = Lines(Medium.Reports.Example(Crashes, Problems, Names, Number, Speed)).Margin(16, 14, 16, 14) } });
         }
         // Yes is the white one (owner's wish); no is as large, beside it, and just as quick.
-        Tap Both(string name, bool all) { var b = Kit.Button(name, null, all ? Look.White : Look.Soft, () => { if (answer is not null) answer(all); else { Set(all); Fill(); Turn(changed); } }, 14); b.Height = 42; b.HorizontalAlignment = HorizontalAlignment.Stretch; return b; }
+        Tap Both(string name, bool all) { var b = Kit.Button(name, null, all ? Look.White : Look.Soft, () => { if (answer is not null) answer(all); else { Set(all); Fill(); Turn(); } }, 14); b.Height = 44; b.HorizontalAlignment = HorizontalAlignment.Stretch; return b; }
         var yes = Both(L("Alles erlauben", "Allow All"), true); var no = Both(L("Nicht erlauben", "Don’t Allow"), false); Grid.SetColumn(no, 2);
-        col.Children.Add(new Grid { ColumnDefinitions = new("*,12,*"), Children = { yes, no } });
-        col.Children.Add(Kit.T(L("Oder wähle selbst", "Or choose yourself"), 17, FontWeight.SemiBold).Margin(0, 8, 0, 0));
-        Fill(); col.Children.Add(rows);
-        col.Children.Add(Kit.Col(10, [.. Facts.Select(f =>
-        {
-            var g = new Grid { ColumnDefinitions = new("30,*") }; var t = Kit.T(f.Text, 13.5, FontWeight.Normal, 0.7, true); Grid.SetColumn(t, 1);
-            g.Children.Add(new Icon(f.Icon, 18) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top }); g.Children.Add(t); return (Control)g;
-        })]).Margin(0, 6, 0, 0));
-        var look = new Panel(); var policy = Policy; policy.Height = 40; col.Children.Add(Kit.Row(10, look, policy)); col.Children.Add(example);
-        void Name() { look.Children.Clear(); shows = Kit.Button(example.IsVisible ? L("Beispiel ausblenden", "Hide the Example") : L("So sieht ein Bericht aus", "What a Report Looks Like"), null, Look.Soft, () => { example.IsVisible = !example.IsVisible; if (example.IsVisible) Example(); Name(); }, 14); shows.Height = 40; look.Children.Add(shows); }
-        Name();
-        return col;
+        TextBlock Quiet(string t) => Kit.T(t, 13.5, FontWeight.Normal, 0.72, true);
+        Fill();
+        return Kit.Col(18,
+            Panels.Card(null, [.. Facts.Select(f => (Control)Kit.Row(14, new Icon(f.Icon, 19), Kit.T(f.Text, 14.5)).With(r => { r.Height = 38; r.Margin = new(Panels.Inset, 0); }))]),
+            new Grid { ColumnDefinitions = new("*,12,*"), Children = { yes, no } },
+            Panels.Card(null,
+                Panels.Fold(L("Selbst auswählen", "Choose yourself"), "", () => rows),
+                Panels.Fold(L("So sieht ein Bericht aus", "What a report looks like"), "", () => { Example(); return Kit.Col(10, Quiet(L("Das ist alles, was ankommt. Nur was passiert ist, ist ausgedacht.", "This is everything that arrives. Only what happened is made up.")).With(t => t.Margin = new(Panels.Inset, 0)), example); }),
+                Panels.Fold(L("Wohin ein Bericht geht", "Where a report goes"), "", () => Panels.In(Kit.Col(10, [.. More.Select(Quiet), Kit.Button(L("Datenschutz bei Sentry", "Sentry’s Privacy Policy"), null, Look.Soft, () => Opener.Open("https://sentry.io/privacy/"), 13)]), 0, 12))));
     }
     /// <summary>Everything in one report, line by line.</summary>
     public static StackPanel Lines(Draft d) => Kit.Col(9, [.. d.Lines().Select(l =>
@@ -278,11 +280,13 @@ public sealed class ReportChoice
     private StackPanel Rows(Action? changed = null)
     {
         void Now() { Number = Crashes || Problems || Speed; changed?.Invoke(); }
-        return Kit.Col(10,
-            Kit.Line(L("Abstürze und Fehler", "Crashes and errors"), L("Was scheiterte, wo und auf welchem PC, mit Strom und Bildschirmen.", "What failed, where and on which PC, with power and displays."), Kit.Switch(Crashes || Problems, on => { Crashes = Problems = on; Now(); })),
-            Kit.Line(L("Leistung", "Performance"), L("Wie lange Öffnen, Spielstart und Seiten dauern.", "How long opening, starting a game and pages take."), Kit.Switch(Speed, on => { Speed = on; Now(); })),
-            Kit.Line(L("Name des Spiels", "Name of the game"), L("Nur bei Spielen von Steam.", "Only for games from Steam."), Kit.Switch(Names, on => { Names = on; Now(); })));
+        return Kit.Col(0,
+            Panels.Toggle(L("Abstürze und Fehler", "Crashes and errors"), Crashes || Problems, on => { Crashes = Problems = on; Now(); }, L("Was scheiterte, wo und auf welchem PC, mit Strom und Bildschirmen.", "What failed, where and on which PC, with power and displays.")),
+            Panels.Toggle(L("Leistung", "Performance"), Speed, on => { Speed = on; Now(); }, L("Wie lange Öffnen, Spielstart und Seiten dauern.", "How long opening, starting a game and pages take.")),
+            Panels.Toggle(L("Name des Spiels", "Name of the game"), Names, on => { Names = on; Now(); }, L("Nur bei Spielen von Steam.", "Only for games from Steam.")));
     }
+    /// <summary>A no is a no to every kind.</summary>
+    public void Nothing() => Set(false);
     public ReportChoice All() { Crashes = Problems = Names = Number = Speed = true; return this; }
     public void Save(bool answered = true)
     {
@@ -295,7 +299,7 @@ public sealed class ReportChoice
 public sealed class LinkPicture : StackPanel
 {
     private readonly TranslateTransform way = new();
-    private readonly Icon arrow; private readonly double size;
+    private readonly Avalonia.Controls.Shapes.Path arrow; private readonly double size;
     public LinkPicture(double size, bool named = false)
     {
         this.size = size; Orientation = Orientation.Horizontal; Spacing = size * 0.62;
@@ -307,7 +311,10 @@ public sealed class LinkPicture : StackPanel
             var t = Kit.T(name, 15, FontWeight.SemiBold); t.HorizontalAlignment = HorizontalAlignment.Center; return Kit.Col(10, picture, t);
         }
         var clear = new LinearGradientBrush { StartPoint = new(0, 0, Avalonia.RelativeUnit.Relative), EndPoint = new(1, 1, Avalonia.RelativeUnit.Relative), GradientStops = { new(Color.FromArgb(242, 255, 255, 255), 0), new(Color.FromArgb(128, 255, 255, 255), 1) } };
-        arrow = new Icon("arrow.right", size * 0.6) { Opacity = 0.8, RenderTransform = way, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        // As thick as the line of Sentry's mark, which is 17.7 of its 256 units.
+        double w = size * 0.62, h = size * 0.42; var line = new StreamGeometry();
+        using (var p = line.Open()) { p.BeginFigure(new(0, h / 2), false); p.LineTo(new(w, h / 2)); p.EndFigure(false); p.BeginFigure(new(w - h / 2, 0), false); p.LineTo(new(w, h / 2)); p.LineTo(new(w - h / 2, h)); p.EndFigure(false); }
+        arrow = new() { Data = line, Stroke = Brushes.White, StrokeThickness = size * 17.7 / 256, StrokeLineCap = PenLineCap.Round, StrokeJoin = PenLineJoin.Round, RenderTransform = way, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         Children.Add(Side("Medium", new Icon("mark.medium", size * 0.86).With(i => i.SetValue(Avalonia.Controls.Documents.TextElement.ForegroundProperty, clear))));
         Children.Add(new Panel { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Top, Children = { arrow } });
         Children.Add(Side("Sentry", new Icon("mark.sentry", size)));
@@ -321,7 +328,7 @@ public sealed class LinkPicture : StackPanel
         Clock.Run(dt =>
         {
             t += dt; var k = 1 - Math.Pow(1 - Math.Clamp(t / 0.6, 0, 1), 3);
-            way.X = (k - 1) * size * 0.4; arrow.Opacity = 0.8 * k;
+            way.X = (k - 1) * size * 0.4; arrow.Opacity = k;
             return k < 1 && TopLevel.GetTopLevel(this) is not null;
         });
     }
@@ -334,7 +341,7 @@ public sealed class ReportQuestion : Dialog
     private sealed class Door { public Action? Close; }
     private ReportQuestion(ReportChoice c, Door door) : base(null, c.Page(all =>
     {
-        if (all == true) c.All(); else if (all == false) c.Crashes = c.Problems = c.Names = c.Number = false;
+        if (all == true) c.All(); else if (all == false) c.Nothing();
         c.Save(); door.Close?.Invoke();
     }), ReportChoice.Width) => door.Close = Close;
     protected override void OnDetachedFromVisualTree(Avalonia.VisualTreeAttachmentEventArgs e)
@@ -359,7 +366,7 @@ public sealed class ReportSettings : Dialog
     public ReportSettings(ReportChoice c, Action done) : this(c, done, new()) { }
     private ReportSettings(ReportChoice c, Action done, Door door) : base(null, c.Page(all =>
     {
-        if (all == true) c.All(); else if (all == false) c.Crashes = c.Problems = c.Names = c.Number = false;
+        if (all == true) c.All(); else if (all == false) c.Nothing();
         c.Save(); door.Close?.Invoke(); done();
     }, true), ReportChoice.Width) => door.Close = Close;
 }

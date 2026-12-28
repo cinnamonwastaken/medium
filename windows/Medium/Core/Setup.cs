@@ -32,6 +32,9 @@ public static partial class Setup
         here ? Way.Stay : setup ? there is not null && Updates.Newer(there, mine) ? Way.HandOver : Way.Install
         : there is null ? Way.Stay : Updates.Newer(mine, there) ? Way.Install : Way.HandOver;
 
+    /// <summary>Medium-Setup.exe was opened by a person: its own window asks first and shows what happens (UI/SetupWindow.cs).</summary>
+    public static bool Asks { get; private set; }
+
     /// <summary>The first thing at a start. true: another Medium goes on, or this one was only here to install or remove; this one ends.</summary>
     public static bool Begin(string[] args)
     {
@@ -42,8 +45,9 @@ public static partial class Setup
         if (handed) return false;
         var way = Choose(Here, IsSetup(Environment.ProcessPath), Installed(), Updates.Current);
         if (way == Way.Stay) return false;
+        if (way == Way.Install && IsSetup(Environment.ProcessPath) && args is not ["--quiet", ..]) { Asks = true; return false; }
         if (way == Way.Install && !Install(Environment.ProcessPath!)) return false;   // then this copy opens as before
-        return Start(args is ["--after", _] ? [] : args);
+        return Start(args is ["--after", _] or ["--quiet"] ? [] : args);
     }
 
     /// <summary>The version of the installed Medium.</summary>
@@ -67,24 +71,28 @@ public static partial class Setup
     }
 
     /// <summary>Puts `from` in its place and, the first time, the icons with it. An icon the user took away later does not come back with an update.</summary>
-    public static bool Install(string from)
+    public static bool Install(string from, bool desktop = true, Action<double>? progress = null)
     {
         if (!OperatingSystem.IsWindows()) return false;
         var first = Installed() is null;
-        if (!Place(from, Exe)) return false;
+        if (!Place(from, Exe, progress)) return false;
         Register(); Arrivals.Register(Exe);
-        if (first) foreach (var link in Links) Shortcut(link);
+        if (first) foreach (var link in desktop ? Links : Links.Skip(1)) Shortcut(link);
         return true;
     }
 
     /// <summary>A plain new file under the old name. An exe in use can be renamed, not overwritten.</summary>
-    internal static bool Place(string from, string to)
+    internal static bool Place(string from, string to, Action<double>? progress = null)
     {
         string fresh = Updates.Beside(to, "new"), old = Updates.Beside(to, "old");
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(to)!);
-            using (var a = File.OpenRead(from)) using (var b = File.Create(fresh)) a.CopyTo(b);
+            using (var a = File.OpenRead(from)) using (var b = File.Create(fresh))
+            {
+                var part = new byte[1 << 20];
+                for (int n; (n = a.Read(part)) > 0;) { b.Write(part, 0, n); progress?.Invoke(b.Length / (double)a.Length); }
+            }
             if (File.Exists(to)) { File.Delete(old); File.Move(to, old); }
             try { File.Move(fresh, to); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { if (File.Exists(old)) File.Move(old, to); throw; }
             return true;

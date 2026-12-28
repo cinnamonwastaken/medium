@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Medium</AssemblyName>
     <RootNamespace>Medium</RootNamespace>
-    <Version>1.15.1</Version>
+    <Version>1.16.0</Version>
     <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>   <!-- no .xml beside the one file -->
     <Product>Medium</Product>
     <Company>Medium</Company>
@@ -53,6 +53,7 @@
   </Target>
   <ItemGroup>
     <AvaloniaResource Include="Assets/Fonts/*.ttf" />
+    <AvaloniaResource Include="Assets/disc.png" />
     <EmbeddedResource Include="Assets/Icons/*.svg" LogicalName="icon.%(Filename)" />
     <EmbeddedResource Include="Assets/Sounds/opening.wav" LogicalName="opening.wav" />
     <EmbeddedResource Include="../../changelog.json" LogicalName="changelog.json" Link="changelog.json" />

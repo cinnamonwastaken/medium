@@ -47,7 +47,7 @@ public static class Letter
     }
 
     /// <summary>The people behind the parts Medium stands on; the same names as in the Mac's SpecialThanks, everything in full in CREDITS.md.</summary>
-    public static StackPanel Thanks()
+    public static StackPanel Thanks(bool title = true)
     {
         var thanks = Kit.Col(11);
         foreach (var (what, who) in new[] {
@@ -61,7 +61,7 @@ public static class Letter
             var row = new Grid { ColumnDefinitions = new("164,*") }; var names = Kit.T(who, 14.5, FontWeight.Normal, 0.92, true); Grid.SetColumn(names, 1);
             var kind = Kit.T(what, 14.5, FontWeight.Normal, 0.62); kind.VerticalAlignment = VerticalAlignment.Top; kind.Margin = new(0, 3, 0, 0); row.Children.Add(kind); row.Children.Add(names); thanks.Children.Add(row);
         }
-        return Kit.Col(16, Kit.Title(L("Besonderer Dank", "Special thanks"), 24), Kit.T(L("Medium steht auf der Arbeit von Menschen, die ihre verschenken. Ohne sie gäbe es Medium nicht.", "Medium stands on the work of people who give theirs away. Without them, there would be no Medium."), 15.5, FontWeight.Normal, 0.92, true), thanks,
+        return Kit.Col(16, title ? Kit.Title(L("Besonderer Dank", "Special thanks"), 24) : null, Kit.T(L("Medium steht auf der Arbeit von Menschen, die ihre verschenken. Ohne sie gäbe es Medium nicht.", "Medium stands on the work of people who give theirs away. Without them, there would be no Medium."), 15.5, FontWeight.Normal, 0.92, true), thanks,
             Kit.T(L("Und alle, die mit ihnen an diesen Projekten gearbeitet haben.", "And everyone who worked on these projects with them."), 14.5, FontWeight.Normal, 0.62, true),
             Kit.Row(10, Kit.Button(L("Mitwirkende und Lizenzen", "Credits and Licenses"), null, Look.Soft, () => Opener.Open(Project + "/blob/main/CREDITS.md"), 13)));
     }

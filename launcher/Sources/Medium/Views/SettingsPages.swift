@@ -15,47 +15,49 @@ struct PerformanceSettings: View {
     @AppStorage(Preferences.Key.autoTune) private var autoTune = true
     @AppStorage(Preferences.Key.remindMinutes) private var remind = 0
     @AppStorage(Preferences.Key.warnBattery) private var warnBattery = false
+    @AppStorage(Preferences.Key.sharpness) private var sharpness = Preferences.Sharpness.smooth
     @State private var noNotices = false
     @State private var confirmApply = false
 
     var body: some View {
         SettingsCard {
-            SettingsRow(title: L("Bildrate begrenzen")) {
-                ChoiceChips(selection: $fpsLimit, choices: [(0, L("Aus"))] + Preferences.fpsChoices(saved: fpsLimit).map { ($0, "\($0)") })
-            }
-            SettingsToggle(title: L("Am Akku sparsamer spielen"), isOn: $saveEnergy)
+            SettingsChoice(title: L("Bildrate begrenzen"), text: L("Weniger Bilder pro Sekunde halten den Mac kühler und leiser."), selection: $fpsLimit,
+                           choices: [(0, L("Aus"))] + Preferences.fpsChoices(saved: fpsLimit).map { ($0, "\($0)") })
             if store.usesRosetta {
+                SettingsChoice(title: L("Bild abstimmen"), text: L("Was gewinnt, wenn nicht beides geht?"), selection: $sharpness,
+                               choices: [(.off, L("Aus")), (.smooth, L("Flüssiger")), (.sharp, L("Schärfer"))])
                 SettingsToggle(title: L("Spiele selbst abstimmen"), text: L("Medium probiert beim Spielen verschiedene Bildraten und behält die gleichmäßigste."),
                                isOn: Binding { autoTune && measure } set: { autoTune = $0; if $0 { measure = true } })
             }
-            SettingsRow(title: L("An Pausen erinnern"), text: noNotices ? L("macOS erlaubt Medium keine Mitteilungen. Das änderst du in den Systemeinstellungen unter Mitteilungen.") : nil) {
-                ChoiceChips(selection: $remind, choices: [(0, L("Aus")), (60, L("1 Std.")), (120, L("2 Std.")), (180, L("3 Std."))])
-            }
-            SettingsToggle(title: L("Vor leerem Akku warnen"), isOn: $warnBattery)
+            SettingsToggle(title: L("Am Akku sparsamer spielen"), isOn: $saveEnergy)
+        }
+        if store.usesRosetta { CareSettings() }
+        SettingsCard(L("Erinnerungen")) {
+            SettingsChoice(title: L("An Pausen erinnern"), state: remind > 0 ? blocked : nil, selection: $remind,
+                           choices: [(0, L("Aus")), (60, L("1 Std.")), (120, L("2 Std.")), (180, L("3 Std."))])
+            SettingsToggle(title: L("Vor leerem Akku warnen"), state: warnBattery ? blocked : nil, isOn: $warnBattery)
         }
         .onChange(of: remind) { if remind > 0 { askForNotices() } }
         .onChange(of: warnBattery) { if warnBattery { askForNotices() } }
-        if store.usesRosetta { CareSettings() }
+        SettingsDevices()
         MoreOptions {
             SettingsToggle(title: L("Bild hochrechnen"), text: L("Das Spiel rechnet ein kleineres Bild, dein Mac macht es wieder groß."), isOn: $metalFX)
             SettingsToggle(title: L("Leistungsanzeige"), text: L("Zeigt Bildrate und Speicher über neuen Spielen."), isOn: $showHUD)
             if store.usesRosetta { SettingsToggle(title: L("Messen, wie flüssig Spiele laufen"), isOn: $measure) }
             if store.nativeReady {
-                SettingsRow(title: L("x86-Speicherordnung"), text: L("Für neue Spiele. „Vollständig“ ist am sichersten.")) {
-                    ChoiceChips(selection: $defaultTSO, choices: TSOMode.allCases.map { ($0, $0.title) })
+                SettingsChoice(title: L("x86-Speicherordnung"), text: L("Für neue Spiele. „Vollständig“ ist am sichersten."), selection: $defaultTSO, choices: TSOMode.allCases.map { ($0, $0.title) })
+            }
+            SettingsLink(title: L("Auch für vorhandene Spiele"), text: L("Bildrate und Hochrechnen gelten sonst nur für neue Spiele."), value: L("Übernehmen …")) { confirmApply = true }
+                .disabled(store.games.isEmpty)
+                .confirmationDialog("Diese Werte für alle Spiele übernehmen?", isPresented: $confirmApply) {
+                    Button("Übernehmen") { store.applyDefaultsToAllGames() }
+                } message: {
+                    Text("Bildrate, Hochrechnen und Leistungsanzeige werden in jedem Spiel ersetzt. Alles andere bleibt.")
                 }
-            }
-            SettingsRow(title: L("Auch für vorhandene Spiele"), text: L("Bildrate und Hochrechnen gelten sonst nur für neue Spiele.")) {
-                Button("Übernehmen …") { confirmApply = true }.buttonStyle(SoftButtonStyle()).disabled(store.games.isEmpty)
-                    .confirmationDialog("Diese Werte für alle Spiele übernehmen?", isPresented: $confirmApply) {
-                        Button("Übernehmen") { store.applyDefaultsToAllGames() }
-                    } message: {
-                        Text("Bildrate, Hochrechnen und Leistungsanzeige werden in jedem Spiel ersetzt. Alles andere bleibt.")
-                    }
-            }
         }
     }
 
+    private var blocked: String? { noNotices ? L("macOS erlaubt Medium keine Mitteilungen. Das änderst du in den Systemeinstellungen unter Mitteilungen.") : nil }
     private func askForNotices() { Task { noNotices = await !Shop.askToTell() } }
 }
 
@@ -67,16 +69,11 @@ private struct CareSettings: View {
     @AppStorage(Preferences.Care.screens.rawValue) private var screens = true
     @AppStorage(Preferences.Care.updates.rawValue) private var updates = true
     @AppStorage(Preferences.Care.controls.rawValue) private var controls = true
-    @AppStorage(Preferences.Key.sharpness) private var sharpness = Preferences.Sharpness.smooth
     @AppStorage(Preferences.Key.quickMenu) private var quickMenu = true
 
     var body: some View {
-        Text("Macht Medium von selbst").font(.ui(20, .bold)).padding(.top, 18).accessibilityAddTraits(.isHeader)
-        SettingsCard {
+        SettingsCard(L("Macht Medium von selbst")) {
             SettingsToggle(title: L("Bei Hitze bremsen"), text: L("Senkt die Bildrate, bevor der heiße Mac ruckelt."), isOn: $heat)
-            SettingsRow(title: L("Bild abstimmen"), text: L("Was gewinnt, wenn nicht beides geht?")) {
-                ChoiceChips(selection: $sharpness, choices: [(.off, L("Aus")), (.smooth, L("Flüssiger")), (.sharp, L("Schärfer"))])
-            }
             SettingsToggle(title: L("Downloads beim Spielen anhalten"), isOn: $way)
             SettingsToggle(title: L("Abstürze beim Start beheben"), text: L("Ändert nur Einstellungen, löscht nichts und sagt dir Bescheid."), isOn: $repair)
             SettingsToggle(title: L("Einstellungen je Bildschirm merken"), isOn: $screens)
@@ -87,12 +84,40 @@ private struct CareSettings: View {
     }
 }
 
+/// What one plays with: pages of their own.
+struct SettingsDevices: View {
+    @Environment(Navigation.self) private var nav
+    private let monitor = ControllerMonitor.shared
+    @AppStorage(Preferences.Key.trackpad) private var trackpad = TrackpadMode.Preset.off
+
+    var body: some View {
+        SettingsCard(L("Steuerung")) {
+            SettingsLink(title: L("Controller und Handy"), value: monitor.pads.isEmpty ? L("Nicht verbunden") : monitor.pads.map(\.name).joined(separator: ", ")) { nav.settingsPage = .controllers }
+            if TrackpadHardware.isPresent { SettingsLink(title: "Trackpad", value: trackpad == .off ? L("Aus") : L("An")) { nav.settingsPage = .trackpad } }
+        }
+    }
+}
+
+/// Taste right here; numbers and Medium Mini one step further.
+struct YouSettings: View {
+    @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
+
+    var body: some View {
+        TasteQuestions()
+        SettingsCard {
+            SettingsLink(title: L("Statistik"), text: L("Wie viel du gespielt hast und was am meisten."), value: "") { nav.settingsPage = .stats }
+            SettingsLink(title: "Medium Mini", text: L("Medium für Kinder, mit PIN und Spielzeiten."), value: store.family.isOn ? L("An") : L("Aus")) { nav.settingsPage = .junior }
+        }
+    }
+}
+
 /// One dot per colour; the first, in all colours, leaves it to the game.
 private struct AccentDots: View {
     @Binding var selection: Accent
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 4) {
             ForEach(Accent.allCases) { a in
                 Button { Haptics.tick(); withAnimation(.smooth(duration: 0.2)) { selection = a } } label: {
                     Circle().fill(a.color.map(AnyShapeStyle.init) ?? AnyShapeStyle(AngularGradient(colors: Accent.allCases.compactMap(\.color) + [Accent.blue.fill], center: .center)))
@@ -108,6 +133,7 @@ private struct AccentDots: View {
                 .accessibilityAddTraits(a == selection ? .isSelected : [])
             }
         }
+        .padding(.trailing, -4)   // the last dot itself ends where the switches do
     }
 }
 
@@ -139,14 +165,14 @@ struct LookSettings: View {
 
     var body: some View {
         let all = Designs.shared
-        VStack(alignment: .leading, spacing: 12) {
+        SettingsCard {
             let themes = LookTheme.all + all.saved, now = themes.first(where: isOn)
-            HStack {
+            HStack(spacing: 14) {
                 Text("Themes").font(.ui(15, .semibold))
                 Spacer()
                 if let now {
-                    if all.saved.contains(now) { Button("Bearbeiten …") { editing = now }.buttonStyle(SoftButtonStyle()) }
-                    if !store.family.isOn { Button("Teilen …") { nav.sending = Parcel(kind: .look, title: now.title, design: now.design, shelf: now.shelf) }.buttonStyle(SoftButtonStyle()) }
+                    if all.saved.contains(now) { Button("Bearbeiten …") { editing = now }.buttonStyle(SoftButtonStyle(beside: true)) }
+                    if !store.family.isOn { Button("Teilen …") { nav.sending = Parcel(kind: .look, title: now.title, design: now.design, shelf: now.shelf) }.buttonStyle(SoftButtonStyle(beside: true)) }
                     if all.saved.contains(now) {
                         ArtCircleMenu(title: L("Mehr"), systemImage: "ellipsis", items: [
                             ArtMenuItem(title: L("Umbenennen …")) { renaming = now },
@@ -154,42 +180,47 @@ struct LookSettings: View {
                         ])
                     }
                 } else {
-                    if let old = all.saved.first(where: { $0.title == all.base }) { Button("In „\(old.title)“ übernehmen") { Haptics.snap(); withAnimation(.smooth(duration: 0.25)) { all.change(old) } }.buttonStyle(SoftButtonStyle()) }
-                    Button("Diesen Look speichern …") { naming = true }.buttonStyle(SoftButtonStyle())
+                    if let old = all.saved.first(where: { $0.title == all.base }) { Button("In „\(old.title)“ übernehmen") { Haptics.snap(); withAnimation(.smooth(duration: 0.25)) { all.change(old) } }.buttonStyle(SoftButtonStyle(beside: true)) }
+                    Button("Diesen Look speichern …") { naming = true }.buttonStyle(SoftButtonStyle(beside: true))
                 }
             }
-            .frame(height: 32)
+            .frame(height: SettingsStyle.height)
             .isSetting("Themes")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6, alignment: .top), count: 6), spacing: 10) { ForEach(themes) { theme($0) } }.padding(.leading, -8)
+            // One full row, or two that are as even as can be.
+            let across = themes.count < 8 ? max(themes.count, 6) : min((themes.count + 1) / 2, 7)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2, alignment: .top), count: across), spacing: 6) { ForEach(themes) { theme($0) } }.padding(.horizontal, -SettingsStyle.inset).padding(.bottom, 2)
         }
         .task(id: all.saved.map(\.id)) { await draw() }
-        SettingsCard {
-            SettingsRow(title: L("Hüllen und Discs"), text: L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Gestalten“.")) { Button("Gestalten …") { designs = true }.buttonStyle(SoftButtonStyle()) }
-            if !store.family.isOn {
-                SettingsRow(title: L("Von einem Freund"), text: L("Looks, Hüllen, Spiele und Sammlungen kommen als verpackte Disc.")) { Button("Öffnen …") { nav.receiving = true }.buttonStyle(SoftButtonStyle()) }
-            }
-            if !all.own.isEmpty || !all.stickers.isEmpty {
-                SettingsRow(title: L("Eigene Hüllen: \(Set(all.own.keys).union(all.stickers.keys).count)")) { Button("Alle zurücksetzen …") { asks = true }.buttonStyle(SoftButtonStyle()) }
-            }
-            SettingsRow(title: L("Spiegelung")) { ChoiceChips(selection: shelf(\.floor), choices: Shelf.Floor.allCases.map { ($0, $0.title) }) }
-            SettingsRow(title: L("Abstand")) { ChoiceChips(selection: shelf(\.spacing), choices: Shelf.Spacing.allCases.map { ($0, $0.title) }) }
-            SettingsRow(title: L("Neigung")) { ChoiceChips(selection: shelf(\.lean), choices: Shelf.Lean.allCases.map { ($0, $0.title) }) }
+        SettingsCard(L("Regal")) {
+            SettingsLink(title: L("Hüllen und Discs"), text: L("Eine einzelne Hülle gestaltest du auf der Seite des Spiels unter „Gestalten“."), value: L("Gestalten …")) { designs = true }
+            SettingsChoice(title: L("Abstand"), selection: shelf(\.spacing), choices: Shelf.Spacing.allCases.map { ($0, $0.title) })
+            SettingsChoice(title: L("Neigung"), selection: shelf(\.lean), choices: Shelf.Lean.allCases.map { ($0, $0.title) })
+            SettingsChoice(title: L("Spiegelung"), selection: shelf(\.floor), choices: Shelf.Floor.allCases.map { ($0, $0.title) })
             SettingsToggle(title: L("Disc schaut heraus"), isOn: shelf(\.showsDisc))
-            if all.shelf.showsDisc { SettingsRow(title: L("Disc dreht sich")) { ChoiceChips(selection: shelf(\.spin), choices: Shelf.Spin.allCases.map { ($0, $0.title) }) } }
+            if all.shelf.showsDisc { SettingsChoice(title: L("Disc dreht sich"), selection: shelf(\.spin), choices: Shelf.Spin.allCases.map { ($0, $0.title) }) }
+            if !all.own.isEmpty || !all.stickers.isEmpty {
+                SettingsLink(title: L("Eigene Hüllen: \(Set(all.own.keys).union(all.stickers.keys).count)"), value: L("Alle zurücksetzen …")) { asks = true }
+            }
+            if !store.family.isOn {
+                SettingsLink(title: L("Von einem Freund"), text: L("Looks, Hüllen, Spiele und Sammlungen kommen als verpackte Disc."), value: L("Öffnen …")) { nav.receiving = true }
+            }
         }
-        SettingsCard {
+        SettingsCard(L("Bildschirm")) {
             SettingsRow(title: L("Farbe")) { AccentDots(selection: $accent) }
-            SettingsRow(title: L("Hintergrund")) { ChoiceChips(selection: background, choices: BackdropStyle.allCases.map { ($0, $0.title) }) }
-            if backdrop == .own { SettingsRow(title: L("Eigenes Bild")) { Button("Anderes Bild …") { picking = true }.buttonStyle(SoftButtonStyle()) } }
+            SettingsChoice(title: L("Hintergrund"), selection: background, choices: BackdropStyle.allCases.map { ($0, $0.title) })
+            if backdrop == .own { SettingsLink(title: L("Eigenes Bild"), value: L("Anderes Bild …")) { picking = true } }
             if backdrop != .black {
-                SettingsRow(title: L("Helligkeit")) { ChoiceChips(selection: $light, choices: BackdropLight.allCases.map { ($0, $0.title) }) }
+                SettingsChoice(title: L("Helligkeit"), selection: $light, choices: BackdropLight.allCases.map { ($0, $0.title) })
                 if backdrop != .own { SettingsToggle(title: L("Hintergrund bewegt sich"), isOn: $moves) }
             }
-            SettingsRow(title: L("Startseite")) { Button("Anordnen …") { arranges = true }.buttonStyle(SoftButtonStyle()) }
-            SettingsRow(title: L("Beim Öffnen")) { ChoiceChips(selection: $opening, choices: OpeningStyle.allCases.map { ($0, $0.title) }) }
+            SettingsLink(title: L("Startseite"), text: L("Welche Reihen dort stehen und in welcher Folge."), value: L("Anordnen …")) { arranges = true }
+        }
+        SettingsCard(L("Start und Gefühl")) {
+            SettingsChoice(title: L("Beim Öffnen"), selection: $opening, choices: OpeningStyle.allCases.map { ($0, $0.title) })
             SettingsToggle(title: L("Ton beim Öffnen"), isOn: $sounds)
             if TrackpadHardware.isPresent { SettingsToggle(title: L("Tippen im Trackpad spüren"), isOn: $haptics) }
         }
+        AccessibilitySettings()
         .sheet(isPresented: $arranges) { HomeOrderSheet() }
         .sheet(isPresented: $naming) { ThemeNameSheet() }
         .sheet(item: $renaming) { ThemeNameSheet(old: $0) }
@@ -224,10 +255,10 @@ struct LookSettings: View {
                     .opacity(on ? 1 : 0.55).scaleEffect(on ? 1.06 : 0.96)
                 Text(t.title).font(.ui(13, on ? .bold : .medium)).foregroundStyle(.white.opacity(on ? 1 : 0.6)).lineLimit(1).minimumScaleFactor(0.65)
             }
-            .padding(.horizontal, 8).padding(.vertical, 8)
+            .padding(.vertical, 8)
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
-            .keyStop(corner: 16, look: .soft)
+            .keyStop(corner: SettingsStyle.row, look: .soft)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(t.title)
@@ -275,16 +306,8 @@ private struct ThemeNameSheet: View {
 struct WindowsSettings: View {
     var body: some View {
         RuntimeSettings()
-        part(L("Flaschen")) { BottleSettings() }
-        part(L("Systemcheck")) { CheckSettings() }
-    }
-
-    private func part<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.ui(18, .bold)).accessibilityAddTraits(.isHeader)
-            content()
-        }
-        .padding(.top, 22)
+        BottleSettings()
+        CheckSettings()
     }
 }
 
@@ -298,9 +321,6 @@ struct ControllerSettings: View {
 
     var body: some View {
         SettingsCard {
-            SettingsToggle(title: L("Couch-Modus startet von selbst"), text: L("Sobald du einen Controller verbindest: Big Picture, auf dem Fernseher auch mit dessen Ton."), isOn: $couch)
-            SettingsToggle(title: L("Vor leerem Controller warnen"), text: noNotices ? L("macOS erlaubt Medium keine Mitteilungen. Das änderst du in den Systemeinstellungen unter Mitteilungen.") : L("Einmal, wenn sein Akku im Spiel fast leer ist."), isOn: $warnPad)
-                .onChange(of: warnPad) { if warnPad { Task { noNotices = await !Shop.askToTell() } } }
             ForEach(monitor.pads) { pad in
                 SettingsRow(title: pad.name, text: pad.charging ? L("Verbunden, lädt gerade") : L("Verbunden")) {
                     if let b = pad.battery {
@@ -313,32 +333,30 @@ struct ControllerSettings: View {
                     }
                 }
             }
+            SettingsLink(title: L("Controller verbinden"), text: L("Per Kabel oder Bluetooth."), value: L("Bluetooth öffnen")) {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") { NSWorkspace.shared.open(url) }
+            }
             if let first = monitor.pads.first {
-                SettingsRow(title: L("Sticks neu einmessen"), text: L("Hilft, wenn sich etwas von allein bewegt.")) {
-                    Button("Einmessen") { withAnimation(.smooth(duration: 0.4)) { Couch.shared.welcome = CouchPad(first) } }.buttonStyle(SoftButtonStyle())
-                }
+                SettingsLink(title: L("Sticks neu einmessen"), text: L("Hilft, wenn sich etwas von allein bewegt."), value: L("Einmessen")) { withAnimation(.smooth(duration: 0.4)) { Couch.shared.welcome = CouchPad(first) } }
             }
             if #available(macOS 27, *), !monitor.pads.isEmpty {
-                SettingsRow(title: L("Home-Taste"), text: L("In Medium gehört sie Medium. Öffnet sie im Spiel Apple Games, stellst du das bei macOS um.")) {
-                    Button("In macOS ändern") { try? GCControllerHomeButtonSettingsManager().openControllerHomeButtonSettings(for: .customizeSystemAction) }.buttonStyle(SoftButtonStyle())
+                SettingsLink(title: L("Home-Taste"), text: L("In Medium gehört sie Medium. Öffnet sie im Spiel Apple Games, stellst du das bei macOS um."), value: L("In macOS ändern")) {
+                    try? GCControllerHomeButtonSettingsManager().openControllerHomeButtonSettings(for: .customizeSystemAction)
                 }
-            }
-            PhoneSettings()
-            SettingsRow(title: L("Controller verbinden"),
-                        text: monitor.pads.isEmpty ? L("Gerade ist keiner verbunden. Es geht per Kabel oder Bluetooth.") : L("Per Kabel oder Bluetooth.")) {
-                Button("Bluetooth öffnen") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.BluetoothSettings") { NSWorkspace.shared.open(url) }
-                }
-                .buttonStyle(SoftButtonStyle())
             }
             if store.usesRosetta {
-                SettingsRow(title: L("Tasten belegen"), text: L("Das geht für jedes Spiel einzeln, in seinen Einstellungen.")) {
-                    Button("Spiele zeigen") { nav.go(.allGames) }.buttonStyle(SoftButtonStyle())
-                }
+                SettingsLink(title: L("Tasten belegen"), text: L("Das geht für jedes Spiel einzeln, in seinen Einstellungen."), value: L("Spiele zeigen")) { nav.go(.allGames) }
             }
         }
-        // The battery level has no notification; read it again when the page shows.
-        .onAppear { monitor.refresh() }
+        SettingsCard {
+            SettingsToggle(title: L("Couch-Modus startet von selbst"), text: L("Sobald du einen Controller verbindest: Big Picture, auf dem Fernseher auch mit dessen Ton."), isOn: $couch)
+            SettingsToggle(title: L("Vor leerem Controller warnen"), text: L("Einmal, wenn sein Akku im Spiel fast leer ist."),
+                           state: noNotices && warnPad ? L("macOS erlaubt Medium keine Mitteilungen. Das änderst du in den Systemeinstellungen unter Mitteilungen.") : nil, isOn: $warnPad)
+                .onChange(of: warnPad) { if warnPad { Task { noNotices = await !Shop.askToTell() } } }
+        }
+        SettingsCard(L("Handy")) { PhoneSettings() }
+            // The battery level has no notification; read it again when the page shows.
+            .onAppear { monitor.refresh() }
     }
 }
 
@@ -361,12 +379,16 @@ struct SteamSettings: View {
             accountRow
             if signedIn, !store.steamSignInExpired { SettingsRow(title: L("Steam-Familie"), text: familyText) { EmptyView() } }
             // An expired sign-in already says so in the row above.
-            if signedIn || hasKey, !store.steamSignInExpired, let error = store.steamError { SettingsProblem(text: error) }
-            if store.usesRosetta {
-                SettingsRow(title: L("Steam im Voraus starten"),
-                            text: L("Dann startet ein Spiel in etwa einer Sekunde. Du bist dabei auf Steam online. Pausiert, solange Medium Energie spart.")) {
-                    ChoiceChips(selection: $head, choices: [(.never, L("Nie")), (.page, L("Auf der Spielseite")), (.always, L("Mit Medium"))])
-                }
+            if signedIn || hasKey, !store.steamSignInExpired, let error = store.steamError { SettingsProblem(text: error).inRow() }
+        }
+        .onChange(of: head) { UserDefaults.standard.set(head.rawValue, forKey: Preferences.Key.steamHead); Task { await store.prestartSteam() } }
+        .sheet(isPresented: $showSignIn, onDismiss: accountChanged) { SteamSignInSheet() }
+        .task { detectedID = await Task.detached { SteamLocal.detectSteamID() }.value }
+        if store.usesRosetta {
+            SettingsCard(L("Steam für Windows")) {
+                SettingsChoice(title: L("Steam im Voraus starten"),
+                               text: L("Dann startet ein Spiel in etwa einer Sekunde. Du bist dabei auf Steam online. Pausiert, solange Medium Energie spart."),
+                               selection: $head, choices: [(.never, L("Nie")), (.page, L("Auf der Spielseite")), (.always, L("Mit Medium"))])
                 SettingsToggle(title: L("Steam mit Medium schließen"), text: L("Steam für Windows bleibt dann nicht im Hintergrund offen. Läuft noch ein Spiel, fragt Medium vorher."), isOn: $closesSteam)
                 if store.steamOpen || store.closingSteam {
                     SettingsRow(title: L("Steam für Windows ist offen"), text: store.steamRunning.isEmpty ? nil : L("Beende zuerst das Spiel.")) {
@@ -376,15 +398,9 @@ struct SteamSettings: View {
                 }
             }
         }
-        .onChange(of: head) { UserDefaults.standard.set(head.rawValue, forKey: Preferences.Key.steamHead); Task { await store.prestartSteam() } }
-        .sheet(isPresented: $showSignIn, onDismiss: accountChanged) { SteamSignInSheet() }
-        .task { detectedID = await Task.detached { SteamLocal.detectSteamID() }.value }
         MoreOptions {
-            SettingsRow(title: L("Mit Schlüssel anmelden"), text: L("Nur nötig, wenn der QR-Code nicht geht. Steam gibt dir den Schlüssel im Browser.")) {
-                Button("Schlüssel holen") {
-                    if let url = URL(string: "https://steamcommunity.com/dev/apikey") { NSWorkspace.shared.open(url) }
-                }
-                .buttonStyle(SoftButtonStyle())
+            SettingsLink(title: L("Mit Schlüssel anmelden"), text: L("Nur nötig, wenn der QR-Code nicht geht. Steam gibt dir den Schlüssel im Browser."), value: L("Schlüssel holen")) {
+                if let url = URL(string: "https://steamcommunity.com/dev/apikey") { NSWorkspace.shared.open(url) }
             }
             SettingsRow(title: L("Schlüssel")) {
                 // The saved key itself is never read back into the field.
@@ -403,6 +419,7 @@ struct SteamSettings: View {
                         }
                 }
             }
+            .frame(maxWidth: .infinity, minHeight: SettingsStyle.height, alignment: .trailing)
         }
     }
 
@@ -411,7 +428,7 @@ struct SteamSettings: View {
             SettingsRow(title: L("Deine Anmeldung ist abgelaufen"), text: L("Melde dich noch einmal an, dann ist deine Spieleliste wieder aktuell.")) {
                 HStack(spacing: 10) {
                     signOutButton
-                    Button("Neu anmelden …") { showSignIn = true }.buttonStyle(SoftButtonStyle())
+                    Button("Neu anmelden …") { showSignIn = true }.buttonStyle(SoftButtonStyle(beside: true))
                 }
             }
         } else if signedIn {
@@ -472,7 +489,7 @@ struct BottleSettings: View {
     @State private var withSteam: Set<Bottle.ID> = []
 
     var body: some View {
-        SettingsCard {
+        SettingsCard(L("Flaschen")) {
             ForEach(store.bottles) { b in
                 let games = store.games.count { $0.bottleID == b.id }
                 SettingsRow(title: b.name, text: [b.windowsVersion.title, games == 1 ? L("1 Spiel") : L("\(games) Spiele"),
@@ -489,9 +506,7 @@ struct BottleSettings: View {
                     }
                 }
             }
-            SettingsRow(title: L("Neue Flasche"), text: L("Ein eigenes kleines Windows für Spiele, die sich nicht vertragen.")) {
-                Button("Anlegen …") { nav.showNewBottle = true }.buttonStyle(SoftButtonStyle())
-            }
+            SettingsLink(title: L("Neue Flasche"), text: L("Ein eigenes kleines Windows für Spiele, die sich nicht vertragen."), value: L("Anlegen …")) { nav.showNewBottle = true }
         }
         .task(id: store.bottles) {
             let bottles = store.bottles
@@ -516,9 +531,7 @@ struct RuntimeSettings: View {
         let r = store.rosetta
         let fromFile = store.nativeReady || store.runtimeSourceConfigured
         if store.nativeReady {
-            SettingsCard {
-                RuntimePackageStatus()
-            }
+            SettingsCard { RuntimePackageStatus().inRow() }
         } else {
             RosettaCard()
         }
@@ -560,9 +573,9 @@ struct RosettaCard: View {
                         RosettaInstallButton().buttonStyle(SoftButtonStyle())
                     }
                 }
-                if r.isBusy { ProgressBar(fraction: r.progress) }
+                if r.isBusy { ProgressBar(fraction: r.progress).padding(.bottom, 12) }
             }
-            if case .failed(let msg) = r.phase { SettingsProblem(text: msg) }
+            if case .failed(let msg) = r.phase { SettingsProblem(text: msg).inRow() }
         }
     }
 
@@ -590,9 +603,8 @@ private struct VMSettingsRows: View {
     var body: some View {
         @Bindable var rosetta = store.rosetta
         let vm = store.vm
-        SettingsRow(title: L("Spiele laufen mit"), text: L("Rosetta passt für die meisten Spiele. Die Linux-VM kommt ohne aus, war im Test aber zu langsam für aufwendige Spiele.")) {
-            ChoiceChips(selection: $rosetta.preferred, choices: [(true, "Rosetta"), (false, L("Linux-VM"))]).disabled(!rosetta.isReady)
-        }
+        SettingsChoice(title: L("Spiele laufen mit"), text: L("Rosetta passt für die meisten Spiele. Die Linux-VM kommt ohne aus, war im Test aber zu langsam für aufwendige Spiele."),
+                       selection: $rosetta.preferred, choices: [(true, "Rosetta"), (false, L("Linux-VM"))]).disabled(!rosetta.isReady)
         VStack(alignment: .leading, spacing: 12) {
             SettingsRow(title: L("Linux-VM"), text: text) {
                 switch vm.phase {
@@ -609,7 +621,7 @@ private struct VMSettingsRows: View {
                 }
             }
             if case .settingUp(_, let fraction) = vm.phase { ProgressBar(fraction: fraction) }
-            if case .failed(let msg) = vm.phase { SettingsProblem(text: msg) }
+            if case .failed(let msg) = vm.phase { SettingsProblem(text: msg).padding(.bottom, 12) }
         }
     }
 
@@ -658,10 +670,10 @@ struct StorageSettings: View {
             VStack(alignment: .leading, spacing: 14) {
                 SettingsRow(title: counting ? L("Wird gezählt …") : L("Medium belegt \(Self.format(total))"),
                             text: sizes.free.map { L("\(Self.format($0)) sind auf deinem Mac noch frei.") }) {}
-                bar(shown, total: total)
+                bar(shown, total: total).padding(.bottom, 12)
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { i, p in
-                SettingsRow(title: p.title, text: note(p)) {
+                SettingsRow(title: p.title) {
                     HStack(spacing: 10) {
                         if let n = sizes.bytes[p.url] {
                             Circle().fill(.white.opacity(Self.strength(i))).frame(width: 7, height: 7).accessibilityHidden(true)
@@ -673,6 +685,7 @@ struct StorageSettings: View {
                         }
                     }
                 }
+                .help(note(p) ?? "").onPointer { if let n = note(p) { if $0 { SettingsHint.shared.show(n) } else { SettingsHint.shared.leave(n) } } }
             }
         }
         .animation(motion ? .smooth : nil, value: total)
@@ -791,14 +804,10 @@ private struct DustyGames: View {
 
     var body: some View {
         let big = games.filter { (sizes.bytes[$0.folder] ?? 0) > 500_000_000 }.sorted { sizes.bytes[$0.folder] ?? 0 > sizes.bytes[$1.folder] ?? 0 }
-        ZStack {
+        ZStack(alignment: .topLeading) {
             if !big.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("Lange nicht angerührt").font(.ui(17, .bold)).accessibilityAddTraits(.isHeader)
-                        Text(big.reduce(Int64(0)) { $0 + (sizes.bytes[$1.folder] ?? 0) }.formatted(.byteCount(style: .file))).font(.ui(14)).foregroundStyle(QuietStyle())
-                    }
-                    SettingsCard {
+                Group {
+                    SettingsCard(L("Lange nicht angerührt") + ", " + big.reduce(Int64(0)) { $0 + (sizes.bytes[$1.folder] ?? 0) }.formatted(.byteCount(style: .file))) {
                         ForEach(big.prefix(12)) { d in
                             HStack(spacing: 14) {
                                 PosterArt(source: d.entry.art, name: "", size: .row).frame(width: 34, height: 50).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -812,7 +821,7 @@ private struct DustyGames: View {
                         }
                     }
                 }
-                .padding(.top, 20).transition(.opacity)
+                .transition(.opacity)
             }
         }
         .uninstallConfirmation(removing?.entry.name ?? "", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }) {
@@ -847,44 +856,40 @@ struct GeneralSettings: View {
     @AppStorage(PriceRegion.key) private var priceCountry = ""
     @State private var writes = false
     @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
     /// The language this run of Medium started with; macOS reads the setting only then.
     private static let atLaunch = Preferences.language
 
     var body: some View {
         SettingsCard {
-            SettingsRow(title: L("Sprache"), text: language == Self.atLaunch ? nil : L("Gilt, sobald du Medium neu öffnest.")) {
-                ChoiceChips(selection: $language, choices: Preferences.Language.allCases.map { ($0, $0.title) })
-            }
-            SettingsRow(title: L("Preise"), text: L("Für welches Land der Shop Preise zeigt. Kaufen kannst du nur im Land deines Steam-Kontos.")) {
-                MenuChoice(title: L("Preise"), selection: $priceCountry,
+            SettingsChoice(title: L("Sprache"), state: language == Self.atLaunch ? nil : L("Gilt, sobald du Medium neu öffnest."), selection: $language,
+                           choices: Preferences.Language.allCases.map { ($0, $0.title) })
+            SettingsPicker(title: L("Preise"), text: L("Für welches Land der Shop Preise zeigt. Kaufen kannst du nur im Land deines Steam-Kontos."), selection: $priceCountry,
                            choices: [("", L("Wie macOS (\(PriceRegion.name(PriceRegion.home)))"))] + PriceRegion.choices.map { ($0, PriceRegion.name($0)) })
-            }
             SettingsToggle(title: L("Medium in der Menüleiste"), text: L("Spiele starten, ohne Medium vorher zu öffnen."), isOn: $menuBar)
             if !Discord.app.isEmpty, !store.family.isOn {
                 SettingsToggle(title: L("Auf Discord zeigen, was du spielst"), text: L("Name, Bild und Spielzeit, solange das Spiel läuft und Discord offen ist."), isOn: $discord)
                     .onChange(of: discord) { DiscordStatus.shared.changed() }
             }
-            UpdateSettings()
+        }
+        SettingsCard(L("Updates")) { UpdateSettings() }
+        SettingsCard(L("Hilfe und Kontakt")) {
+            SettingsLink(title: L("Hilfe"), text: L("Wie Kaufen, Preise und die Anmeldung im Shop funktionieren.")) { nav.settingsPage = .help }
             if !store.family.isOn {
-                SettingsRow(title: L("Feedback an den Entwickler"), text: L("Eine Idee, ein Lob oder etwas, das nicht klappt.")) { Button("Schreiben …") { writes = true }.buttonStyle(SoftButtonStyle()) }
+                SettingsLink(title: L("Feedback an den Entwickler"), text: L("Eine Idee, ein Lob oder etwas, das nicht klappt."), value: L("Schreiben …")) { writes = true }
                     .sheet(isPresented: $writes) { ProblemSheet(topic: .idea) }
-                SettingsRow(title: L("Medium auf Discord"), text: L("Fragen, Ideen und Leute zum Mitspielen.")) { Button("Beitreten") { NSWorkspace.shared.open(URL(string: "https://discord.gg/5yNquwsZMH")!) }.buttonStyle(SoftButtonStyle()) }
+                SettingsLink(title: L("Medium auf Discord"), text: L("Fragen, Ideen und Leute zum Mitspielen."), value: L("Beitreten")) { NSWorkspace.shared.open(URL(string: "https://discord.gg/5yNquwsZMH")!) }
             }
-            SettingsRow(title: L("Willkommensbildschirm")) {
-                Button("Zeigen") { didOnboard = false }.buttonStyle(SoftButtonStyle())
+        }
+        SettingsCard(L("Auf diesem Mac")) {
+            SettingsLink(title: L("Speicher"), text: L("Was Medium belegt und was davon weg kann.")) { nav.settingsPage = .storage }
+            SettingsLink(title: L("Medium-Ordner"), value: L("Im Finder zeigen")) {
+                try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
+                NSWorkspace.shared.open(Paths.support)
             }
-            SettingsRow(title: L("Mitwirkende und Lizenzen"), text: L("Wessen Arbeit in Medium steckt.")) {
-                Button("Ansehen") {
-                    if let page = Bundle.main.url(forResource: "Credits", withExtension: "html") { NSWorkspace.shared.open(page) }
-                }
-                .buttonStyle(SoftButtonStyle())
-            }
-            SettingsRow(title: L("Medium-Ordner")) {
-                Button("Im Finder zeigen") {
-                    try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
-                    NSWorkspace.shared.open(Paths.support)
-                }
-                .buttonStyle(SoftButtonStyle())
+            SettingsLink(title: L("Willkommensbildschirm"), value: L("Zeigen")) { didOnboard = false }
+            SettingsLink(title: L("Mitwirkende und Lizenzen"), text: L("Wessen Arbeit in Medium steckt."), value: L("Ansehen")) {
+                if let page = Bundle.main.url(forResource: "Credits", withExtension: "html") { NSWorkspace.shared.open(page) }
             }
         }
         .onChange(of: language) { _, new in Preferences.language = new }
@@ -897,7 +902,7 @@ struct CheckSettings: View {
 
     var body: some View {
         let problems = store.checks.filter { $0.state == .fail }
-        SettingsCard {
+        SettingsCard(L("Systemcheck")) {
             SettingsRow(title: problems.isEmpty ? L("Dein Mac ist bereit") : L("Auf diesem Mac läuft Medium nicht richtig"),
                         text: store.checks.filter { ["os", "chip"].contains($0.id) }.map(\.value).joined(separator: " · ")) {
                 Button("Erneut prüfen") {
@@ -907,7 +912,7 @@ struct CheckSettings: View {
                 }
                 .buttonStyle(SoftButtonStyle())
             }
-            ForEach(problems) { SettingsProblem(text: Self.words($0).text) }
+            ForEach(problems) { SettingsProblem(text: Self.words($0).text).inRow() }
         }
         MoreOptions {
             ForEach(store.checks) { c in

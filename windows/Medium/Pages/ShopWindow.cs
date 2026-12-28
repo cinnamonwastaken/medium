@@ -164,12 +164,8 @@ public sealed class ShopWindow : Dialog
 /// <summary>What the question mark in the shop window opens; the same stands under Settings → Help.</summary>
 public sealed class HelpDialog : Dialog
 {
-    public HelpDialog() : base(L("Wie funktioniert der Kauf?", "How Does Buying Work?"), new Scroller(Kit.Col(26, Kit.T(L("Auch unter Einstellungen → Hilfe.", "Also under Settings → Help."), 13.5, FontWeight.Normal, 0.62, true), Words(Help.Buying), Words(Help.Account))) { InCard = true, MaxHeight = 460 }, 580d, (L("Fertig", "Done"), null)) { }
+    public HelpDialog() : base(L("Wie funktioniert der Kauf?", "How Does Buying Work?"), new Scroller(Kit.Col(26, Kit.T(L("Auch unter Einstellungen → Medium → Hilfe.", "Also under Settings → Medium → Help."), 13.5, FontWeight.Normal, 0.62, true), Words(Help.Buying), Words(Help.Account))) { InCard = true, MaxHeight = 460 }, 580d, (L("Fertig", "Done"), null)) { }
 
-    public static StackPanel Words(Help.Part p)
-    {
-        var all = Kit.Col(18, Kit.T(p.Title, 20, FontWeight.Bold));
-        foreach (var (ask, say) in p.Answers) all.Children.Add(Kit.Col(4, Kit.T(ask, 15, FontWeight.SemiBold, 1, true), Kit.T(say, 14.5, FontWeight.Normal, 0.82, true).With(t => t.LineHeight = 21)));
-        return all;
-    }
+    /// <summary>Who sells is the one answer nobody should have to look for: it stands open.</summary>
+    public static Control Words(Help.Part p) => Panels.Card(p.Title, [.. p.Answers.Select(a => (Control)Panels.Fold(a.Ask, "", () => Panels.In(Kit.T(a.Say, 14.5, FontWeight.Normal, 0.82, true).With(t => { t.LineHeight = 21; t.MaxWidth = 620; t.HorizontalAlignment = HorizontalAlignment.Left; }), 0, 14), starts: a == Help.All.First().Answers[0]))]);
 }

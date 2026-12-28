@@ -1,6 +1,86 @@
 {
  "versions": [
   {
+   "version": "1.16.0",
+   "date": "2026-12-29",
+   "items": [
+    {
+     "icon": "gearshape",
+     "en": [
+      "Settings, tidied up",
+      "Every page now has the same calm panels, with everything on one line and in one column. What belongs together stands together, and there is a line below that explains what you point at."
+     ],
+     "de": [
+      "Einstellungen, aufgeräumt",
+      "Jede Seite hat jetzt die gleichen ruhigen Felder, alles auf einer Linie und in einer Spalte. Was zusammengehört, steht zusammen, und eine Zeile darunter erklärt, worauf du zeigst."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "arrow.down.circle",
+     "en": [
+      "An installer of its own",
+      "Medium now installs itself in a window of its own. On the Mac you can also just open it from the disk image, and it moves into Applications."
+     ],
+     "de": [
+      "Ein eigener Installer",
+      "Medium installiert sich jetzt in einem eigenen Fenster. Auf dem Mac kannst du es auch direkt aus dem Image öffnen, dann zieht es selbst in den Programme-Ordner um."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "A nicer welcome",
+      "The first page has more room, fewer words and Medium’s own disc."
+     ],
+     "de": [
+      "Ein schöneres Willkommen",
+      "Die erste Seite hat mehr Platz, weniger Worte und Mediums eigene Disc."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "flag",
+     "en": [
+      "The question about reports is shorter",
+      "Four lines instead of a wall of text, the details one press away."
+     ],
+     "de": [
+      "Die Frage zu Berichten ist kürzer",
+      "Vier Zeilen statt viel Text, die Einzelheiten einen Klick entfernt."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "lock.fill",
+     "en": [
+      "“Don’t Allow” now means all of it",
+      "Reports about speed stayed on when you said no in Settings or in the pop-up. Now every kind is off."
+     ],
+     "de": [
+      "„Nicht erlauben“ gilt jetzt für alles",
+      "Berichte zum Tempo blieben an, wenn du in den Einstellungen oder im Fenster Nein gesagt hast. Jetzt ist jede Art aus."
+     ],
+     "only": "windows",
+     "phone": false
+    },
+    {
+     "icon": "hammer",
+     "en": [
+      "Games no longer seem to run forever",
+      "When Steam crashed, a game could stay marked as running until the next start. The shop no longer stays empty after an error either."
+     ],
+     "de": [
+      "Spiele laufen nicht mehr scheinbar ewig",
+      "Nach einem Absturz von Steam konnte ein Spiel bis zum nächsten Start als laufend gelten. Auch der Shop bleibt nach einem Fehler nicht mehr leer."
+     ],
+     "only": "windows",
+     "phone": false
+    }
+   ]
+  },
+  {
    "version": "1.15.1",
    "date": "2026-12-28",
    "items": [

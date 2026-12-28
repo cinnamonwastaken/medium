@@ -707,10 +707,11 @@ struct AgeNote: View {
 }
 
 struct TimeRules: View {
+    var title: String?
     @Binding var rules: Family.Rules
 
     var body: some View {
-        SettingsCard {
+        SettingsCard(title) {
             SettingsRow(title: L("Montag bis Freitag")) { limit($rules.weekday) }
             SettingsRow(title: L("Am Wochenende")) { limit($rules.weekend) }
             SettingsToggle(title: L("Schlafenszeit"), text: L("Dann startet kein Spiel mehr."), isOn: $rules.bedtime.animation(.smooth(duration: 0.25)))
@@ -751,9 +752,11 @@ struct JuniorSettings: View {
 
     private var intro: some View {
         VStack(alignment: .leading, spacing: 24) {
+            SettingsCard {
             Text("Medium für Kinder: Spiele nach Themen sortiert, das Alter groß auf jeder Seite, Sperren mit PIN und Spielzeiten.")
-                .font(.ui(15)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 10) { ForEach([0, 6, 10, 12, 16, 18], id: \.self) { AgeBadge(age: $0, size: 74) } }.accessibilityHidden(true)
+                .font(.ui(15)).foregroundStyle(QuietStyle()).lineSpacing(3).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 560, alignment: .leading).inRow()
+            HStack(spacing: 10) { ForEach([0, 6, 10, 12, 16, 18], id: \.self) { AgeBadge(age: $0, size: 74) } }.accessibilityHidden(true).inRow()
+            }
             Button("Medium Mini einrichten") { settingUp = true }.buttonStyle(PrimaryCapsuleButtonStyle())
         }
         .sheet(isPresented: $settingUp) { JuniorSetupSheet() }
@@ -761,7 +764,7 @@ struct JuniorSettings: View {
 
     private var parents: some View {
         let family = store.family, rules = family.rules
-        return VStack(alignment: .leading, spacing: 34) {
+        return VStack(alignment: .leading, spacing: 24) {
             if !rules.asks.isEmpty {
                 part(L("Wünsche")) {
                     ForEach(rules.asks) { a in
@@ -788,10 +791,10 @@ struct JuniorSettings: View {
                         AgeNote(age: rules.age)
                     }
                 }
+                .inRow()
             }
-            VStack(alignment: .leading, spacing: 10) {
-                head(L("Spielzeit"))
-                TimeRules(rules: Binding { rules } set: { n in set { $0 = n } })
+            VStack(alignment: .leading, spacing: 12) {
+                TimeRules(title: L("Spielzeit"), rules: Binding { rules } set: { n in set { $0 = n } })
                 if rules.weekday > 0 || rules.weekend > 0 || rules.bedtime {
                     SettingsCard {
                         SettingsRow(title: L("Heute länger spielen"), text: leftToday) { Menu("Zeit geben") { moreTime }.menuStyle(.button).buttonStyle(SoftButtonStyle()).fixedSize() }
@@ -836,9 +839,8 @@ struct JuniorSettings: View {
         store.family.change(edit); store.refreshJunior()
         if store.family.isOn, AgeGroup(store.family.rules.age) != before { Task { await store.loadJunior() } }   // other categories
     }
-    private func head(_ t: String) -> some View { Text(t).font(.ui(17, .bold)).accessibilityAddTraits(.isHeader) }
     private func part<C: View>(_ title: String, @ViewBuilder _ rows: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) { head(title); SettingsCard { rows() } }
+        SettingsCard(title) { rows() }
     }
 }
 
@@ -852,11 +854,9 @@ struct PlayedLately: View {
         let games = store.playLog.games()
         if !games.isEmpty {
             let week = store.playLog.week(chosen), most = max(week.map(\.minutes).max() ?? 0, 30)
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(title).font(.ui(17, .bold)).accessibilityAddTraits(.isHeader)
-                    Text("Letzte 7 Tage, \(playtimeWords(week.reduce(0) { $0 + $1.minutes }))").font(.ui(14)).foregroundStyle(QuietStyle())
-                }
+            SettingsCard(title) {
+                VStack(alignment: .leading, spacing: 18) {
+                Text("Letzte 7 Tage, \(playtimeWords(week.reduce(0) { $0 + $1.minutes }))").font(.ui(15, .semibold))
                 HStack(alignment: .bottom, spacing: 12) {
                     ForEach(week, id: \.date) { d in
                         VStack(spacing: 7) {
@@ -890,6 +890,8 @@ struct PlayedLately: View {
                         .buttonStyle(.plain).help("Nur dieses Spiel zeigen")
                     }
                 }
+                }
+                .inRow()
             }
         }
     }

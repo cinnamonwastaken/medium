@@ -965,6 +965,7 @@ public class SetupTests : InFolder
         string from = Path.Combine(Dir, "a.exe"), to = Path.Combine(Dir, "in", "Medium.exe");
         File.WriteAllText(from, "1"); Assert.True(Setup.Place(from, to)); File.WriteAllText(from, "2"); Assert.True(Setup.Place(from, to));
         Assert.Equal("2", File.ReadAllText(to)); Assert.Equal("1", File.ReadAllText(Updates.Beside(to, "old"))); Assert.False(File.Exists(Updates.Beside(to, "new")));
+        var told = new List<double>(); File.WriteAllBytes(from, new byte[2_500_000]); Assert.True(Setup.Place(from, to, told.Add)); Assert.Equal(3, told.Count); Assert.Equal(1, told[^1]); Assert.Equal(told.Order(), told); File.WriteAllText(to, "2");
         Assert.False(Setup.Place(Path.Combine(Dir, "none.exe"), to)); Assert.Equal("2", File.ReadAllText(to));
     }
 }
@@ -1305,6 +1306,11 @@ public class DiscordStatusTests
 
 public class SettingsSearchTests
 {
+    [Fact] public void No_means_no_to_every_kind_of_report()
+    {
+        var c = new ReportChoice().All(); Assert.False(c.None);
+        c.Nothing(); Assert.True(c.None);
+    }
     private static readonly SettingsPage.Entry[] all = [new("look", "Look", "Background", null), new("general", "General", "Language", "Takes effect at once."), new("speed", "Performance", "Windows Game Mode", "On. Windows uses it for games by itself."), new("play", "Playing", "Phone", "With the app: start games.")];
     [Fact] public void A_title_comes_before_a_sentence() => Assert.Equal(["Windows Game Mode", "Phone"], SettingsPage.Find(all, "gam").Select(e => e.Title));
     [Fact] public void Finds_several_words_in_any_order() => Assert.Equal("Windows Game Mode", Assert.Single(SettingsPage.Find(all, "mode win")).Title);

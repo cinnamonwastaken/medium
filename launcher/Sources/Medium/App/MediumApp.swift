@@ -8,6 +8,8 @@ struct MediumApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @State private var store = LibraryStore()
     @State private var nav = Navigation()
+    /// Opened from the disk image, and it is to stay there.
+    @State private var stays = false
     @Environment(\.openWindow) private var openWindow
     @AppStorage(Preferences.Key.menuBar) private var menuBar = ProcessInfo.processInfo.environment["MEDIUM_QUIET"] == nil
 
@@ -29,7 +31,7 @@ struct MediumApp: App {
     var body: some Scene {
         // One window: pages, downloads and settings all live in it.
         Window("Medium", id: "main") {
-            AccessibleRoot { ContentView() }
+            AccessibleRoot { if MoveIn.needed, !stays { InstallerView { withAnimation { stays = true } } } else { ContentView() } }
                 .environment(store)
                 .environment(nav)
                 .font(.ui(.body))

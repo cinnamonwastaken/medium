@@ -145,6 +145,15 @@ struct WelcomeView: View {
                         PassingCovers(entries: known, moving: motion).opacity(slide == 0 && greeted > 1 ? 1 : 0)
                             .animation(.smooth(duration: slide == 0 ? 1.2 : 0.2), value: slide == 0 && greeted > 1)
                             .ignoresSafeArea().transition(.opacity).accessibilityHidden(true)
+                    } else if step == .hello, !short {
+                        // Nothing installed yet: Medium's own disc, as in the installer.
+                        GeometryReader { g in
+                            // It ends where the page's words and buttons end.
+                            let size = min(g.size.height * 0.5, g.size.width * 0.3, 360)
+                            TurningDisc(size: size).position(x: min(g.size.width - 40, g.size.width / 2 + 450) - size / 2, y: g.size.height * 0.5)
+                        }
+                        .opacity(slide == 0 && greeted > 1 ? 1 : 0).animation(.smooth(duration: slide == 0 ? 1.2 : 0.2), value: slide == 0 && greeted > 1)
+                        .allowsHitTesting(false).ignoresSafeArea().transition(.opacity).accessibilityHidden(true)
                     }
                 }
         }
@@ -392,7 +401,7 @@ struct WelcomeView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         ReportPage(chosen: $reports) { reports = $0 }
                     }
-                    .frame(maxWidth: 640)
+                    .frame(maxWidth: 560)
                 }
                 .padding(.horizontal, 14).padding(.bottom, 24)
             }
@@ -439,10 +448,10 @@ struct WelcomeView: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { if slide == 0 { hand.spot = $0 } }
                     .opacity(hand.landed > 0 || greeted > 0 ? 1 : 0)
             }
-            .font(.ui(38, .bold)).fixedSize()
+            .font(.ui(46, .bold)).fixedSize()
             .accessibilityElement(children: .ignore).accessibilityLabel("Willkommen bei Medium").accessibilityAddTraits(.isHeader)
             .modifier(PagePart(0))
-            Text("Ein paar kurze Fragen, dann sucht Medium Spiele aus, die zu dir passen.").font(.ui(14)).foregroundStyle(QuietStyle()).padding(.top, 6)
+            Text("Alle deine Spiele an einem Ort.\nEin paar kurze Fragen, dann findet Medium neue, die zu dir passen.").font(.ui(17)).lineSpacing(4).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
                 .modifier(Greeted(greeted > 1)).modifier(PagePart(1))
             VStack(alignment: .leading, spacing: 10) {
                 Text("Wie heißt du?").font(.ui(20, .bold)).padding(.top, 20)
@@ -458,7 +467,7 @@ struct WelcomeView: View {
             .frame(maxWidth: 420, alignment: .leading)
             .padding(.top, 24)
             .modifier(Greeted(greeted > 2)).modifier(PagePart(2))
-            Text("Medium ist noch eine Beta. Wenn etwas falsch aussieht oder nicht klappt, melde es über die Flagge oben rechts. Ich sehe es mir so bald wie möglich an.")
+            Text("Medium ist noch eine Beta. Wenn etwas nicht klappt, sag es mir über die Flagge oben rechts.")
                 .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true).frame(maxWidth: 460, alignment: .leading).padding(.top, 34)
                 .modifier(Greeted(greeted > 2)).modifier(PagePart(2))
         }
@@ -487,16 +496,15 @@ struct WelcomeView: View {
     private var runtime: some View {
         Question(title: L("Windows-Unterstützung installieren"), text: L("Alles, was Windows-Spiele auf deinem Mac brauchen, in einem Paket.")) {
             VStack(alignment: .leading, spacing: 24) {
-                VStack(spacing: 0) {
+                SettingsCard {
                     ForEach(runtimeParts, id: \.title) { c in
                         HStack {
                             Text(c.title).font(.ui(15, .semibold))
                             Spacer()
                             Text(c.role).font(.ui(14)).foregroundStyle(QuietStyle())
                         }
-                        .padding(.vertical, 12)
+                        .frame(height: SettingsStyle.height)
                         .accessibilityElement(children: .combine)
-                        Rectangle().fill(.white.opacity(0.1)).frame(height: 1)
                     }
                 }
                 if store.nativeReady || store.runtimeInstall != .idle { RuntimePackageStatus() } else { rosettaStatus }

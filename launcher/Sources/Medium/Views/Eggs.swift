@@ -95,7 +95,9 @@ final class Eggs {
 struct SmallDisc: View {
     var turns: Int
     @Environment(\.lessMotion) private var lessMotion
-    private static let picture = DiscLayer.blank().flatMap { i -> CGImage? in
+    /// Drawn before anybody opens its page: on the main thread it cost a frame.
+    static func prepare() { Task.detached(priority: .utility) { _ = picture } }
+    private nonisolated static let picture = DiscLayer.blank().flatMap { i -> CGImage? in
         guard let c = CoverPictures.canvas(80, 80) else { return nil }
         c.interpolationQuality = .high; c.draw(i, in: CGRect(x: 0, y: 0, width: 80, height: 80))
         // So small, the tracks are one grey: the light has to be stronger to be seen turning.
@@ -284,7 +286,7 @@ private struct SpinningDisc: NSViewRepresentable {
 
 extension DiscLayer {
     /// Medium's own disc without a game: silver with fine tracks, the name small at the hub.
-    static func blank() -> CGImage? {
+    nonisolated static func blank() -> CGImage? {
         let d = 1280, side = CGFloat(d), space = CGColorSpace(name: CGColorSpace.sRGB)!
         guard let c = CGContext(data: nil, width: d, height: d, bitsPerComponent: 8, bytesPerRow: 0, space: space,
                                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
