@@ -29,7 +29,7 @@ A home for your games with covers, discs and a full-screen mode, in two editions
 | Build | `ci/build-dmg.sh` → `Medium.dmg` | `ci/build-windows.sh` → `Medium-Setup.exe`, `Medium-Windows.zip` |
 
 **Medium for Android** plays Windows games on the phone itself (Wine, FEX, DXVK, vkd3d-proton and Mesa's Zink, with touch controls). It can sign in to Steam itself and download your own games onto the phone. It is also the companion for both: your library with covers and discs,
-start games on the computer from the sofa, shop, wishlist with sale alerts, friends, achievements, downloads, and the phone as a controller over Wi-Fi or Bluetooth. Needs Android 12 on a 64-bit ARM phone. Not every game starts: none that needs a running Steam. DirectX 12 is new in 0.6.0 and not tried with a game yet. Code: [`android/`](android), build:
+start games on the computer from the sofa, shop, wishlist with sale alerts, friends, achievements, downloads, and the phone as a controller over Wi-Fi or Bluetooth. Needs Android 12 on a 64-bit ARM phone. Not every game starts: none that needs a running Steam. DirectX 12 is new in 0.6.0 and not tried with a game yet. Phones with a Mali graphics chip (Pixel and others) are supported for DirectX 8 to 11 from 0.12.0 on, not tried on a real one yet. Code: [`android/`](android), build:
 `ci/build-android.sh` → `Medium-Android.apk`. **Download: [Medium-Android.apk](https://github.com/cinnamonwastaken/medium/releases/latest/download/Medium-Android.apk)**. How it talks to Medium: [`android/PROTOCOL.md`](android/PROTOCOL.md).
 
 > [!WARNING]
