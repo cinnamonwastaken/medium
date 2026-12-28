@@ -113,6 +113,7 @@ def changes(call):
     if rooms is None or emojis is None or stickers is None: return
     hidden = {c['id'] for c in rooms if any(o['id'] == G and int(o['deny']) & 1024 for o in c['permission_overwrites'])}
     now = {'rooms': {c['id']: c['name'] for c in rooms if c['id'] not in hidden and c.get('parent_id') not in hidden and c['type'] != 4}, 'emojis': {e['id']: e['name'] for e in emojis}, 'stickers': {s['id']: s['name'] for s in stickers}}
+    moving = {e['id'] for e in emojis if e.get('animated')}
     state = load(); old = state.get('server'); state['server'] = now; all_ids = {c['id'] for c in rooms}; out = []
     if old == now: return
     if old:
@@ -123,7 +124,7 @@ def changes(call):
         # a picture that was only replaced has the same name and is no news
         for kind, one, many in (('emojis', 'New emoji', 'New emojis'), ('stickers', 'New sticker', 'New stickers')):
             new = [(k, n) for k, n in now[kind].items() if n not in old[kind].values()]
-            if new: out.append(f"- {one if len(new) == 1 else many}: " + (' '.join(f'<:{n}:{k}>' for k, n in new[:25]) if kind == 'emojis' else ', '.join(n for _, n in new)))
+            if new: out.append(f"- {one if len(new) == 1 else many}: " + (' '.join(f"<{'a' if k in moving else ''}:{n}:{k}>" for k, n in new[:25]) + (f' and {len(new) - 25} more' if len(new) > 25 else '') if kind == 'emojis' else ', '.join(n for _, n in new)))
         room = next((c['id'] for c in rooms if c['name'] == 'server-changelog'), None)
         if out and room and call('POST', f'/channels/{room}/messages', {'content': '\n'.join(out)[:2000], 'flags': 4096, 'allowed_mentions': {'parse': []}}) is None: return
     save(state)
