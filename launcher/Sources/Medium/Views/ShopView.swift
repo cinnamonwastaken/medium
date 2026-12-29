@@ -7,13 +7,15 @@ struct ShopTag: Hashable {
     var before: String?
     var discount = 0
     var level: RunRating.Level
+    /// Not out yet, or free: neither can be bought.
+    var soon = false, free = false
 }
 
 extension ShopItem {
     @MainActor func shopEntry(_ store: LibraryStore) -> CatalogEntry {
         var e = entry(store)
         e.tag = ShopTag(price: e.owned ? L("In deiner Sammlung") : priceText, before: e.owned ? nil : price?.before,
-                        discount: e.owned ? 0 : price?.discount ?? 0, level: RunRating.quick(self))
+                        discount: e.owned ? 0 : price?.discount ?? 0, level: RunRating.quick(self), soon: comingSoon, free: isFree && price == nil)
         return e
     }
 }

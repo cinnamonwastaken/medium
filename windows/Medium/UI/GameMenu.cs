@@ -15,6 +15,7 @@ public static class GameMenu
         {
             all.Add((lib.IsFavorite(g) ? "heart.fill" : "heart", lib.IsFavorite(g) ? L("Kein Favorit mehr", "Remove from Favorites") : L("Zu Favoriten hinzufügen", "Add to Favorites"), () => lib.Favorite(g)));
             all.Add(("square.stack.3d.up", L("Sammlungen …", "Collections…"), () => w.Show(new Shelving(g))));
+            if (GamePage.Bare(g)) all.Add(("magnifyingglass", L("Titelbild online suchen …", "Find a Cover Online…"), () => w.Show(new Designer(g, side: Designer.Side.Front, searches: true))));
             all.Add(("wand.and.stars", L("Gestalten …", "Customize…"), () => w.Show(new Designer(g))));
             if (Directory.Exists(g.Folder)) all.Add(("folder", L("Ordner öffnen", "Open Folder"), () => Opener.Folder(g.Folder!)));
             if (g.Store != Store.Own && !Launcher.Now.Holds(g)) all.Add(("xmark.circle", L("In Medium ausblenden", "Hide in Medium"), () => lib.Hide(g)));

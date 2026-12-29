@@ -156,15 +156,15 @@ private struct BigShowcase: View {
     var height: CGFloat
     var hasKeys = true
     var open: (CatalogEntry) -> Void
+    @State private var way = FlowWay()
 
     var body: some View {
         let chosen = entries.first { $0.id == selection.id }
+        let _ = way.follow(chosen?.id, in: entries)
         VStack(spacing: 10) {
             CoverFlow(entries: entries, selection: selection, height: height, hasKeys: hasKeys, open: open)
-            Text(selection.note ?? chosen?.name ?? " ").font(.ui(46, .bold)).lineLimit(1).minimumScaleFactor(0.6).contentTransition(.identity).padding(.horizontal, 80)
-            Text(chosen.map(state) ?? " ").font(.ui(18)).foregroundStyle(QuietStyle()).lineLimit(1)
-                .opacity(selection.moving ? 0 : 1)
-                .animation(.smooth(duration: 0.25), value: selection.moving)
+            PassingTitle(id: selection.note ?? chosen?.id ?? "", text: selection.note ?? chosen?.name ?? " ", way: way, size: 46).padding(.horizontal, 80)
+            PassingTitle(id: chosen?.id ?? "", text: chosen.map(state) ?? " ", way: way, size: 18, weight: .regular).foregroundStyle(QuietStyle())
         }
         .task(id: chosen?.art) { await backdrop.follow(chosen?.art) }
         .task(id: chosen?.gameID) {   // here A plays at once, without the game's page

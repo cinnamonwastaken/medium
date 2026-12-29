@@ -123,6 +123,7 @@ Medium shows prices, texts and pictures it loads from the stores while it runs. 
 | Steam, © Valve Corporation | store pages, pictures, news, achievements, friends |
 | [CheapShark](https://www.cheapshark.com) | free games and prices of Epic Games and GOG, lowest price so far. Offers open through its links, which is its condition |
 | [European Central Bank](https://www.ecb.europa.eu/stats/policy_and_exchange_rates/euro_reference_exchange_rates/html/index.en.html) | daily exchange rates, to show CheapShark's dollar prices in your own currency (marked with ≈) |
+| [Wikipedia](https://en.wikipedia.org) and [Wikimedia](https://www.wikimedia.org) | covers and logos of games, only when somebody searches for one. The pictures belong to their owners and stay on the person's own device |
 
 Names and pictures of games belong to their developers and publishers.
 

@@ -203,6 +203,7 @@ private struct SettingsHits: View {
                     }
                     if hits.isEmpty { Text("Keine Einstellung passt zu „\(text)“.").font(.ui(16)).foregroundStyle(QuietStyle()).padding(.horizontal, 16).padding(.top, 8) }
                 }
+                .animation(.smooth(duration: 0.15), value: hovering)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, 14).padding(.bottom, 48)
             }

@@ -130,6 +130,63 @@ public sealed class Turning : Control
     }
 }
 
+/// <summary>
+/// Icon and word of a button that stays the same one while its words change: they turn over in the covers' direction while it grows or
+/// shrinks to them, and what stands beside it moves along. The same as on the Mac (HomeView.swift, MainButton).
+/// </summary>
+public sealed class Wording : Panel
+{
+    private const double Takes = 0.34;
+    private Control now, before; private double from, t = 9; private int way = 1; private bool running;
+    public Wording(Control first) { now = before = first; Children.Add(first); ClipToBounds = false; }
+    public Control Now => now;
+
+    /// <summary>`way`: as for the name above it; 0, at once.</summary>
+    public void Show(Control next, int way)
+    {
+        var wide = Width_();
+        if (before != now) Children.Remove(before);
+        before = now; now = next; this.way = way; Children.Add(next);
+        if (way == 0 || !Clock.Moves) { Children.Remove(before); before = now; t = 9; Place(); InvalidateMeasure(); return; }
+        from = wide; t = 0; Place(); InvalidateMeasure();
+        if (!running) { running = true; Clock.Run(Tick); }
+    }
+    /// <summary>A button built anew where another one stood: it begins with that one's words, unless they are the same.</summary>
+    public void After(Wording? old)
+    {
+        if (old is null || Says(old.now) == Says(now) || !Clock.Moves) return;
+        from = old.now.DesiredSize.Width; before = old.now; old.Children.Clear(); Children.Insert(0, before); way = 1; t = 0; Place(); InvalidateMeasure();
+        if (!running) { running = true; Clock.Run(Tick); }
+    }
+    private static string? Says(Control c) => (c as Panel)?.Children.OfType<TextBlock>().FirstOrDefault()?.Text;
+    private bool Tick(double dt)
+    {
+        t += dt;
+        if (t >= Takes) { if (before != now) Children.Remove(before); before = now; t = 9; }
+        Place(); InvalidateMeasure();
+        return running = t < Takes;
+    }
+    private static double Smooth(double x) { x = Math.Clamp(x, 0, 1); return x * x * (3 - 2 * x); }
+    private double Width_() => t >= Takes ? now.DesiredSize.Width : from + (now.DesiredSize.Width - from) * Smooth(t / Takes);
+    /// <summary>The old words are gone before the new ones can be read.</summary>
+    private void Place()
+    {
+        void Put(Control c, double seen, double x) { c.Opacity = seen; c.RenderTransformOrigin = RelativePoint.Center; c.RenderTransform = seen >= 1 ? null : new MatrixTransform(Matrix.CreateScale(0.7 + 0.3 * seen, 1) * Matrix.CreateTranslation(x, 0)); }
+        if (before != now) { var g = Smooth(t / 0.11); Put(before, 1 - g, -22 * way * g); }
+        var k = t >= Takes ? 1 : 1 - Math.Pow(1 - Math.Clamp((t - 0.07) / (Takes - 0.07), 0, 1), 3); Put(now, k, 22 * way * (1 - k));
+    }
+    protected override Size MeasureOverride(Size s)
+    {
+        foreach (var c in Children) c.Measure(Size.Infinity);
+        return new(Width_(), Children.Max(c => c.DesiredSize.Height));
+    }
+    protected override Size ArrangeOverride(Size s)
+    {
+        foreach (var c in Children) c.Arrange(new((s.Width - c.DesiredSize.Width) / 2, (s.Height - c.DesiredSize.Height) / 2, c.DesiredSize.Width, c.DesiredSize.Height));
+        return s;
+    }
+}
+
 /// <summary>One control stands exactly in the middle, whatever stands beside it. Without it, all of them do together.</summary>
 public sealed class Around(double gap) : Panel
 {

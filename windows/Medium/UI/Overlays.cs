@@ -435,7 +435,10 @@ public static class Pick
     public static Task<IStorageFile?> Place(string name, string kind, string ending) => MainWindow.Now.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions { SuggestedFileName = name, DefaultExtension = ending, FileTypeChoices = [new FilePickerFileType(kind) { Patterns = ["*" + ending] }] });
     public static async void Program()
     {
-        if (await File(L("Welches Programm startet das Spiel?", "Which program starts the game?"), L("Programme", "Programs"), "*.exe", "*.lnk") is not { } path) return;
+        if (await File(L("Welches Programm startet das Spiel?", "Which program starts the game?"), L("Programme", "Programs"), "*.exe", "*.lnk") is { } path) Add(path);
+    }
+    public static void Add(string path)
+    {
         try { MainWindow.Now.Open(Library.Now.Add(path)); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { MainWindow.Now.Say(L("Das hat nicht geklappt", "That did not work"), L("Windows verweigert den Zugriff auf diese Datei.", "Windows denies access to this file.")); Log.Write("add", e.Message); }
     }

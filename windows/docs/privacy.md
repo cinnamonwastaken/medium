@@ -10,6 +10,7 @@ flowchart LR
     M -- "game number or search text<br/>language, country" --> S["Steam"]
     M -- "only when connected:<br/>your token" --> S
     M -- "a game's Steam number" --> C["CheapShark"]
+    M -- "a game's name, when you search for a cover" --> K["Wikipedia"]
     M -- "nothing but the request" --> B["European Central Bank"]
     M -- "nothing but the request" --> G["GitHub<br/>updates"]
     M -. "never" .-x X["anyone else"]
@@ -19,6 +20,7 @@ flowchart LR
 |---|---|---|
 | Names of your games from other stores **and of your own programs** | Steam's search | once per game, to find its picture |
 | Number of a game you don't own | CheapShark | when you open its page, for the lowest price ever |
+| Name of a game | Steam and Wikipedia (Wikimedia) | only when you search for a cover |
 | Nothing but the request itself | European Central Bank | at most twice a day, for exchange rates |
 | Nothing but the request itself | GitHub | when Medium opens and once an hour while it is open (and when you press "Look Now"), for `medium-update.json`; the new version only when you press "Update". No version number and no id go along |
 | Addresses of pictures of free games | the picture's host, as CheapShark names it | when "Currently Free" shows them |

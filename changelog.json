@@ -1,6 +1,73 @@
 {
  "versions": [
   {
+   "version": "1.17.0",
+   "date": "2026-12-29",
+   "items": [
+    {
+     "icon": "photo",
+     "en": [
+      "A cover for every game",
+      "Games without a picture, also your own programs and games from other launchers, can get one: Medium looks for it at Steam and Wikipedia, and you choose."
+     ],
+     "de": [
+      "Ein Titelbild für jedes Spiel",
+      "Spiele ohne Bild, auch eigene Programme und Spiele anderer Launcher, können eins bekommen: Medium sucht bei Steam und Wikipedia, und du suchst aus."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "play.fill",
+     "en": [
+      "One button that changes smoothly",
+      "From cover to cover, Play turns into Install or Buy inside the same button instead of jumping. What stands beside it glides along."
+     ],
+     "de": [
+      "Ein Knopf, der weich wechselt",
+      "Von Cover zu Cover wird aus Spielen im selben Knopf Installieren oder Kaufen, ohne Sprung. Was daneben steht, gleitet mit."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "plus",
+     "en": [
+      "Drop it on the window",
+      "Drag a program onto Medium to add it, or a disc from a friend to unwrap it."
+     ],
+     "de": [
+      "Einfach aufs Fenster ziehen",
+      "Zieh ein Programm auf Medium, um es hinzuzufügen, oder die Disc eines Freundes, um sie auszupacken."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "wand.and.stars",
+     "en": [
+      "Softer under the pointer",
+      "Buttons and rows that lit up at once now do it gently, and words change their colour together with their button."
+     ],
+     "de": [
+      "Weicher unter dem Zeiger",
+      "Knöpfe und Zeilen, die schlagartig aufleuchteten, tun es jetzt sanft, und Wörter wechseln ihre Farbe zusammen mit ihrem Knopf."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "bag",
+     "en": [
+      "No more “Buy” for games that aren’t out",
+      "On Home, a game that is still to come now says “View on Steam”, a free one “Get for Free”."
+     ],
+     "de": [
+      "Kein „Kaufen“ mehr, bevor es erscheint",
+      "Auf der Startseite steht bei einem kommenden Spiel jetzt „Auf Steam ansehen“, bei einem kostenlosen „Kostenlos holen“."
+     ],
+     "only": "mac",
+     "phone": false
+    }
+   ]
+  },
+  {
    "version": "1.16.0",
    "date": "2026-12-29",
    "items": [

@@ -1074,8 +1074,6 @@
 "Vielleicht ist es Zeit für eine kleine Pause." = "Maybe it’s time for a short break.";
 "Speichere bald oder schließ deinen Mac ans Netzteil an." = "Save soon or plug in your Mac.";
 "Noch %lld %% Akku" = "%lld%% battery left";
-"Kaufen · %@" = "Buy · %@";
-"Kaufen" = "Buy";
 "Bedienungshilfen" = "Accessibility";
 "Textgröße" = "Text size";
 "Normal" = "Standard";
@@ -1539,7 +1537,6 @@
 "Karten" = "Cards";
 "Poster" = "Posters";
 "Liste" = "List";
-"Noch nicht gespielt" = "Not played yet";
 "Steam konnte seine Dateien nicht laden. Prüfe die Internetverbindung und versuch es noch einmal." = "Steam could not load its files. Check your internet connection and try again.";
 "Handy verbinden" = "Connect a phone";
 "Kopiert die Kamera den Code nur, füge ihn in der App ein." = "If the camera only copies the code, paste it in the app.";
@@ -1752,7 +1749,6 @@
 "Wähle ein Bild, oder zieh es hierher." = "Choose a picture, or drag it here.";
 "Das Bild konnte nicht gelesen werden." = "The picture could not be read.";
 "Kleiner" = "Smaller";
-"Größer" = "Larger";
 "Nach links drehen" = "Turn left";
 "Nach rechts drehen" = "Turn right";
 "Nach vorn holen" = "Bring to front";
@@ -1862,7 +1858,6 @@
 "Sie helfen dem Entwickler, Fehler zu beheben.\nOhne deine Einwilligung wird nichts gesendet." = "They help the developer fix what breaks.\nNothing is sent without your consent.";
 "So sieht ein Bericht aus" = "What a report looks like";
 "Beim Senden sieht Sentry technisch bedingt deine IP-Adresse. Sie steht nicht im Bericht." = "For technical reasons, Sentry sees your IP address while sending. It is not in the report.";
-"Name des Spiels" = "Name of the game";
 "Runde" = "Round";
 "Bauart" = "Build";
 "Engine" = "Engine";
@@ -1894,7 +1889,6 @@
 "Titelbild" = "Cover";
 "Bild auswählen …" = "Choose Picture…";
 "Anderes Bild auswählen …" = "Choose Another Picture…";
-"Du kannst ein Bild auch einfach hierher ziehen. Hochkant passt es am besten." = "You can also just drag a picture here. Upright ones fit best.";
 "Steam-Familie" = "Steam family";
 "1 Spiel geliehen" = "1 game lent to you";
 "%lld Spiele geliehen" = "%lld games lent to you";
@@ -2085,3 +2079,12 @@
 "macOS hat es nicht zugelassen. Zieh Medium stattdessen im Finder auf „Programme“." = "macOS did not allow it. Drag Medium onto Applications in the Finder instead.";
 "Alle deine Spiele an einem Ort.\nEin paar kurze Fragen, dann findet Medium neue, die zu dir passen." = "All your games in one place.\nA few short questions, then Medium finds new ones that suit you.";
 "Medium ist noch eine Beta. Wenn etwas nicht klappt, sag es mir über die Flagge oben rechts." = "Medium is still a beta. If something doesn’t work, tell me with the flag at the top right.";
+"Titelbild online suchen …" = "Find a Cover Online…";
+"Dieses Spiel hat noch kein Titelbild." = "This game has no cover yet.";
+"Titelbild suchen" = "Find a Cover";
+"Oder zieh eins hierher." = "Or drag one here.";
+"Online suchen" = "Search Online";
+"Suche läuft …" = "Searching…";
+"Medium fragt Steam und Wikipedia nach diesem Namen, sonst nichts." = "Medium asks Steam and Wikipedia for this name, nothing else.";
+"Nichts gefunden. Versuch es mit einem kürzeren Namen." = "Nothing found. Try a shorter name.";
+"Gerade kommt keine Antwort. Bist du online?" = "No answer right now. Are you online?";

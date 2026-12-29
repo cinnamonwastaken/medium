@@ -55,9 +55,11 @@ struct Game: Identifiable, Codable, Hashable {
     var modsBuild: String?
     /// File name of the user's own cover in CoverStore.
     var cover: String?
+    /// The same game on Steam, for one from elsewhere: it lends its pictures, nothing else.
+    var twin: Int?
 
     var coverURL: URL? { cover.map(CoverStore.url) }
-    var art: ArtSource { ArtSource(appID: steamAppID, cover: coverURL) }
+    var art: ArtSource { ArtSource(appID: steamAppID ?? twin, cover: coverURL) }
     var exeName: String { URL(filePath: exePath).lastPathComponent }
     /// Per game, not per program name: "Game.exe" is common.
     var logURL: URL { Paths.logs.appending(path: "\(exeName)-\(id.uuidString.prefix(8)).log") }

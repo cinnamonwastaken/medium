@@ -90,7 +90,7 @@ private struct TopBarPlaces: View {
                 .accessibilityValue(t.note > 0 ? L("\(t.note) spielen gerade") : "")
             }
         }
-        .animation(.smooth(duration: 0.3), value: place)
+        .animation(.smooth(duration: 0.3), value: place).animation(.smooth(duration: 0.15), value: hovered)
         .onChange(of: place) { keyed = false }
         .fixedSize()
     }

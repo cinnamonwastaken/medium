@@ -80,10 +80,11 @@ private struct GamePage: View {
             }
         } content: {
             status
+            if game.art.isEmpty, !store.family.isOn { CoverOffer(entry: store.entry(game)) }
             if let d = store.download(for: steamID) { DownloadCard(download: d, named: false).frame(maxWidth: 640) }
             AboutGame(appID: steamID, game: game, text: details?.shortDescription, facts: infoItems)
             if !game.isMacProgram { SmoothnessCard(game: game, sessions: store.sessions[game.id] ?? []) }
-            if steamID == nil { SteamTwinPart(name: game.name) }
+            if steamID == nil { SteamTwinPart(name: game.name, game: game) }
             if let media = details?.media { MediaGallery(media: media) }
             if let id = steamID {
                 NewsPart(appID: id, lastPlayed: game.lastPlayed)
@@ -97,7 +98,7 @@ private struct GamePage: View {
             GameSettingsSheet(game: $game, rec: $rec)
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard let picture = urls.first(where: { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }) else { return false }
+            guard let picture = urls.first(where: { UTType(filenameExtension: $0.pathExtension)?.conforms(to: .image) == true }) else { return nav.take(dropped: urls) }
             store.setCover(picture, for: game.id)
             return true
         }
@@ -140,7 +141,7 @@ private struct GamePage: View {
         if let achievements { items.append(achievements.infoItem) }
         items += details?.facts ?? []
         // Only when it changes how the game runs.
-        if PowerState.recent.saveEnergy { items.append(PowerState.recent.infoItem) }
+        if PowerState.recent.saveEnergy, !game.isMacProgram { items.append(PowerState.recent.infoItem) }
         return items
     }
 
@@ -178,8 +179,7 @@ private struct GamePage: View {
                     symbol: "thermometer.high", tint: .orange)
         } else if UpdateWatch.worse(store.sessions[game.id] ?? []) != nil, Preferences.Care.updates.isOn {
             note(L("Seit dem letzten Update läuft es unruhiger. Medium sucht neue Einstellungen."), "clock.arrow.circlepath")
-        } else if game.isMacProgram {
-            note(L("Ein Mac-Programm. Medium startet es, um alles andere kümmert es sich selbst."), "info.circle")
+        } else if game.isMacProgram {   // the rating below says it
         } else if !store.canRunWindows {
             note(L("Zum Spielen fehlt noch die Windows-Unterstützung. Du installierst sie in den Einstellungen unter „Windows“."), "info.circle")
         } else if store.usesVM, !store.vm.isSetUp {
@@ -363,6 +363,7 @@ private struct GameSettingsSheet: View {
 /// Return first asks for the program, then adds the game.
 struct AddGameSheet: View {
     @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
     @Environment(\.dismiss) private var dismiss
     var onAdd: (Game.ID) -> Void
 
@@ -437,7 +438,10 @@ struct AddGameSheet: View {
             choose(url)
             return true
         }
-        .onAppear { bottleID = bottleID ?? store.bottles.first?.id }
+        .onAppear {
+            bottleID = bottleID ?? store.bottles.first?.id
+            if let url = nav.dropped { nav.dropped = nil; choose(url) }
+        }
     }
 
     private func choose(_ url: URL) {

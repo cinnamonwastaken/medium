@@ -172,7 +172,7 @@ private struct RowButton: View {
                 .frame(width: 30, height: 30).keyStop(look: .soft).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onPointer { hovering = $0 }
+        .onPointer { hovering = $0 }.animation(.smooth(duration: 0.15), value: hovering)
         .accessibilityLabel(title)
         .help(title)
     }

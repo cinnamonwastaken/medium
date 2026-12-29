@@ -160,6 +160,7 @@ struct ContentView: View {
             Task { await store.collectSessions() }
         }
         .sheet(item: $nav.web) { SteamShopSheet($0) }
+        .dropDestination(for: URL.self) { urls, _ in didOnboard && !opening && nav.take(dropped: urls) }
         .sheet(isPresented: $nav.showAddGame) { AddGameSheet { nav.open(game: $0) } }
         .sheet(isPresented: $nav.showNewBottle) { NewBottleSheet { _ in nav.open(settings: .bottles) } }
         .sheet(isPresented: $updater.offering) { UpdateSheet() }

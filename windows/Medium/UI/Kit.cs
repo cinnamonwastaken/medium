@@ -155,13 +155,15 @@ public static class Kit
         Clock.Glide(0.25, t => image.Opacity = t, () => { if (name is not null) name.IsVisible = false; });
     }
 
-    public static Tap Button(string? text, string? icon, Look look, Action press, double size = 14)
+    /// <summary>A button whose words can turn over into others.</summary>
+    public static Tap Worded(string text, string icon, Look look, Action press, double size = 14) => Button(text, icon, look, press, size, true);
+    public static Tap Button(string? text, string? icon, Look look, Action press, double size = 14, bool worded = false)
     {
         var big = look == Look.White;
         var row = Row(big ? 10 : 8, icon is null ? null : new Icon(icon, size * 1.3), text is null ? null : T(text, size, big ? FontWeight.Bold : FontWeight.SemiBold));
         row.HorizontalAlignment = HorizontalAlignment.Center; row.VerticalAlignment = VerticalAlignment.Center;
         var round = text is null;
-        return new Tap(row, look, press)
+        return new Tap(worded ? new Wording(row) : row, look, press)
         {
             Height = size * (big ? 3.3 : 2.6), MinWidth = size * (big ? 3.3 : 2.6), Corner = 100, Inset = round ? new(0) : new(size * (big ? 1.7 : 1.15), 0), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center
         };
@@ -323,6 +325,8 @@ public class Tap : Panel
         body.Child = content;
         Children.Add(plate); Children.Add(body);
         plate.Transitions = [new BrushTransition { Property = Border.BackgroundProperty, Duration = TimeSpan.FromMilliseconds(140) }];
+        // Words change their colour with the plate: at once, they stood white on white for a moment.
+        body.Transitions = [new BrushTransition { Property = TextElement.ForegroundProperty, Duration = TimeSpan.FromMilliseconds(140) }];
         RenderTransformOrigin = RelativePoint.Center;
         if (look is Look.Picture or Look.White or Look.Pill) { RenderTransform = Avalonia.Media.Transformation.TransformOperations.Parse("scale(1)"); Transitions = [new TransformOperationsTransition { Property = RenderTransformProperty, Duration = TimeSpan.FromMilliseconds(180), Easing = new CubicEaseOut() }]; }
         Focusable = false;
@@ -381,7 +385,7 @@ public class Tap : Panel
         // Every step of the arrow keys paints all buttons, hidden pages too: a new brush or size starts a transition, so only a real change sets one.
         var next = KeepsColors && chosen ? 0.28 : fill;
         if (next != shade) plate.Background = Kit.White(shade = next);
-        TextElement.SetForeground(this, ink && !KeepsColors ? Brushes.Black : Brushes.White);
+        TextElement.SetForeground(body, ink && !KeepsColors ? Brushes.Black : Brushes.White);
         if (Look is Look.Picture && Steers is null) Grow(chosen ? 1.07 : bright ? 1.03 : 1);
         if (Look is Look.White or Look.Pill) Grow((chosen ? 1.06 : 1) * (Look is Look.Pill && (down || dips) ? 0.965 : 1));
         if (Look is Look.Pill) ZIndex = chosen ? 1 : 0;

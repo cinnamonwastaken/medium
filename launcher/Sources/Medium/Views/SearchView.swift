@@ -488,7 +488,7 @@ private struct SearchLine: View {
         }
         .buttonStyle(.plain)
         .padding(.horizontal, -14)   // the text lines up with the headings
-        .onPointer { hovering = $0 }
+        .onPointer { hovering = $0 }.animation(.smooth(duration: 0.15), value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -525,6 +525,6 @@ private struct QuietTextButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.ui(14)).foregroundStyle(hovering ? .primary : .secondary)
-            .opacity(configuration.isPressed ? 0.7 : 1).contentShape(Rectangle()).onPointer { hovering = $0 }
+            .opacity(configuration.isPressed ? 0.7 : 1).contentShape(Rectangle()).onPointer { hovering = $0 }.animation(.smooth(duration: 0.15), value: hovering)
     }
 }

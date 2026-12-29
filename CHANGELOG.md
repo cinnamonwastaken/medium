@@ -2,6 +2,14 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.17.0 (2026-12-29)
+
+- **A cover for every game**: Games without a picture, also your own programs and games from other launchers, can get one: Medium looks for it at Steam and Wikipedia, and you choose.
+- **One button that changes smoothly**: From cover to cover, Play turns into Install or Buy inside the same button instead of jumping. What stands beside it glides along.
+- **Drop it on the window**: Drag a program onto Medium to add it, or a disc from a friend to unwrap it.
+- **Softer under the pointer**: Buttons and rows that lit up at once now do it gently, and words change their colour together with their button.
+- **No more “Buy” for games that aren’t out** (Mac): On Home, a game that is still to come now says “View on Steam”, a free one “Get for Free”.
+
 ## 1.16.0 (2026-12-29)
 
 - **Settings, tidied up**: Every page now has the same calm panels, with everything on one line and in one column. What belongs together stands together, and there is a line below that explains what you point at.

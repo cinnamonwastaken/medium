@@ -68,7 +68,7 @@ private struct WorkshopCard: View {
         }
         .contentShape(Rectangle())
         .keyStop(corner: 12, look: .grow)
-        .onPointer { hovering = $0 }
+        .onPointer { hovering = $0 }.animation(.smooth(duration: 0.15), value: hovering)
         .accessibilityElement(children: .combine)
     }
 }

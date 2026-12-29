@@ -9,6 +9,8 @@ struct CatalogEntry: Identifiable, Hashable {
     var appID: Int?
     var gameID: Game.ID?
     var cover: URL?
+    /// Steam's number of the same game, for one from elsewhere: only for its pictures.
+    var twin: Int?
     var installed = false
     /// Art of a game without a Steam number (the shop).
     var poster: URL?
@@ -20,14 +22,14 @@ struct CatalogEntry: Identifiable, Hashable {
 
     init(_ g: Game, detail: String) {
         id = "g\(g.id)"; name = g.name; self.detail = detail
-        appID = g.steamAppID; gameID = g.id; cover = g.coverURL; installed = true
+        appID = g.steamAppID; gameID = g.id; cover = g.coverURL; twin = g.twin; installed = true
     }
 
     init(_ a: SteamApp, detail: String, installed: Bool) {
         id = "s\(a.appID)"; name = a.name; self.detail = detail; appID = a.appID; self.installed = installed
     }
 
-    var art: ArtSource { ArtSource(appID: appID, cover: cover, poster: poster, hero: hero) }
+    var art: ArtSource { ArtSource(appID: appID ?? twin, cover: cover, poster: poster, hero: hero) }
 }
 
 /// Which game stands in the middle. An object of its own, so that a page passes it on without being

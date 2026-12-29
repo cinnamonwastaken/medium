@@ -252,7 +252,7 @@ struct GameCaption: View {
     @Environment(LibraryStore.self) private var store
     @Environment(Navigation.self) private var nav
     var entry: CatalogEntry
-    /// Covers are flying past: only the name, the rest comes back when they rest.
+    /// Covers are flying past.
     var passing = false
     /// The start page: larger, and with a way to get games that are not here yet.
     var large = false
@@ -265,16 +265,11 @@ struct GameCaption: View {
     var body: some View {
         VStack(spacing: 6) {
             PassingTitle(id: note ?? entry.id, text: note ?? entry.name, way: way, size: large ? 44 : 28)
-            PassingTitle(id: entry.id, text: facts, way: way, size: large ? 15 : 12, weight: .regular).foregroundStyle(QuietStyle()).opacity(passing ? 0 : 1)
+            PassingTitle(id: entry.id, text: facts, way: way, size: large ? 15 : 12, weight: .regular).foregroundStyle(QuietStyle())
             HStack(spacing: 10) {
-                if let d = store.download(for: entry.appID), !d.isUpdate {
-                    Button(d.title, icon: "tray.and.arrow.down") { nav.go(.downloads) }.buttonStyle(PrimaryCapsuleButtonStyle())
-                } else if let lock = store.lock(entry) {
-                    AskParentsButton(entry: entry, lock: lock)
-                } else if entry.gameID != nil || entry.installed || entry.runsOnMac {
-                    PlayButton(entry: entry)
-                } else if large {
-                    if entry.owned { InstallButton(entry: entry) } else { BuyButton(entry: entry) }
+                if let act = MainAction(entry, store, buys: large) {
+                    MainButton(entry: entry, act: act, way: way)
+                    if act.kind == .starting, let id = entry.gameID, store.steamStarts[id] != nil { Button("Abbrechen") { store.cancelStart(id) }.buttonStyle(SoftButtonStyle()).transition(.opacity) }
                 }
             }
             .overlay(alignment: .trailing) {
@@ -285,12 +280,12 @@ struct GameCaption: View {
             }
             .overlay(alignment: .leading) { if large { AgeSealButton(entry: entry, way: way).frame(width: 40).offset(x: -54) } }
             .controlSize(large ? .large : .regular)
+            .animation(MainButton.change, value: MainAction(entry, store, buys: large)?.title)   // what stands beside it moves along
             .frame(height: large ? 48 : 40)   // the same for every game: the covers above must not move
             .padding(.top, large ? 12 : 8)
-            .opacity(passing ? 0 : 1)
+            .allowsHitTesting(!passing)   // the next game is on its way
         }
         .frame(maxWidth: .infinity)
-        .animation(.smooth(duration: passing ? 0.12 : 0.3), value: passing)
     }
 
     private var facts: String {
@@ -313,7 +308,7 @@ struct GameCaption: View {
 
 /// The name turns over letter by letter when the covers move on, in the direction they go. The same as in the Windows edition (Turning.cs).
 /// Everything stays within its own line, away from the covers above and the words below.
-private struct PassingTitle: View {
+struct PassingTitle: View {
     @Environment(\.lessMotion) private var reduceMotion
     var id: String
     var text: String
@@ -431,27 +426,117 @@ struct InstallButton: View {
         let busy = store.busy.contains("steam-install")
         Button(busy ? "Steam wird installiert …" : "Installieren", icon: "tray.and.arrow.down") {
             Haptics.thump(); also()
-            Task {
-                guard let id = entry.appID, store.canRunWindows, let bottle = store.steamHome?.id,
-                      await store.details(for: id)?.nativeMac != true else { return nav.open(entry) }
-                nav.open(entry)   // there the download shows, and what Steam asks for
-                await store.installSteamGame(id, in: bottle)
-            }
+            Self.install(entry, store, nav)
         }
         .buttonStyle(PrimaryCapsuleButtonStyle())
         .disabled(busy)
     }
+    static func install(_ entry: CatalogEntry, _ store: LibraryStore, _ nav: Navigation) {
+        Task {
+            guard let id = entry.appID, store.canRunWindows, let bottle = store.steamHome?.id,
+                  await store.details(for: id)?.nativeMac != true else { return nav.open(entry) }
+            nav.open(entry)   // there the download shows, and what Steam asks for
+            await store.installSteamGame(id, in: bottle)
+        }
+    }
 }
 
-/// For a wish: its price, and Steam's own page to buy it.
-private struct BuyButton: View {
+/// What the one button under the covers does for a game.
+@MainActor struct MainAction {
+    enum Kind { case loads, locked, stop, runs, starting, play, installing, install, buy }
+    var kind: Kind
+    var title: String
+    var icon: String
+
+    init?(_ e: CatalogEntry, _ store: LibraryStore, buys: Bool) {
+        let runs = e.gameID.map(store.isRunning) == true
+        (kind, title, icon) = if let d = store.download(for: e.appID), !d.isUpdate { (.loads, d.title, "tray.and.arrow.down") }
+        else if store.lock(e) != nil, !runs { (.locked, L("Eltern fragen"), "lock.fill") }
+        else if runs { (.stop, L("Beenden"), "stop.fill") }
+        else if e.appID != nil, e.runsOnMac { (.runs, L("Läuft"), "play.fill") }
+        else if e.gameID.map(store.launching.contains) == true { (.starting, L("Startet …"), "hourglass") }
+        else if e.gameID != nil || e.installed { (.play, L("Spielen"), "play.fill") }
+        else if !buys { (.play, "", "") }
+        else if e.owned { store.busy.contains("steam-install") ? (.installing, L("Steam wird installiert …"), "tray.and.arrow.down") : (.install, L("Installieren"), "tray.and.arrow.down") }
+        else if let t = e.tag, t.free, !t.soon { (.buy, L("Kostenlos holen"), "tray.and.arrow.down") }
+        else if let t = e.tag, !t.soon, !t.price.isEmpty { (.buy, L("Kaufen · \(t.price)"), "bag") }
+        else { (.buy, L("Auf Steam ansehen"), "bag") }
+        if title.isEmpty { return nil }
+    }
+}
+
+/// It stays the same button from cover to cover: only its words turn over, in the covers' direction, while it grows or shrinks to them.
+/// The same as in the Windows edition (Turning.cs, Wording).
+private struct MainButton: View {
+    static let change = Animation.smooth(duration: 0.34)
+    @Environment(LibraryStore.self) private var store
+    @Environment(Navigation.self) private var nav
+    @Environment(\.lessMotion) private var lessMotion
     var entry: CatalogEntry
-    @State private var buying = false
+    var act: MainAction
+    var way: FlowWay
+    @State private var buying: CatalogEntry?
+    /// The triangle goes ahead and comes back before the hourglass takes its place.
+    @State private var nudge = false
+    @State private var nudges = 0
 
     var body: some View {
-        Button(entry.tag.map { $0.price.isEmpty ? L("Kaufen") : L("Kaufen · \($0.price)") } ?? L("Kaufen"), icon: "bag") { Haptics.thump(); buying = true }
-            .buttonStyle(PrimaryCapsuleButtonStyle())
-            .sheet(isPresented: $buying) { SteamShopSheet(entry) }
+        Button(action: press) {
+            words.hidden().overlay {
+                ZStack {
+                    words.fixedSize().id(nudge ? "play" : act.kind == .loads ? "loads" : act.title).transition(lessMotion ? AnyTransition.opacity : AnyTransition(Turn(way: way)))
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, -30)
+                .mask { HStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 18); Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18) } }   // nothing leaves the button
+            }
+        }
+        .buttonStyle(PrimaryCapsuleButtonStyle())
+        .disabled(act.kind == .starting || act.kind == .installing)
+        .animation(Self.change, value: act.title)
+        .help(act.kind == .stop ? L("Spiel beenden (⌘.)") : act.kind == .runs ? L("Spiel nach vorn holen") : "")
+        .accessibilityLabel(act.title)
+        .sheet(item: $buying) { SteamShopSheet($0) }
+    }
+
+    private var words: some View {
+        Label { Text(act.title) } icon: {
+            Icon(nudge ? "play.fill" : act.icon)
+                .keyframeAnimator(initialValue: 0.0, trigger: nudges) { c, x in c.offset(x: x) } keyframes: { _ in
+                    CubicKeyframe(3, duration: 0.12)
+                    CubicKeyframe(0, duration: 0.2)
+                }
+        }
+    }
+
+    private struct Turn: Transition {
+        var way: FlowWay
+        func body(content: Content, phase: TransitionPhase) -> some View {
+            let w: Double = way.forward ? 1 : -1
+            content.opacity(phase.isIdentity ? 1 : 0)
+                .scaleEffect(x: phase.isIdentity ? 1 : 0.7, anchor: .center)
+                .offset(x: phase == .willAppear ? 22 * w : phase == .didDisappear ? -22 * w : 0)
+                // The old words are gone before the new ones can be read.
+                .animation(phase == .didDisappear ? .easeIn(duration: 0.11) : .smooth(duration: 0.27).delay(0.07), value: phase)
+        }
+    }
+
+    private func press() {
+        Haptics.thump()
+        switch act.kind {
+        case .loads: nav.go(.downloads)
+        case .locked: if let lock = store.lock(entry) { store.family.question = .init(entry: entry, lock: lock) {} }
+        case .stop: if let id = entry.gameID { store.stop(id) }
+        case .runs: if let id = entry.appID { MacGames.shared.bringForward(id) }
+        case .play:
+            if !lessMotion {
+                nudge = true; nudges += 1
+                Task { try? await Task.sleep(for: .milliseconds(320)); withAnimation(Self.change) { nudge = false } }
+            }
+            store.play(entry)
+        case .install: InstallButton.install(entry, store, nav)
+        case .buy: buying = entry
+        case .starting, .installing: break
+        }
     }
 }
 

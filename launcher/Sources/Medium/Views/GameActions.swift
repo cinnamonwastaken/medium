@@ -29,18 +29,34 @@ struct CustomizeButton: View {
     var entry: CatalogEntry
     @Environment(LibraryStore.self) private var store
     @State private var side: DesignSheet.Side?
+    @State private var searches = false
     @State private var anchor = AnchorView.Box()
 
     var body: some View {
         Button("Gestalten", icon: "wand.and.stars") { ArtMenuPopup.show(items, below: anchor.view) }
             .buttonStyle(SoftButtonStyle()).help(L("Titelbild, Sticker und Hülle"))
             .background(AnchorView(box: anchor))
-            .sheet(isPresented: Binding { side != nil } set: { if !$0 { side = nil } }) { DesignSheet(game: entry, side: side ?? .shape) }
+            .sheet(isPresented: Binding { side != nil } set: { if !$0 { side = nil } }) { DesignSheet(game: entry, side: side ?? .shape, searches: searches) }
     }
 
     private var items: [ArtMenuItem] {
-        (!store.takesCover(entry) ? [] : [ArtMenuItem(title: L("Eigenes Titelbild …"), symbol: "photo") { side = .front }])
+        (!store.takesCover(entry) ? [] : [ArtMenuItem(title: L("Titelbild online suchen …"), symbol: "magnifyingglass") { searches = true; side = .front },
+                                            ArtMenuItem(title: L("Eigenes Titelbild …"), symbol: "photo") { searches = false; side = .front }])
             + [ArtMenuItem(title: L("Sticker aufkleben …"), symbol: "sticker") { side = .stickers }, ArtMenuItem(title: L("Hülle gestalten …"), symbol: "wand.and.stars") { side = .shape }]
+    }
+}
+
+/// A game nobody has a picture of: Medium offers to look for one.
+struct CoverOffer: View {
+    var entry: CatalogEntry
+    @State private var searching = false
+
+    var body: some View {
+        HStack(spacing: 14) {
+            Label("Dieses Spiel hat noch kein Titelbild.", icon: "photo").font(.ui(15)).foregroundStyle(QuietStyle())
+            Button("Titelbild suchen") { searching = true }.buttonStyle(SoftButtonStyle())
+        }
+        .sheet(isPresented: $searching) { DesignSheet(game: entry, side: .front, searches: true) }
     }
 }
 

@@ -165,12 +165,12 @@ public sealed class HomePage : Page
         // The button stays the same one while it says the same: nothing is built for a step.
         if (whiteSays != Verb && done is null)
         {
-            var chosen = white is not null && KeyCursor.Current == white;
             ring = null;
             var fresh = PlayButton(() => Flow.Current, g, 16, r => ring = r);
-            buttons.Children.Clear(); buttons.Children.Add(age); buttons.Children.Add(fresh); buttons.Children.Add(dice);
-            buttons.Main = white = fresh; whiteSays = Verb;
-            if (chosen) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null) KeyCursor.Choose(white, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
+            // From cover to cover it stays the same button: only its words turn over.
+            if (whiteSays is not null && white?.Content is Wording w && fresh.Content is Wording next) { var words = next.Now; next.Children.Clear(); w.Show(words, way == 0 ? 1 : way); }
+            else { buttons.Children.Clear(); buttons.Children.Add(age); buttons.Children.Add(fresh); buttons.Children.Add(dice); buttons.Main = white = fresh; }
+            whiteSays = Verb;
         }
         dice.IsVisible = Flow.Games.Count > 2;
         var rating = Ages.Of(g);
@@ -234,9 +234,9 @@ public sealed class HomePage : Page
     {
         var (word, icon) = PlayWord(now);
         Tap? t = null;
-        t = Kit.Button(word, icon, Look.White, () => { if (which() is not { } g) return; if (g is { Installed: false, Progress: not null, Store: Store.Steam }) Opener.Open("steam://open/downloads"); else { if (g.Installed) t?.Sign()?.Nudge(); MainWindow.Now.Play(g); } }, size);
+        t = Kit.Worded(word, icon, Look.White, () => { if (which() is not { } g) return; if (g is { Installed: false, Progress: not null, Store: Store.Steam }) Opener.Open("steam://open/downloads"); else { if (g.Installed) t?.Sign()?.Nudge(); MainWindow.Now.Play(g); } }, size);
         // A download shows how far it is where its icon stood.
-        if (loads is not null && now is { Installed: false, Progress: { } part } && t.Content is StackPanel row && row.Children[0] is Icon) { var ring = new Ring(size * 1.3, part); row.Children[0] = ring; loads(ring); }
+        if (loads is not null && now is { Installed: false, Progress: { } part } && t.Content is Wording { Now: StackPanel row } && row.Children[0] is Icon) { var ring = new Ring(size * 1.3, part); row.Children[0] = ring; loads(ring); }
         return t;
     }
 }

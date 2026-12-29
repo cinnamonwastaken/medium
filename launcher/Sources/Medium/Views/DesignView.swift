@@ -40,19 +40,29 @@ struct DesignSheet: View {
     @State private var choosing = false
     @State private var kept = false
     @State private var dropping = false
+    // Fronts from the net.
+    @State private var asked: String
+    @State private var hits: [FoundCover] = []
+    @State private var faces: [String: CGImage] = [:]
+    @State private var seeking = false
+    @State private var sought: String?
+    @State private var chosen: String?
+    @State private var search: Task<Void, Never>?
+    private let searches: Bool
     @State private var removing: String?
     @AppStorage("stickerCutOut") private var cutOut = true
     private let begin: [Sticker], first: CaseDesign
     /// These cases have stickers of their own already, not only what the design brings along.
     private let hadOwn: Bool
 
-    init(game: CatalogEntry?, side: Side = .shape) {
+    init(game: CatalogEntry?, side: Side = .shape, searches: Bool = false) {
         self.init(game, design: game.map { Designs.shared.of($0) } ?? Designs.shared.common, stickers: game.map { Designs.shared.shown(on: $0) } ?? Designs.shared.commonStickers,
-                  hadOwn: game.map { Designs.shared.stickers(of: $0) != nil } ?? (Designs.shared.commonStickers != nil), side: side)
+                  hadOwn: game.map { Designs.shared.stickers(of: $0) != nil } ?? (Designs.shared.commonStickers != nil), side: side, searches: searches)
     }
     init(look: LookTheme) { self.init(nil, design: look.design, stickers: look.stickers, hadOwn: look.stickers != nil); self.look = look }
     init(gift: CatalogEntry) { self.init(gift, design: Designs.shared.of(gift), stickers: Designs.shared.shown(on: gift), hadOwn: true); isGift = true }
-    private init(_ game: CatalogEntry?, design: CaseDesign, stickers: [Sticker]?, hadOwn: Bool, side: Side = .shape) {
+    private init(_ game: CatalogEntry?, design: CaseDesign, stickers: [Sticker]?, hadOwn: Bool, side: Side = .shape, searches: Bool = false) {
+        self.searches = searches; _asked = State(initialValue: game?.name ?? "")
         self.game = game; self.hadOwn = hadOwn; first = design
         begin = stickers ?? Sticker(design.sticker).map { [$0] } ?? []
         _draft = State(initialValue: design); _side = State(initialValue: side); _board = State(initialValue: StickerBoard(begin))
@@ -109,7 +119,8 @@ struct DesignSheet: View {
         }
         .picksFile(isPresented: $picking, kinds: ["png", "jpg", "jpeg", "heic", "webp", "gif", "tiff"], title: L("Eigenes Bild")) { add($0) }
         .background { Color.clear.picksFile(isPresented: $choosing, kinds: ["png", "jpg", "jpeg", "heic", "webp", "tiff"], title: L("Eigenes Titelbild")) { wear($0) } }
-        .onDisappear { if !kept { CoverStore.remove(added) } }
+        .task { if searches, hits.isEmpty { seek() } }
+        .onDisappear { search?.cancel(); if !kept { CoverStore.remove(added) } }
         .confirmationDialog("Dieses Bild wegwerfen?", isPresented: Binding { removing != nil } set: { if !$0 { removing = nil } }) {
             Button("Wegwerfen", role: .destructive) { if let r = removing { throwAway(r) } }
         } message: { Text("Es verschwindet auch von den Hüllen, auf denen es klebt. Dein eigenes Bild bleibt, wo es ist.") }
@@ -139,25 +150,94 @@ struct DesignSheet: View {
         VStack(alignment: .leading, spacing: 22) {
             part(L("Titelbild"), cover == nil ? L("Vom Spiel") : L("Eigenes Bild")) {
                 HStack(alignment: .top, spacing: 18) {
-                    pick(L("Vom Spiel"), cover == nil) { cover = nil } label: { CaseFace(image: fronts.game, height: 216, reflects: false) }
+                    pick(L("Vom Spiel"), cover == nil) { cover = nil } label: { CaseFace(image: fronts.game, height: 176, reflects: false) }
                     pick(L("Eigenes Bild"), cover != nil, dims: mine != nil) { if let mine { cover = mine } else { choosing = true } } label: {
-                        if mine != nil { CaseFace(image: fronts.own, height: 216, reflects: false) } else {
-                            VStack(spacing: 10) { Icon("plus").font(.system(size: 26)); Text("Eigenes Bild").font(.ui(14, .medium)) }
-                                .frame(width: 144, height: 216).background(.white.opacity(dropping ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        if mine != nil { CaseFace(image: fronts.own, height: 176, reflects: false) } else {
+                            VStack(spacing: 10) { Icon("plus").font(.system(size: 26)); Text("Eigenes Bild").font(.ui(13.5, .medium)) }
+                                .frame(width: 117, height: 176).background(.white.opacity(dropping ? 0.2 : 0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
                 }
                 .padding(.vertical, 6)
             }
-            Button(mine == nil ? "Bild auswählen …" : "Anderes Bild auswählen …", icon: "photo") { choosing = true }.buttonStyle(SoftButtonStyle())
-            Text("Du kannst ein Bild auch einfach hierher ziehen. Hochkant passt es am besten.").font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                Button(mine == nil ? "Bild auswählen …" : "Anderes Bild auswählen …", icon: "photo") { choosing = true }.buttonStyle(SoftButtonStyle())
+                Text("Oder zieh eins hierher.").font(.ui(14)).foregroundStyle(QuietStyle())
+            }
+            net
         }
     }
-    private func wear(_ u: URL) {
+    /// Pictures of the same game from Steam and Wikipedia, also for games of other stores.
+    private var net: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Online suchen").font(.ui(15, .semibold))
+            HStack(spacing: 10) {
+                PlainTextField(title: L("Name des Spiels"), prompt: L("Name des Spiels"), text: $asked).onSubmit { seek() }
+                Button("Suchen", icon: "magnifyingglass") { seek() }.buttonStyle(SoftButtonStyle()).disabled(asked.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            ZStack(alignment: .topLeading) {
+                if !hits.isEmpty {
+                    ScrollView(.horizontal) {
+                        HStack(alignment: .top, spacing: 12) { ForEach(hits) { hit($0) } }.padding(.vertical, 5).padding(.horizontal, 4)
+                    }
+                    .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).padding(.horizontal, -4)
+                    .opacity(seeking ? 0.45 : 1).id(sought).transition(.opacity)
+                } else {
+                    Text(seeking ? L("Suche läuft …") : sought ?? L("Medium fragt Steam und Wikipedia nach diesem Namen, sonst nichts."))
+                        .font(.ui(14)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true).transition(.opacity)
+                }
+            }
+            .frame(height: 164, alignment: .topLeading)
+        }
+    }
+    private func hit(_ f: FoundCover) -> some View {
+        let on = chosen == f.id && cover != nil && cover == mine, face = faces[f.id]
+        return Button { take(f) } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(.white.opacity(0.08))
+                    if let face { Image(decorative: face, scale: 1).resizable().interpolation(.high).scaledToFill().frame(width: 80, height: 120).allowsHitTesting(false).transition(.opacity) }
+                }
+                .frame(width: 80, height: 120).clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .overlay(alignment: .bottomTrailing) { if on { Icon("checkmark").font(.system(size: 11, weight: .bold)).foregroundStyle(.black).frame(width: 22, height: 22).background(.white, in: Circle()).padding(6).transition(.scale.combined(with: .opacity)) } }
+                Text(f.source.rawValue).font(.ui(12)).foregroundStyle(QuietStyle())
+            }
+            .contentShape(Rectangle()).keyStop(corner: 10, look: .soft)
+        }
+        .buttonStyle(.plain).disabled(face == nil).help("\(f.title) · \(f.source.rawValue)").accessibilityLabel("\(f.title), \(f.source.rawValue)").accessibilityAddTraits(on ? .isSelected : [])
+        .animation(.smooth(duration: 0.2), value: on)
+    }
+    private func seek() {
+        let name = asked
+        search?.cancel()
+        withAnimation(.smooth(duration: 0.2)) { seeking = true }
+        search = Task {
+            let (found, answered) = await CoverSearch.find(name)
+            guard !Task.isCancelled else { return }
+            withAnimation(.smooth(duration: 0.25)) {
+                hits = found; seeking = false; faces = [:]
+                sought = found.isEmpty ? answered ? L("Nichts gefunden. Versuch es mit einem kürzeren Namen.") : L("Gerade kommt keine Antwort. Bist du online?") : name
+            }
+            // One after another, the closest first: Wikipedia does not like many questions at once.
+            for f in found {
+                let picture = await CoverSearch.picture(f)
+                guard !Task.isCancelled else { return }
+                withAnimation(.smooth(duration: 0.25)) { if let picture { faces[f.id] = picture } else { hits.removeAll { $0.id == f.id } } }
+            }
+            if hits.isEmpty, !found.isEmpty { withAnimation(.smooth(duration: 0.2)) { sought = L("Nichts gefunden. Versuch es mit einem kürzeren Namen.") } }
+        }
+    }
+    private func take(_ f: FoundCover) {
+        guard let face = faces[f.id] else { return }
+        Haptics.tick(); chosen = f.id
+        wear { try CoverSearch.keep(face) }
+    }
+    private func wear(_ u: URL) { chosen = nil; wear { try CoverStore.add(u) } }
+    private func wear(_ make: @escaping @Sendable () throws -> String) {
         guard hasFront else { return }
         Task {
             do {
-                let name = try await Task.detached(priority: .userInitiated) { try CoverStore.add(u) }.value
+                let name = try await Task.detached(priority: .userInitiated, operation: make).value
                 CoverStore.remove(added); added = name; note = nil
                 withAnimation(.smooth(duration: 0.25)) { mine = CoverStore.url(name); cover = mine }
             } catch { say(L("Das Bild konnte nicht gelesen werden.")) }

@@ -125,7 +125,7 @@ struct SheetCloseButton: View {
         .buttonStyle(.plain)
         .keyboardShortcut(back == nil ? .cancelAction : nil)
         .background { if let back { Button("", action: back).keyboardShortcut(.cancelAction).opacity(0).allowsHitTesting(false).accessibilityHidden(true) } }
-        .onPointer { hovering = $0 }
+        .onPointer { hovering = $0 }.animation(.smooth(duration: 0.15), value: hovering)
         .padding(.trailing, -9)   // the cross itself lines up with the content's edge
         .accessibilityLabel("Schließen")
         .help("Schließen (Esc)")

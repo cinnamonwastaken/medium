@@ -319,6 +319,7 @@ extension LibraryStore {
         let g = game ?? appID.flatMap { id in games.first { $0.steamAppID == id } }
         var input = RunRating.Input(antiCheat: g?.analysis?.antiCheat ?? [], sessions: g.flatMap { sessions[$0.id] } ?? [], chip: SystemInfo.chip)
         input.directX = switch GraphicsAPI.used(from: g?.analysis?.graphics ?? []) { case .d3d9?: 9; case .d3d10?: 10; case .d3d11?: 11; case .d3d12?: 12; default: nil }
+        if g?.isMacProgram == true { return RunRating(level: .native, reasons: [L("Ein Mac-Programm. Medium startet es, um alles andere kümmert es sich selbst.")]) }
         if let id = appID {
             async let item = shop.item(id)
             async let report = shop.report(id)

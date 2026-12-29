@@ -88,12 +88,13 @@ public sealed class GamePage : Page
     }
     public override void Left() { here = false; Library.Now.Changed -= Refresh; Launcher.Now.Changed -= Paint; Launcher.Now.Seen -= Paint; }
     public override void WindowActive(bool yes) { if (Case is null) return; Case.WindowActive = yes; if (yes) { Case.Show(game); Case.Wake(); } }
-    private void Refresh() { var before = game.SteamId; game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Case?.Show(game); Paint(); if (before is null && game.SteamId is not null) { body.Children.Clear(); _ = Load(); } }
+    private void Refresh() { var before = game.SteamId; game = Library.Now[game.Id] ?? (game.SteamId is { } id ? Library.Now.Steam(id) : null) ?? game; Case?.Show(game); Paint(); if (offer is not null) Offer(); if (before is null && game.SteamId is not null) { body.Children.Clear(); _ = Load(); } }
 
     private void Paint()
     {
         var lib = Library.Now;
         var chosen = KeyCursor.Current is { } now ? buttons.Children.OfType<Tap>().ToList().IndexOf(now) : -1;
+        var stood = white?.Content as Wording;
         buttons.Children.Clear();
         if (chosen >= 0) Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (KeyCursor.Active && KeyCursor.Current is null && buttons.Children.OfType<Tap>().ElementAtOrDefault(chosen) is { } same) KeyCursor.Choose(same, false); }, Avalonia.Threading.DispatcherPriority.Loaded);
         if (game.Owned)
@@ -106,13 +107,14 @@ public sealed class GamePage : Page
         else if (game.SteamId is { } id)
         {
             var price = item?.PriceText ?? "";
-            white = item is { Free: true, Price: null } ? Kit.Button(L("Kostenlos spielen", "Play for Free"), "tray.and.arrow.down", Look.White, () => Launcher.Install(game), 15)
-                : Kit.Button(price == "" || item!.Soon ? L("Bei Steam ansehen", "View on Steam") : L("Kaufen", "Buy") + " · " + price, "bag", Look.White, () => ShopWindow.Open(game), 15);
+            white = item is { Free: true, Price: null } ? Kit.Worded(L("Kostenlos spielen", "Play for Free"), "tray.and.arrow.down", Look.White, () => Launcher.Install(game), 15)
+                : Kit.Worded(price == "" || item!.Soon ? L("Bei Steam ansehen", "View on Steam") : L("Kaufen", "Buy") + " · " + price, "bag", Look.White, () => ShopWindow.Open(game), 15);
             buttons.Children.Add(white);
             if (item?.Price is { Discount: > 0 } p) buttons.Children.Add(Kit.Row(7, Tiles.Percent(p.Discount), p.Before is null ? null : Tiles.Old(p.Before)).Margin(2, 0, 4, 0));
             buttons.Children.Add(Kit.IconButton(lib.IsWished(id) ? "heart.fill" : "heart", lib.IsWished(id) ? L("Von der Wunschliste nehmen", "Remove from Wishlist") : L("Auf die Wunschliste", "Add to Wishlist"), () => { beat = !lib.IsWished(id); if (beat) Case?.Lift(); lib.Wish(id); Paint(); }));
             Beat();
         }
+        (white?.Content as Wording)?.After(stood);   // the words turn over, the button does not jump
         // The heart is a new one each time: one that was just switched on springs back filled.
         void Beat() { if (beat && buttons.Children[^1] is Tap heart) { heart.Sign()?.Beat(); double t = 0; Clock.Run(dt => (t += dt) < 0.2 || (beat = false)); } }
         if (game.Owned) buttons.Children.Add(Kit.Button(L("Gestalten", "Customize"), "wand.and.stars", Look.Soft, Customize, 14).With(t => t.Height = 38));
@@ -144,11 +146,24 @@ public sealed class GamePage : Page
         Window.Say(L("Aus Medium entfernen", "Remove from Medium"), L($"„{game.Name}“ läuft gerade. Beende das Spiel, dann lässt es sich entfernen.", $"“{game.Name}” is running. Quit the game, then you can remove it."));
         return true;
     }
+    /// <summary>Nobody has a picture of it, neither its store nor Steam.</summary>
+    internal static bool Bare(Game g) => g is { Owned: true, SteamId: null, Cover: null, Poster: null, Wide: null };
+    private Control? offer;
+    private void Offer()
+    {
+        if (Bare(game) == offer is not null) return;
+        if (offer is not null) { body.Children.Remove(offer); offer = null; return; }
+        offer = Kit.Row(14, Kit.Row(9, new Icon("photo", 18), Kit.T(L("Dieses Spiel hat noch kein Titelbild.", "This game has no cover yet."), 15)).With(r => { r.Opacity = 0.7; r.VerticalAlignment = VerticalAlignment.Center; }),
+            Kit.Button(L("Titelbild suchen", "Find a Cover"), null, Look.Soft, FindCover, 13.5));
+        body.Children.Insert(0, offer);
+    }
+    private void FindCover() => Window.Show(new Designer(game, side: Designer.Side.Front, searches: true));
     /// <summary>Everything that changes how this game looks on the shelf.</summary>
     private void Customize()
     {
         var all = new List<(string, string, Action)>
         {
+            ("magnifyingglass", L("Titelbild online suchen …", "Find a Cover Online…"), () => FindCover()),
             ("photo", L("Eigenes Titelbild …", "Custom Cover…"), () => Window.Show(new Designer(game, side: Designer.Side.Front))),
             ("sticker", L("Sticker aufkleben …", "Add Stickers…"), () => Window.Show(new Designer(game, side: Designer.Side.Stickers))),
             ("wand.and.stars", L("Hülle gestalten …", "Design Case…"), () => Window.Show(new Designer(game)))
@@ -187,7 +202,7 @@ public sealed class GamePage : Page
 
     private async Task Load()
     {
-        if (game.SteamId is not { } id) { body.Children.Add(Facts()); return; }
+        if (game.SteamId is not { } id) { Offer(); body.Children.Add(Facts()); return; }
         _ = Logo(id);
         var about = SteamShop.About(id); var news = SteamShop.News(id); var trophies = SteamShop.Achievements(id);
         // Everything that arrives waits until the page stands.

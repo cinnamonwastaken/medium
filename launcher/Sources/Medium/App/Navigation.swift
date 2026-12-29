@@ -33,6 +33,15 @@ final class Navigation {
     /// The row and covers Big Picture stood at, for the way back from another page.
     @ObservationIgnored let big = BigShelves()
     var showAddGame = false
+    /// Dropped onto the window: the sheet begins with it.
+    @ObservationIgnored var dropped: URL?
+    /// A program to add, or a disc from a friend. Everything else goes back where it came from.
+    func take(dropped urls: [URL]) -> Bool {
+        if let disc = urls.first(where: { $0.pathExtension.lowercased() == "medium" }) { Arrivals.shared.take([disc]); return true }
+        guard let program = urls.first(where: { ["exe", "msi", "app"].contains($0.pathExtension.lowercased()) }) else { return false }
+        dropped = program; showAddGame = true
+        return true
+    }
     var showNewBottle = false
     /// Something for a friend, or from one.
     var sending: Parcel?

@@ -40,7 +40,10 @@ public static class Web
         {
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(stop);
             limit.CancelAfter(TimeSpan.FromSeconds(seconds));
-            using var r = await client.GetAsync(address, limit.Token).ConfigureAwait(false);
+            using var q = new HttpRequestMessage(HttpMethod.Get, address);
+            // Wikipedia wants to know which program asks.
+            if (q.RequestUri!.Host is var h && (h.EndsWith("wikipedia.org", StringComparison.Ordinal) || h.EndsWith("wikimedia.org", StringComparison.Ordinal))) { q.Headers.UserAgent.Clear(); q.Headers.TryAddWithoutValidation("User-Agent", "Medium/1 (https://github.com/cinnamonwastaken/medium)"); }
+            using var r = await client.SendAsync(q, limit.Token).ConfigureAwait(false);
             return (r.IsSuccessStatusCode ? await r.Content.ReadAsByteArrayAsync(limit.Token).ConfigureAwait(false) : null, r.StatusCode);
         }
         catch (Exception e) when (e is HttpRequestException or IOException or InvalidDataException || e is OperationCanceledException && !stop.IsCancellationRequested) { return default; }

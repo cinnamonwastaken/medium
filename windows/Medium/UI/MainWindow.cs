@@ -1,3 +1,4 @@
+using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -115,6 +116,10 @@ public sealed class MainWindow : Window
         zoom.Child = stage;
         whole.Children.Add(backdrop); whole.Children.Add(zoom); whole.Children.Add(shield);
         Content = whole;
+
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, (_, e) => { if (!e.Handled) e.DragEffects = Introduced && e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None; });
+        AddHandler(DragDrop.DropEvent, (_, e) => { if (e.Handled || !Introduced) return; e.Handled = true; if ((e.DataTransfer.TryGetFiles() ?? []).Select(f => f.TryGetLocalPath()).OfType<string>().FirstOrDefault(p => Page?.Subject is { } g ? Take(p, g) : Take(p, null)) is null) Log.Write("drop", "nothing for Medium"); });
 
         KeyCursor.Areas = () => over.Children.LastOrDefault(c => c is Dialog) is { } d ? [d] : page is null ? [] : [page, bar];
         KeyCursor.First = () => over.Children.OfType<Dialog>().LastOrDefault() is { } d ? d.FirstTap : page?.FirstTap;
@@ -290,6 +295,19 @@ public sealed class MainWindow : Window
 
     private string? arrived;
     /// <summary>A friend's disc came by a link or a file. It waits until nothing else covers Medium; the newest one counts.</summary>
+    /// <summary>Nothing lies over the page that a dropped file would disturb.</summary>
+    private bool Introduced => Settings.Now.Introduced && over.Children.Count == 0;
+    /// <summary>A file dropped onto the window: a program becomes a game, a picture the front of the game whose page is open, a friend's disc is unwrapped.</summary>
+    private bool Take(string path, Game? g)
+    {
+        switch (Path.GetExtension(path).ToLowerInvariant())
+        {
+            case ".exe" or ".lnk": Pick.Add(path); return true;
+            case ".medium": if (Arrivals.TextOf([path]) is { } text) Arrive(text); return true;
+            case ".png" or ".jpg" or ".jpeg" or ".webp" when g is { Owned: true }: var d = new Designer(g, side: Designer.Side.Front); Show(d); d.Wear(path); return true;
+            default: return false;
+        }
+    }
     public async void Arrive(string text)
     {
         var waits = arrived is not null; arrived = text;

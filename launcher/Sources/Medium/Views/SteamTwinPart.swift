@@ -23,6 +23,7 @@ struct SteamTwinPart: View {
         .task(id: name) {
             id = nil; details = nil
             guard let found = await SteamTwin.find(name), !Task.isCancelled else { return }
+            if let game, game.twin != found { store.modify(game.id) { $0.twin = found } }   // it lends its pictures from now on
             let d = await store.details(for: found)
             guard !Task.isCancelled else { return }
             withAnimation(.smooth(duration: 0.3)) { id = found; details = d }
