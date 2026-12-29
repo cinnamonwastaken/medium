@@ -23,7 +23,7 @@ one doesn't have to, Windows does that itself.
 | Needs | |
 |---|---|
 | System | Windows 10 or 11, 64-bit |
-| Space | about 50 MB, plus pictures of your games |
+| Space | about 26 MB, plus pictures of your games |
 | Stores | their own programs, for games from Steam and Epic Games. GOG, itch.io and own programs start directly |
 
 ## Updates
