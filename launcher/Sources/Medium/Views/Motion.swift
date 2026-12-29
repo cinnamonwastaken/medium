@@ -221,10 +221,12 @@ struct HoverTilt: ViewModifier {
 }
 
 extension AnyTransition {
-    /// Switching games or pages: the old one zooms out of the way, the new one slides in.
+    /// Switching games or pages: the old one fades, the new one slides in. It never changes its size on the way: a page that
+    /// does no longer reaches the window's edge, so its `softEdges` lay one bar too low and hid the title and its buttons
+    /// until it had arrived.
     @MainActor static var page: AnyTransition {
         if Accessible.lessMotion { return .opacity }
-        return .asymmetric(insertion: .opacity.combined(with: .offset(x: 44)).combined(with: .scale(scale: 0.985)),
+        return .asymmetric(insertion: .opacity.combined(with: .offset(x: 36)),
                            removal: .opacity.animation(.smooth(duration: 0.15)))
     }
 }

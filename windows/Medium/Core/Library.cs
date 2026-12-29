@@ -187,17 +187,27 @@ public sealed class Library
         var (exe, arguments, work) = Behind(file);
         // A program of a launcher's game: the game is there already, and started through its launcher it also works.
         if (Games.FirstOrDefault(g => g.Store is Store.Hoyo or >= Store.Riot && g.Installed && (g.Folder is { Length: > 3 } f && Below(exe, f) || exe.Equals(g.Exe, StringComparison.OrdinalIgnoreCase) && arguments.Length > 0 && g.Arguments is { } a && a.Split(' ')[0] == arguments.Split(' ')[0])) is { } known) return known;
-        if (Mine.Own.FirstOrDefault(o => o.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase)) is not { } own)
+        if (Same(Mine.Own, exe, arguments) is not { } own)
         {
             own = new Own { Id = "own:" + Guid.NewGuid().ToString("N")[..12], Exe = exe, Arguments = arguments, Work = work, Name = name ?? NameOf(file) };
             Mine.Own.Add(own);
         }
+        Mine.Hidden.Remove(own.Id);   // who adds a hidden game again wants to see it
         there.Remove(exe); SaveNotes(); Rebuild(); _ = FindTwins();
         return this[own.Id]!;
     }
+    /// <summary>The entry a program already has. The same program with other arguments is another game: an emulator, a launcher's shortcuts.</summary>
+    public static Own? Same(List<Own> own, string exe, string arguments) => own.FirstOrDefault(o => o.Exe.Equals(exe, StringComparison.OrdinalIgnoreCase) && (arguments.Length == 0 || o.Arguments == arguments));
+    /// <summary>Everything that hangs on the id of a program the user added.</summary>
+    public static void Forget(Notes n, string id)
+    {
+        n.Own.RemoveAll(o => o.Id == id);
+        n.Raised.Remove(id); n.Favorites.Remove(id); n.Hidden.Remove(id); n.Covers.Remove(id); n.Twins.Remove(id);   // play time stays: it was played
+        foreach (var c in n.Collections) c.Games.Remove(id);
+    }
     public bool IsRaised(Game g) => Mine.Raised.Contains(g.Id);
     public void Raise(Game g, bool on) { Mine.Raised.Remove(g.Id); if (on) Mine.Raised.Add(g.Id); SaveNotes(); Changed?.Invoke(); }
-    public void Remove(Game g) { Mine.Raised.Remove(g.Id); Mine.Own.RemoveAll(o => o.Id == g.Id); SaveNotes(); Rebuild(); }
+    public void Remove(Game g) { if (Mine.Covers.ContainsKey(g.Id)) SetCover(g, null); Forget(Mine, g.Id); SaveNotes(); Rebuild(); }
 
     /// <summary>Games added as shortcuts get their program. Name, cover and play time hang on the id and stay.</summary>
     public static bool Follow(List<Own> own, IReadOnlyDictionary<string, (string Exe, string Arguments, string? Work)> behind)
@@ -476,7 +486,7 @@ public sealed partial class Launcher
         await Task.Run(() =>
         {
             foreach (var id in Programs(g))
-                try { using var p = Process.GetProcessById(id); if (p.MainWindowHandle is var w && w != 0) { if (IsIconic(w)) ShowWindow(w, 9); SetForegroundWindow(w); return; } } catch (Exception e) when (e is ArgumentException or InvalidOperationException) { }
+                try { using var p = Process.GetProcessById(id); if (p.MainWindowHandle is var w && w != 0) { if (IsIconic(w)) ShowWindow(w, 9); SetForegroundWindow(w); return; } } catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
         });
     }
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsIconic(IntPtr w);

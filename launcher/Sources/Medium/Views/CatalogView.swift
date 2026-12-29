@@ -18,7 +18,7 @@ struct CatalogView: View {
                     .transition(.opacity)
                     .onAppear { state.selection.id = e.id }   // back in the catalogue, this one is chosen
             } else {
-                CatalogGames(item: item, state: state).transition(.page)
+                CatalogGames(item: item, state: state).geometryGroup().transition(.page)   // moves as one, not poster by poster
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

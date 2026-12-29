@@ -134,7 +134,7 @@ public static class SteamAccount
     public static Task<string?> SiteToken(string site) => Spare(site);
     private static async Task<string?> Spare(string site)
     {
-        if (spare.TryGetValue(site, out var had) && (had.Token is { } t && Expiry(t) > DateTime.UtcNow.AddMinutes(5) || had.Asked > DateTime.UtcNow.AddMinutes(-10))) return had.Token;
+        if (spare.TryGetValue(site, out var had) && (had.Token is { } t ? Expiry(t) > DateTime.UtcNow.AddMinutes(5) : had.Asked > DateTime.UtcNow.AddMinutes(-10))) return had.Token;
         if (Secrets.Read("steam-refresh") is not { } refresh || Subject(refresh) is not { } id) return null;
         var fresh = await Renew(refresh, id, site).ConfigureAwait(false);
         if (Secrets.Read("steam-refresh") != refresh) return null;   // signed out in the meantime

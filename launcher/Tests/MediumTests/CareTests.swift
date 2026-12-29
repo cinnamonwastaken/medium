@@ -137,6 +137,16 @@ struct ModTests {
         try f.turnOff(m); #expect(text("Data/a.txt") == "updated game")
         try f.turnOn(m, others: []); try f.turnOn(m, others: []); try f.turnOff(m)
         #expect(text("Data/a.txt") == "updated game")
+        // Medium's copy was cleaned away by hand: the mod still comes out, and it can be removed.
+        do {
+            let far = ModFolder(game: game, home: root.appending(path: "second", directoryHint: .isDirectory), exeFolder: "")
+            let before = [text("Data/a.txt"), text("Data/deep/b.txt")]
+            var lost = try far.add(drop)
+            try far.turnOn(lost, others: []); lost.isOn = true
+            for d in try fm.contentsOfDirectory(at: root.appending(path: "second"), includingPropertiesForKeys: nil) where d.lastPathComponent.contains(lost.id.uuidString) && d.hasDirectoryPath { try fm.removeItem(at: d) }
+            try far.turnOff(lost)
+            #expect([text("Data/a.txt"), text("Data/deep/b.txt")] == before)
+        }
         try f.turnOn(m, others: []); m.isOn = true; try f.save([m])
         try f.putBack(comesBack: true); #expect(text("Data/a.txt") == "updated game" && f.read()[0].isOn == false)
         try f.comeBack(); #expect(text("Data/a.txt") == "saved by the game" && f.read()[0].isOn)

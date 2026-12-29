@@ -237,6 +237,21 @@ public class LibraryTests : InFolder
         Assert.Equal("b.lnk", own[1].Exe);
         Assert.False(Library.Follow(own, behind));
     }
+    [Fact] public void The_same_program_with_other_arguments_is_another_game()
+    {
+        List<Library.Own> own = [new() { Id = "own:a", Exe = @"C:\emu.exe", Arguments = "one.rom" }];
+        Assert.Equal("own:a", Library.Same(own, @"c:\EMU.exe", "one.rom")?.Id);
+        Assert.Equal("own:a", Library.Same(own, @"C:\emu.exe", "")?.Id);
+        Assert.Null(Library.Same(own, @"C:\emu.exe", "two.rom"));
+    }
+    [Fact] public void A_removed_program_leaves_nothing_behind()
+    {
+        var n = new Library.Notes { Own = [new() { Id = "own:a" }, new() { Id = "own:b" }], Favorites = ["own:a", "own:b"], Hidden = ["own:a"], Raised = ["own:a"], Covers = { ["own:a"] = "x" }, Collections = [new() { Name = "c", Games = ["own:a", "own:b"] }] };
+        Library.Forget(n, "own:a");
+        Assert.Equal("own:b", Assert.Single(n.Own).Id);
+        Assert.Equal(["own:b"], n.Favorites); Assert.Equal(["own:b"], n.Collections[0].Games);
+        Assert.Empty(n.Hidden); Assert.Empty(n.Raised); Assert.Empty(n.Covers);
+    }
     [Fact] public void An_own_program_that_is_gone_counts_as_not_installed() => Assert.False(Assert.Single(Library.Merge([], [], new() { Own = [new() { Id = "own:a", Name = "x", Exe = "/gone.exe" }] })).Installed);
     [Theory] [InlineData("Pok\u00C3\u00A9 Game\u00C2\u00AE", "Poké Game")] [InlineData("Café Zoë", "Café Zoë")] [InlineData("Über™", "Über")] [InlineData("Ори", "Ори")]
     public void Names_in_the_wrong_alphabet_are_mended(string name, string right) => Assert.Equal(right, Library.Mended(name));

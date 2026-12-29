@@ -176,7 +176,11 @@ struct ModFolder: Sendable {
                 if fm.contentsEqual(atPath: dst.path, andPath: own.path) { try fm.removeItem(at: dst) }
                 else if had, updated || fm.contentsEqual(atPath: dst.path, andPath: kept.path) { try fm.removeItem(at: kept); continue }   // the game's own again
                 else if !had, took.contains(f) { continue }   // came back already, before this was cut off
-                else { try fm.removeItem(at: own); try fm.moveItem(at: dst, to: own) }   // settings changed while playing go with the mod
+                else {
+                    // Medium's copy may be gone (cleaned up by hand): the mod still has to come out of the game.
+                    if fm.fileExists(atPath: own.path) { try fm.removeItem(at: own) } else { try fm.createDirectory(at: own.deletingLastPathComponent(), withIntermediateDirectories: true) }
+                    try fm.moveItem(at: dst, to: own)
+                }   // settings changed while playing go with the mod
             }
             if had { try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true); try fm.moveItem(at: kept, to: dst) }
             var up = dst.deletingLastPathComponent()
@@ -228,7 +232,7 @@ struct ModFolder: Sendable {
 
     func remove(_ mod: GameMod, updated: Bool = false) throws {
         if mod.isOn { try turnOff(mod, updated: updated) }
-        try fm.trashItem(at: copy(mod), resultingItemURL: nil)
+        if fm.fileExists(atPath: copy(mod).path) { try fm.trashItem(at: copy(mod), resultingItemURL: nil) }
         try? fm.removeItem(at: note(mod))
     }
 

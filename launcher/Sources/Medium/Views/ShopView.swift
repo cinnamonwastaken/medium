@@ -35,8 +35,8 @@ struct ShopView: View {
                 case .free: FreeGamesPart().transition(.opacity)
                 case .forYou: ForYouPart().transition(.opacity)
                 case .discover:
-                    ShopFeatured().padding(.horizontal, HomeLayout.margin).arrive(0)
-                    topics.padding(.horizontal, HomeLayout.margin).arrive(1)
+                    ShopFeatured().padding(.horizontal, HomeLayout.margin)
+                    topics.padding(.horizontal, HomeLayout.margin)
                     if let topic { grid(topic) } else { ShopShelves(runsOnly: runsOnly) }
                 } }
             }
@@ -89,7 +89,7 @@ struct ShopView: View {
                 Button("Erneut versuchen") { Task { await store.shop.load(topic: tag) } }.buttonStyle(SoftButtonStyle()).keyStop()
             }
             .frame(maxWidth: .infinity).padding(.vertical, 60)
-        } else if list == nil { ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 60) }
+        } else if list == nil { ShopGhosts(tall: true) }
         ShopGrid(entries: entries(list)) { nav.open($0) }
     }
 }
@@ -116,6 +116,10 @@ private struct ShopFeatured: View {
         let items = ((store.shop.lists[.top] ?? []) + (store.shop.lists[.deals] ?? []))
             .filter { RunRating.quick($0) >= .good && !$0.summary.isEmpty && store.steamApp($0.appID) == nil && seen.insert($0.appID).inserted }
         if !items.isEmpty { ShopHero(items: Array(items.prefix(6))) { nav.open($0) } }
+        // Its place stays free while Steam answers, so nothing below is pushed down.
+        else if store.shop.lists.isEmpty, !store.shop.offline {
+            RoundedRectangle(cornerRadius: 22, style: .continuous).fill(.white.opacity(0.07)).frame(height: 340).accessibilityHidden(true)
+        }
     }
 }
 
@@ -136,13 +140,11 @@ private struct ShopShelves: View {
                     Text("Prüfe deine Internetverbindung und öffne die Seite noch einmal.").foregroundStyle(QuietStyle())
                 }
                 .font(.ui(14)).padding(.horizontal, HomeLayout.margin)
-            } else if shop.lists.isEmpty {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 60)
-            }
+            } else if shop.lists.isEmpty { ShopGhosts(tall: true) }
             ForEach(Kind.allCases.prefix(built), id: \.self) { Row(kind: $0, runsOnly: runsOnly).transition(.opacity) }
         }
         .task {
-            try? await Task.sleep(for: .milliseconds(380))
+            try? await Task.sleep(for: .milliseconds(200))
             for n in 1...Kind.allCases.count {
                 withAnimation(.smooth(duration: 0.25)) { built = n }
                 do { try await Task.sleep(for: .milliseconds(60)) } catch { return }

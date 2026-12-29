@@ -1,6 +1,60 @@
 {
  "versions": [
   {
+   "version": "1.17.2",
+   "date": "2026-12-30",
+   "items": [
+    {
+     "icon": "sparkles",
+     "en": [
+      "Pages arrive complete",
+      "Library, Shop and the other places stand there with their title, buttons and pictures at once. Before, those came in about a quarter of a second after the rest."
+     ],
+     "de": [
+      "Seiten sind gleich vollständig",
+      "Bibliothek, Shop und die anderen Orte stehen sofort mit Titel, Knöpfen und Bildern da. Vorher kamen die etwa eine Viertelsekunde nach dem Rest."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "arrow.down.circle",
+     "en": [
+      "Half the download",
+      "Medium for Windows is 26 MB instead of 51."
+     ],
+     "de": [
+      "Nur noch halb so groß",
+      "Medium für Windows ist 26 MB groß statt 51."
+     ],
+     "only": "windows"
+    },
+    {
+     "icon": "gearshape",
+     "en": [
+      "Your own programs",
+      "Adding a hidden program again shows it, the same program with other settings counts as a game of its own, and a removed one leaves nothing behind."
+     ],
+     "de": [
+      "Eigene Programme",
+      "Ein ausgeblendetes Programm erscheint wieder, wenn du es noch einmal hinzufügst. Dasselbe Programm mit anderen Angaben zählt als eigenes Spiel, und ein entferntes hinterlässt nichts."
+     ],
+     "only": "windows"
+    },
+    {
+     "icon": "gearshape",
+     "en": [
+      "Mods and trackpad",
+      "A mod can be removed even when its copy is gone, and a trackpad layout applied to all games replaces what you chose for single ones."
+     ],
+     "de": [
+      "Mods und Trackpad",
+      "Ein Mod lässt sich auch entfernen, wenn seine Kopie fehlt, und eine Trackpad-Belegung für alle Spiele ersetzt wirklich, was du bei einzelnen gewählt hast."
+     ],
+     "only": "mac"
+    }
+   ]
+  },
+  {
    "version": "1.17.1",
    "date": "2026-12-29",
    "items": [

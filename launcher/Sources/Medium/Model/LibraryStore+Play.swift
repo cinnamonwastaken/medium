@@ -86,7 +86,7 @@ extension LibraryStore {
     func applyTrackpadToAllGames() {
         let mode = TrackpadMode.standard
         var all = games
-        for i in all.indices { all[i].trackpad = mode }
+        for i in all.indices { all[i].trackpad = mode; all[i].trackpadChosen = nil }
         games = all
         save()
         for g in all { writeTrackpad(g.id) }

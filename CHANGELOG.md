@@ -2,6 +2,13 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.17.2 (2026-12-30)
+
+- **Pages arrive complete** (Mac): Library, Shop and the other places stand there with their title, buttons and pictures at once. Before, those came in about a quarter of a second after the rest.
+- **Half the download** (Windows): Medium for Windows is 26 MB instead of 51.
+- **Your own programs** (Windows): Adding a hidden program again shows it, the same program with other settings counts as a game of its own, and a removed one leaves nothing behind.
+- **Mods and trackpad** (Mac): A mod can be removed even when its copy is gone, and a trackpad layout applied to all games replaces what you chose for single ones.
+
 ## 1.17.1 (2026-12-29)
 
 - **The Buy button is whole again**: On the Mac, the edges of the big button on Home faded out its icon and the end of the price. The price now stands above it, and the button just says Buy.

@@ -52,7 +52,7 @@ struct ContentView: View {
                             KeptHome(active: home && !nav.searching).ignoresSafeArea().zIndex(home ? 1 : 0)   // on the way back the case flies over the fading page
                                 .accessibilityHidden(!home).onAppear { homeBuilt = true }
                         }
-                        if !home { page.id(pageID).transition(nav.showsPage ? .asymmetric(insertion: nav.cameFromCovers ? .identity : .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))) : .page) }   // a game's art stays put, only its case comes in
+                        if !home { page.geometryGroup().id(pageID).transition(nav.showsPage ? .asymmetric(insertion: nav.cameFromCovers ? .identity : .opacity, removal: .opacity.animation(.easeOut(duration: 0.12))) : .page) }   // a game's art stays put, only its case comes in
                     }
                 }
                 .modifier(PageEnds(nav: nav))
@@ -139,6 +139,8 @@ struct ContentView: View {
         .task { await Rehearsal.run(store, nav) }
         .task { if await Calm.after(3) { await store.free.watch(store) } }
         .task { if await Calm.after(3) { await store.shop.watch(store) } }
+        // The shop's first list is there before somebody opens it.
+        .task { if await Calm.after(6), !store.anyGameRunning, store.launching.isEmpty { await store.shop.load(.top) } }
         .task { MacPrograms.add(to: store); await store.adoptRunningGames() }
         .task { await store.loadJunior() }
         .task {
