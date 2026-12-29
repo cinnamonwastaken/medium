@@ -59,7 +59,7 @@ object Steam {
             all += parse(a)
         }
         if (known.size > 3000) known.clear()   // their pictures' places stay in Places
-        all.forEach { known[it.app] = it }; withContext(Dispatchers.IO) { Places.keep(all) }
+        if (knownIn != lang) { known.clear(); knownIn = lang }; all.forEach { known[it.app] = it }; withContext(Dispatchers.IO) { Places.keep(all) }
         all.sortedBy { ids.indexOf(it.app) }
     }
 
@@ -69,7 +69,7 @@ object Steam {
     suspend fun tagged(tag: Int) = kept("tag $tag", 240) {
         val filters = JSONObject().put("released_only", true).put("type_filters", JSONObject().put("include_games", true)).put("tagids_must_match", JSONArray(listOf(JSONObject().put("tagids", JSONArray(listOf("$tag"))))))
         val input = JSONObject().put("query", JSONObject().put("start", 0).put("count", 50).put("sort", 12).put("filters", filters)).put("context", JSONObject().put("language", lang).put("country_code", land).put("steam_realm", 1)).put("data_request", wanted())
-        ask("https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=" + q(input.toString()))?.let { a -> parse(a).also { all -> all.forEach { known[it.app] = it }; withContext(Dispatchers.IO) { Places.keep(all) } }.filter { it.shown }.ifEmpty { null } }
+        ask("https://api.steampowered.com/IStoreQueryService/Query/v1/?input_json=" + q(input.toString()))?.let { a -> parse(a).also { all -> if (knownIn != lang) { known.clear(); knownIn = lang }; all.forEach { known[it.app] = it }; withContext(Dispatchers.IO) { Places.keep(all) } }.filter { it.shown }.ifEmpty { null } }
     }
 
     fun parse(answer: String): List<Item> {
@@ -98,10 +98,13 @@ object Steam {
 
     /** Every lookup of the next moment goes into one request. */
     val known = ConcurrentHashMap<Int, Item>()
+    @Volatile private var knownIn = ""
     private val waiting = mutableMapOf<Int, CompletableDeferred<Item?>>()
     /** Apps without an answer, and until when they are not asked for again. */
     private val missed = ConcurrentHashMap<Int, Long>()
     suspend fun one(app: Int): Item? {
+        // What is known was written in the language of that moment.
+        if (knownIn != lang) { known.clear(); knownIn = lang }
         known[app]?.let { return it }
         if ((missed[app] ?: 0) > System.currentTimeMillis()) return null
         val d = synchronized(waiting) {

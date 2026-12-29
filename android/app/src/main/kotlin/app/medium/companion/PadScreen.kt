@@ -158,7 +158,7 @@ class Fingers {
     val side = with(density) { maxOf(cut.calculateLeftPadding(dir), cut.calculateRightPadding(dir), 14.dp).toPx() }
     val text = rememberTextMeasurer()
     BoxWithConstraints(Modifier.fillMaxSize().background(Color(0xFF0C0D11))) {
-        Backdrop(); Box(Modifier.fillMaxSize().background(Color.Black.copy(0.45f)))
+        Backdrop(); Box(Modifier.fillMaxSize().background(Color.Black.copy(0.3f)))
         val w = constraints.maxWidth.toFloat(); val h = constraints.maxHeight.toFloat()
         if (w > h) {
             val plan = remember(w, h, side) { PadPlan(w, h, side, side, density.density) }

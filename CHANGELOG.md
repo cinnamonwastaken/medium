@@ -2,6 +2,13 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.17.1 (2026-12-29)
+
+- **The Buy button is whole again**: On the Mac, the edges of the big button on Home faded out its icon and the end of the price. The price now stands above it, and the button just says Buy.
+- **A new look** (Android): Every page is rebuilt: calm panels, clear colors taken from the game, and a floating bar with a button of its own for the controller.
+- **Settings you can search** (Android): The settings are sorted anew and have a search, a page for the space games take on your phone, and switches for shaking, turning discs and controller ticks.
+- **Sort your library** (Android): Show your games by when you last played them, by name or by hours.
+
 ## 1.17.0 (2026-12-29)
 
 - **A cover for every game**: Games without a picture, also your own programs and games from other launchers, can get one: Medium looks for it at Steam and Wikipedia, and you choose.

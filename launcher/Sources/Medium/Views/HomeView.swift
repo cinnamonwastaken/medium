@@ -289,7 +289,10 @@ struct GameCaption: View {
     }
 
     private var facts: String {
+        // The price stands here, so the button only says "Buy".
+        let price = !entry.owned && entry.gameID == nil ? entry.tag.flatMap { $0.soon || $0.free || $0.price.isEmpty ? nil : $0.price } : nil
         var parts = [entry.detail]
+        if let price, !entry.detail.contains(price) { parts = entry.detail.isEmpty ? [price] : [price, entry.detail] }
         if let id = entry.gameID, store.games.first(where: { $0.id == id })?.lastPlayed != nil, let m = entry.appID.flatMap(store.steamPlaytime), m > 0 { parts.append(L("\(playtimeText(m)) Spielzeit")) }
         return parts.joined(separator: " · ")
     }
@@ -459,7 +462,7 @@ struct InstallButton: View {
         else if !buys { (.play, "", "") }
         else if e.owned { store.busy.contains("steam-install") ? (.installing, L("Steam wird installiert …"), "tray.and.arrow.down") : (.install, L("Installieren"), "tray.and.arrow.down") }
         else if let t = e.tag, t.free, !t.soon { (.buy, L("Kostenlos holen"), "tray.and.arrow.down") }
-        else if let t = e.tag, !t.soon, !t.price.isEmpty { (.buy, L("Kaufen · \(t.price)"), "bag") }
+        else if let t = e.tag, !t.soon, !t.price.isEmpty { (.buy, L("Kaufen"), "bag") }
         else { (.buy, L("Auf Steam ansehen"), "bag") }
         if title.isEmpty { return nil }
     }
@@ -486,8 +489,9 @@ private struct MainButton: View {
                 ZStack {
                     words.fixedSize().id(nudge ? "play" : act.kind == .loads ? "loads" : act.title).transition(lessMotion ? AnyTransition.opacity : AnyTransition(Turn(way: way)))
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.horizontal, -30)
-                .mask { HStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 18); Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 18) } }   // nothing leaves the button
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // Nothing leaves the button. The soft ends lie in its empty sides: on the words they ate the icon and the last letter.
+                .mask { HStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 16); Color.black; LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16) }.padding(.horizontal, -22) }
             }
         }
         .buttonStyle(PrimaryCapsuleButtonStyle())

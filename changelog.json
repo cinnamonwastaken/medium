@@ -1,6 +1,60 @@
 {
  "versions": [
   {
+   "version": "1.17.1",
+   "date": "2026-12-29",
+   "items": [
+    {
+     "icon": "bag",
+     "en": [
+      "The Buy button is whole again",
+      "On the Mac, the edges of the big button on Home faded out its icon and the end of the price. The price now stands above it, and the button just says Buy."
+     ],
+     "de": [
+      "Der Kaufen-Knopf ist wieder ganz",
+      "Auf dem Mac blendete der große Knopf auf Home an den Rändern sein Zeichen und das Ende des Preises aus. Der Preis steht jetzt darüber, und auf dem Knopf steht nur Kaufen."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "A new look",
+      "Every page is rebuilt: calm panels, clear colors taken from the game, and a floating bar with a button of its own for the controller."
+     ],
+     "de": [
+      "Ein neues Aussehen",
+      "Jede Seite ist neu gebaut: ruhige Flächen, klare Farben aus dem Spiel und eine schwebende Leiste mit eigenem Knopf für den Controller."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "gearshape",
+     "en": [
+      "Settings you can search",
+      "The settings are sorted anew and have a search, a page for the space games take on your phone, and switches for shaking, turning discs and controller ticks."
+     ],
+     "de": [
+      "Einstellungen mit Suche",
+      "Die Einstellungen sind neu sortiert und haben eine Suche, eine Seite zum Platz deiner Spiele auf dem Handy und Schalter fürs Schütteln, für drehende Discs und das Ticken des Controllers."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "slider.horizontal.3",
+     "en": [
+      "Sort your library",
+      "Show your games by when you last played them, by name or by hours."
+     ],
+     "de": [
+      "Bibliothek sortieren",
+      "Zeig deine Spiele danach, wann du sie zuletzt gespielt hast, nach Namen oder nach Stunden."
+     ],
+     "only": "android"
+    }
+   ]
+  },
+  {
    "version": "1.17.0",
    "date": "2026-12-29",
    "items": [

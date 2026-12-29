@@ -81,34 +81,37 @@ object Hid {
 }
 
 /** The page before the controller: over Wi-Fi with Medium, or over Bluetooth with anything. */
-@Composable fun PadPage() = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 190.dp)) {
+@Composable fun PadPage() = Column(Modifier.fillMaxSize()) {
     Head("Controller")
-    val here = Link.state == Link.State.Connected
-    Column(Modifier.padding(horizontal = 20.dp), Arrangement.spacedBy(12.dp)) {
-        Words(if (here) t("Your phone becomes a controller for ${Link.home?.name}: for Medium itself and for games that know Xbox controllers.", "Dein Handy wird zum Controller für ${Link.home?.name}: für Medium selbst und für Spiele, die Xbox-Controller kennen.")
-              else if (Link.home != null) t("Looking for ${Link.home?.name}. Medium has to be open there, in the same Wi-Fi.", "Suche ${Link.home?.name}. Medium muss dort offen sein, im selben WLAN.")
-              else t("Connect the phone to Medium on your computer first.", "Verbinde das Handy zuerst mit Medium auf deinem Computer."), 16.sp, color = Quiet)
-        if (Link.home == null) Second(t("Connect a computer", "Computer verbinden"), "display") { Nav.connecting = true }
-        if (here && Link.home?.platform == "windows") Words(t("On Windows, games need the free ViGEmBus driver for this. Medium shows how; without it the phone controls Medium only.", "Unter Windows brauchen Spiele dafür den kostenlosen Treiber ViGEmBus. Medium zeigt, wie; ohne ihn steuert das Handy nur Medium."), 14.sp, color = Quiet)
-        Spacer(Modifier.height(6.dp))
-        if (here || Hid.connected != null) Main(t("Start controller", "Controller starten"), "gamecontroller.fill") { Nav.playing = true }
-        var buzz by remember { mutableStateOf(Keep.buzz) }
-        Second(if (buzz) t("Buttons tick", "Tasten ticken") else t("Buttons are silent", "Tasten ticken nicht"), if (buzz) "checkmark" else null) { buzz = !buzz; Keep.buzz = buzz }
-
-        Words("Bluetooth", 20.sp, 700, modifier = Modifier.padding(top = 26.dp))
-        Words(t("Works without Wi-Fi. The computer then sees an ordinary gamepad; not every game and not every system takes it, and it cannot shake.", "Geht ohne WLAN. Der Computer sieht dann ein gewöhnliches Gamepad; nicht jedes Spiel und nicht jedes System nimmt es, und es vibriert nicht."), 15.sp, color = Quiet)
+    val here = Link.state == Link.State.Connected; val home = Link.home; val c = Hid.connected
+    Column(Modifier.fillMaxSize().fade().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 180.dp), Arrangement.spacedBy(24.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 14.dp, bottom = 10.dp), Arrangement.spacedBy(10.dp), Alignment.CenterHorizontally) {
+            Icon("gamecontroller", 124.dp, modifier = Modifier.sway())
+            Words(if (here) t("Ready for ${home?.name}", "Bereit für ${home?.name}") else if (c != null) t("Ready for ${Hid.name(c)}", "Bereit für ${Hid.name(c)}") else if (home != null) t("Looking for ${home.name}", "Suche ${home.name}") else t("Your phone as a controller", "Dein Handy als Controller"), 23.sp, 700, center = true, even = true)
+            Words(if (here) t("For Medium itself and for games that know Xbox controllers.", "Für Medium selbst und für Spiele, die Xbox-Controller kennen.")
+                  else if (home != null) t("Medium has to be open there, in the same Wi-Fi.", "Medium muss dort offen sein, im selben WLAN.")
+                  else t("Connect it to Medium on your computer, then play from the sofa.", "Verbinde es mit Medium auf deinem Computer, dann spielst du vom Sofa aus."), 15.sp, color = Quiet, center = true, even = true)
+            Box(Modifier.padding(top = 10.dp)) {
+                if (here || c != null) Main(t("Start controller", "Controller starten"), "gamecontroller.fill") { Nav.playing = true }
+                else if (home == null) Main(t("Connect a computer", "Computer verbinden"), "display") { Nav.connecting = true }
+            }
+        }
+        if (here && home?.platform == "windows") Panel { Inside { Words(t("On Windows, games need the free ViGEmBus driver for this. Medium shows how; without it the phone controls Medium only.", "Unter Windows brauchen Spiele dafür den kostenlosen Treiber ViGEmBus. Medium zeigt, wie; ohne ihn steuert das Handy nur Medium."), 14.sp, color = Quiet) } }
+        Panel { Setting("hand.draw", t("Buttons tick", "Tasten ticken"), t("A short tap in your hand with every press", "Ein kurzes Tippen in der Hand bei jedem Druck"), on = Nav.buzz) { Nav.buzz = !Nav.buzz; Keep.buzz = Nav.buzz } }
         val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { if (Hid.allowed) Hid.start() }
         val turnOn = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { Hid.start() }
         val show = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
-        val c = Hid.connected
-        when {
-            Hid.state == Hid.State.Missing -> Words(t("This phone does not allow it: its maker switched this part of Android off.", "Dieses Handy erlaubt es nicht: Der Hersteller hat diesen Teil von Android abgeschaltet."), 15.sp, 500)
-            Hid.state != Hid.State.Ready -> Second(t("Turn on", "Einschalten")) { if (!Hid.allowed) ask.launch(Hid.needs) else if (!Hid.isOn) turnOn.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) else Hid.start() }
-            else -> {
-                if (c != null) Words(t("Connected to ${Hid.name(c)}", "Verbunden mit ${Hid.name(c)}"), 15.sp, 500)
-                for (d in Hid.known) if (d != c) Second(Hid.name(d), "display") { Hid.connect(d) }
-                Second(t("Pair a new computer", "Neuen Computer koppeln"), "plus") { show.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)); Shelf.note = t("Now look for this phone in the computer's Bluetooth settings.", "Such dieses Handy jetzt in den Bluetooth-Einstellungen des Computers.") }
-                Second(t("Turn off", "Ausschalten")) { Hid.stop() }
+        Panel("Bluetooth") {
+            if (Hid.state == Hid.State.Missing) Inside { Words(t("This phone does not allow it: its maker switched this part of Android off.", "Dieses Handy erlaubt es nicht: Der Hersteller hat diesen Teil von Android abgeschaltet."), 15.sp) }
+            else {
+                val on = Hid.state == Hid.State.Ready
+                Setting("network", t("Use Bluetooth", "Bluetooth nutzen"), t("Works without Wi-Fi, as an ordinary gamepad. Not every game takes it, and it cannot shake.", "Geht ohne WLAN, als gewöhnliches Gamepad. Nicht jedes Spiel nimmt es, und es vibriert nicht."), on = on) {
+                    if (on) Hid.stop() else if (!Hid.allowed) ask.launch(Hid.needs) else if (!Hid.isOn) turnOn.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE)) else Hid.start()
+                }
+                if (on) {
+                    for (d in Hid.known) Setting("display", Hid.name(d), if (d == c) t("Connected", "Verbunden") else "", end = if (d == c) "checkmark" else "chevron.right") { if (d != c) Hid.connect(d) }
+                    Setting("plus", t("Pair a new computer", "Neuen Computer koppeln")) { show.launch(Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE).putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120)); Shelf.note = t("Now look for this phone in the computer's Bluetooth settings.", "Such dieses Handy jetzt in den Bluetooth-Einstellungen des Computers.") }
+                }
             }
         }
     }

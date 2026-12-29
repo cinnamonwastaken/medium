@@ -18,7 +18,7 @@ import androidx.compose.ui.unit.sp
     val room = LocalConfiguration.current.screenHeightDp.dp
     Sheet(::done) {
         Column(Modifier.weight(1f, false).heightIn(max = room - 190.dp).verticalScroll(rememberScrollState()), Arrangement.spacedBy(20.dp)) {
-            Words(t("What you should know about Medium", "Das solltest du über Medium wissen"), 23.sp, 700, modifier = Modifier.semantics { heading() })
+            Words(t("What you should know about Medium", "Das solltest du über Medium wissen"), 23.sp, 700, modifier = Modifier.semantics { heading() }, even = true)
             Part("sparkles", t("Made with AI", "Mit KI gemacht"),
                 t("I couldn’t have written all this code on my own. Claude, an AI by Anthropic, writes it. I bring the ideas, test what comes out and decide what ends up in Medium.", "Allein hätte ich diesen ganzen Code nicht schreiben können. Das macht Claude, eine KI von Anthropic. Von mir kommen die Ideen, ich teste, was dabei entsteht, und entscheide, was in Medium landet."))
             Part("person", t("If that’s not for you", "Wenn das nichts für dich ist"),

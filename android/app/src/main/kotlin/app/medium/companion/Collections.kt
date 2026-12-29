@@ -64,13 +64,7 @@ object Collections {
 /** In which collections a game stands. */
 @Composable fun ShelveSheet(g: Game) = Sheet({ Nav.shelving = null }) {
     Words(t("Collections", "Sammlungen"), 25.sp, 700); Words(g.name, 15.sp, color = Quiet, lines = 1)
-    Column(Modifier.heightIn(max = 300.dp).verticalScroll(rememberScrollState())) {
-        for (c in Collections.all) key(c.name) {
-            Row(Modifier.fillMaxWidth().tap(c.name) { Collections.toggle(c.name, g) }.height(50.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
-                Words(c.name, 17.sp, 600, modifier = Modifier.weight(1f), lines = 1); if (c.has(g)) Icon("checkmark", 20.dp)
-            }
-        }
-    }
+    if (Collections.all.isNotEmpty()) Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) { Panel { for (c in Collections.all) key(c.name) { Setting("folder", c.name, end = if (c.has(g)) "checkmark" else null) { Collections.toggle(c.name, g) } } } }
     NameField("", t("New collection", "Neue Sammlung"), t("Create", "Anlegen")) { Collections.add(it, g) }
 }
 
@@ -111,8 +105,8 @@ object Collections {
         }
     }
     Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
-        if (own != null && !own.unfinished) Main(t("Play", "Spielen"), "play.fill") { Nav.tonight = false; Here.play(own) } else Main(t("Go to game", "Zum Spiel"), null) { Nav.tonight = false; Nav.open(g) }
-        if (list.size > 1) Row(Modifier.tap { if (at + 1 >= minOf(list.size, 12)) { seed++; at = 0 } else at++ }.height(46.dp).clip(CircleShape).background(Soft).padding(horizontal = 18.dp), Arrangement.spacedBy(9.dp), Alignment.CenterVertically) {
+        if (own != null && !own.unfinished) Main(t("Play", "Spielen"), "play.fill", Modifier.weight(1f)) { Nav.tonight = false; Here.play(own) } else Main(t("Go to game", "Zum Spiel"), null, Modifier.weight(1f)) { Nav.tonight = false; Nav.open(g) }
+        if (list.size > 1) Row(Modifier.weight(1f).tap { if (at + 1 >= minOf(list.size, 12)) { seed++; at = 0 } else at++ }.height(52.dp).clip(CircleShape).background(Soft).padding(horizontal = 18.dp), Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) {
             Icon("dice", 18.dp, modifier = Modifier.graphicsLayer { rotationZ = tumble.value }); Words(t("Another", "Anderes"), 15.sp, 500, lines = 1)
         }
     }
@@ -120,25 +114,17 @@ object Collections {
 
 /** What the user likes. Every press counts at once. */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable fun TastePage() = Column(Modifier.fillMaxSize().statusBarsPadding().soft().verticalScroll(rememberScrollState()).padding(20.dp).navigationBarsPadding(), Arrangement.spacedBy(10.dp)) {
+@Composable fun TastePage() = Page2(t("Your taste", "Dein Geschmack"), { Nav.tasting = false }) {
     val s = Nav.taste
     fun set(n: Taste) { Nav.taste = n; Keep.taste(n) }
-    Round("chevron.left", t("Back", "Zurück")) { Nav.tasting = false }
-    Words(t("Your taste", "Dein Geschmack"), 31.sp, 700, modifier = Modifier.padding(top = 10.dp))
-    Words(t("Medium picks games for the shop with this. Your answers stay on this phone.", "Damit sucht Medium Spiele für den Shop aus. Deine Antworten bleiben auf diesem Handy."), 15.sp, color = Quiet)
-    @Composable fun Title(x: String) = Words(x, 20.sp, 700, modifier = Modifier.padding(top = 18.dp, bottom = 2.dp))
+    Words(t("Medium picks games for the shop with this. Your answers stay on this phone.", "Damit sucht Medium Spiele für den Shop aus. Deine Antworten bleiben auf diesem Handy."), 15.sp, color = Quiet, modifier = Modifier.padding(horizontal = 18.dp))
     @Composable fun <T> Many(all: List<Pair<T, String>>, chosen: List<T>, flip: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         for ((v, name) in all) { val on = v in chosen
-            Box(Modifier.tap(name) { flip(v) }.height(40.dp).clip(CircleShape).background(Color.White.copy(if (on) 0.28f else 0.08f)).padding(horizontal = 16.dp), Alignment.Center) { Words(name, 15.sp, if (on) 600 else 500, if (on) Color.White else Quiet, lines = 1) } }
+            Box(Modifier.tap(name) { flip(v) }.height(40.dp).clip(CircleShape).background(Color.White.copy(if (on) 0.28f else 0.08f)).padding(horizontal = 16.dp), Alignment.Center) { Words(name, 14.5.sp, if (on) 600 else 500, if (on) Color.White else Quiet, lines = 1) } }
     }
-    Title(t("What do you like to play?", "Was spielst du gern?"))
-    Many(Genre.entries.map { it to TasteWords.title(it) }, s.genres) { set(s.copy(genres = if (it in s.genres) s.genres - it else s.genres + it)) }
-    Title(t("With whom?", "Mit wem?"))
-    Choice(listOf(Company.Both to t("Either", "Egal"), Company.Alone to t("Alone", "Allein"), Company.Friends to t("With friends", "Mit Freunden")), s.company, size = 16.sp) { set(s.copy(company = it)) }
-    Title(t("How long?", "Wie lange?"))
-    Choice(listOf(Pace.Any to t("Any", "Egal"), Pace.Short to t("Short rounds", "Kurze Runden"), Pace.Long to t("Long evenings", "Lange Abende")), s.pace, size = 16.sp) { set(s.copy(pace = it)) }
-    Title(t("In what mood?", "In welcher Stimmung?"))
-    Choice(listOf(Mood.Any to t("Any", "Egal"), Mood.Relaxed to t("Calm", "Ruhig"), Mood.Story to t("Story", "Geschichte"), Mood.Challenge to t("Hard", "Fordernd")), s.mood, size = 16.sp) { set(s.copy(mood = it)) }
-    for ((title, tags) in TasteWords.groups) { Title(title); Many(tags, s.tags) { set(s.copy(tags = if (it in s.tags) s.tags - it else s.tags + it)) } }
-    Spacer(Modifier.height(30.dp))
+    Panel(t("What do you like to play?", "Was spielst du gern?")) { Inside { Many(Genre.entries.map { it to TasteWords.title(it) }, s.genres) { set(s.copy(genres = if (it in s.genres) s.genres - it else s.genres + it)) } } }
+    Panel(t("With whom?", "Mit wem?")) { Inside { Choice(listOf(Company.Both to t("Either", "Egal"), Company.Alone to t("Alone", "Allein"), Company.Friends to t("With friends", "Mit Freunden")), s.company, size = 16.sp) { set(s.copy(company = it)) } } }
+    Panel(t("How long?", "Wie lange?")) { Inside { Choice(listOf(Pace.Any to t("Any", "Egal"), Pace.Short to t("Short rounds", "Kurze Runden"), Pace.Long to t("Long evenings", "Lange Abende")), s.pace, size = 16.sp) { set(s.copy(pace = it)) } } }
+    Panel(t("In what mood?", "In welcher Stimmung?")) { Inside { Choice(listOf(Mood.Any to t("Any", "Egal"), Mood.Relaxed to t("Calm", "Ruhig"), Mood.Story to t("Story", "Geschichte"), Mood.Challenge to t("Hard", "Fordernd")), s.mood, size = 16.sp) { set(s.copy(mood = it)) } } }
+    for ((title, tags) in TasteWords.groups) { Panel(title) { Inside { Many(tags, s.tags) { set(s.copy(tags = if (it in s.tags) s.tags - it else s.tags + it)) } } } }
 }

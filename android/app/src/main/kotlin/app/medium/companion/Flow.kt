@@ -126,12 +126,13 @@ const val Aside = 0.09f; const val Out = 0.37f
     var resting by remember { mutableStateOf(true) }
     var last by remember(at) { mutableStateOf(middle) }
     LaunchedEffect(at) { snapshotFlow { middle }.collect { m -> if (m != last) { feel.performHapticFeedback(HapticFeedbackType.SegmentTick); chosen(m, if (m > last) 1 else -1); last = m } } }
+    // A little below the middle: the name belongs to the cover, the picture above gets the room.
     BoxWithConstraints(modifier, Alignment.Center) {
-        val high = minOf(maxHeight * 0.92f, maxWidth * 0.94f); val wide = high / 1.5f; val step = with(density) { (wide * 0.62f).toPx() }
+        val high = minOf(maxHeight * 0.94f, maxWidth * 0.96f); val wide = high / 1.5f; val step = with(density) { (wide * 0.62f).toPx() }
         fun go(to: Int, speed: Float = 0f) { scope.launch { resting = false; at.animateTo(to.coerceIn(0, games.lastIndex).toFloat(), spring(0.86f, 170f), speed); resting = true } }
         LaunchedEffect(jump.value) { jump.value?.let { go(it); jump.value = null } }
         Box(Modifier.fillMaxSize().draggable(rememberDraggableState { d -> scope.launch { val v = at.value; val over = v < 0 || v > games.lastIndex; at.snapTo((v - d / step * if (over) 0.3f else 1f).coerceIn(-0.4f, games.lastIndex + 0.4f)) } }, Orientation.Horizontal,
-            onDragStarted = { resting = false }, onDragStopped = { v -> go((at.value - v / step * 0.16f).roundToInt(), -v / step) }), Alignment.Center) {
+            onDragStarted = { resting = false }, onDragStopped = { v -> go((at.value - v / step * 0.16f).roundToInt(), -v / step) }), androidx.compose.ui.BiasAlignment(0f, 0.4f)) {
             val out by animateFloatAsState(if (resting) 1f else 0f, if (resting) spring(0.75f, 160f) else tween(160), label = "disc")
             val size = wide * 0.94f; val room = with(density) { (wide * Aside).toPx() }
             for (i in maxOf(0, middle - 3)..minOf(games.lastIndex, middle + 3)) key(games[i].id) {
@@ -144,7 +145,7 @@ const val Aside = 0.09f; const val Out = 0.37f
                     val s = 1f - 0.2f * abs(n); scaleX = s; scaleY = s
                     alpha = (3.2f - abs(d)).coerceIn(0f, 1f)
                 }, Alignment.Center) {
-                    if (i == middle) Disc(g.app, size, resting && Nav.over == 0 && Nav.tab == Tab.Home, Modifier.graphicsLayer { translationX = out * wide.toPx() * Out; rotationZ = (1 - out) * -150f; alpha = if (out < 0.02f) 0f else 1f })
+                    if (i == middle) Disc(g.app, size, resting && Nav.discs && Nav.over == 0 && Nav.tab == Tab.Home, Modifier.graphicsLayer { translationX = out * wide.toPx() * Out; rotationZ = (1 - out) * -150f; alpha = if (out < 0.02f) 0f else 1f })
                     Case(g.app, g.name, Modifier.size(wide, high).tap(g.name) { if (i == middle) open(g) else go(i) }.drawWithContent {
                         drawContent(); drawRect(Color.Black.copy(alpha = (abs(i - at.value) * 0.22f).coerceIn(0f, 0.55f)))
                     })

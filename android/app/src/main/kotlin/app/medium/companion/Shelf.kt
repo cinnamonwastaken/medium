@@ -139,5 +139,10 @@ object Keep {
     /** Discounts already told, as "app:percent". */
     var told: Set<String> get() = p.getStringSet("told", emptySet())!!; set(v) = p.edit().putStringSet("told", v).apply()
     var askedToTell: Boolean get() = p.getBoolean("askedToTell", false); set(v) = p.edit().putBoolean("askedToTell", v).apply()
+    /** Whether shaking the phone picks a game, and whether discs turn. */
+    var shakes: Boolean get() = p.getBoolean("shakes", true); set(v) = p.edit().putBoolean("shakes", v).apply()
+    var discs: Boolean get() = p.getBoolean("discs", true); set(v) = p.edit().putBoolean("discs", v).apply()
+    /** The library's order: 0 last played, 1 by name, 2 most played. */
+    var order: Int get() = p.getInt("order", 0); set(v) = p.edit().putInt("order", v).apply()
     var buzz: Boolean get() = p.getBoolean("buzz", true); set(v) = p.edit().putBoolean("buzz", v).apply()
 }

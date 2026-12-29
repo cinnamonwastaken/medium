@@ -76,33 +76,33 @@ object Art {
 
 enum class Kind { Cover, Hero, Header }
 
-/** A game's art far out of focus, made once and small: blurring the whole screen anew for every frame took most of the graphics chip's time. */
-class Haze(val picture: ImageBitmap, val tint: androidx.compose.ui.graphics.Color)
+/** The colours a game's art gives the window: `glow` at the top, `tint` for grounds. */
+class Haze(val glow: androidx.compose.ui.graphics.Color, val tint: androidx.compose.ui.graphics.Color)
 private val hazes = LruCache<Int, Haze>(24)
 @Composable fun haze(app: Int?): State<Haze?> = produceState(app?.let { hazes[it] }, app) {
     // The state outlives the game it was made for: the new one's always goes in, the old one stays only until it is there.
     value = app?.let { a -> hazes[a] ?: Art.first(pictures(a).of(Kind.Hero), 240)?.let { b -> withContext(Dispatchers.Default) { soften(b) } }?.also { hazes.put(a, it) } }
 }
+/** The art's own colour: the hue most of its vivid points share. An average of all points gave brown for nearly every game. */
 private fun soften(from: Bitmap): Haze {
-    val h = 90; val w = (from.width * h / from.height).coerceIn(1, 400)
-    val b = Bitmap.createScaledBitmap(from, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
-    var p = IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h) }
-    var r = 0L; var g = 0L; var l = 0L; for (c in p) { r += c shr 16 and 255; g += c shr 8 and 255; l += c and 255 }
-    repeat(3) { p = box(box(p, w, h, 1, 0), w, h, 0, 1) }
-    b.setPixels(p, 0, w, 0, 0, w, h)
-    val hsv = FloatArray(3); android.graphics.Color.RGBToHSV((r / p.size).toInt(), (g / p.size).toInt(), (l / p.size).toInt(), hsv)
-    hsv[1] = (hsv[1] * 1.15f).coerceAtMost(0.7f); hsv[2] = 0.17f + hsv[2] * 0.08f
-    return Haze(b.asImageBitmap(), androidx.compose.ui.graphics.Color(android.graphics.Color.HSVToColor(hsv)))
+    val w = 48; val h = 24; val b = Bitmap.createScaledBitmap(from.copy(Bitmap.Config.ARGB_8888, false), w, h, true); val p = IntArray(w * h).also { b.getPixels(it, 0, w, 0, 0, w, h) }
+    val (hue, sat) = hue(p)
+    fun colour(s: Float, v: Float) = androidx.compose.ui.graphics.Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, s, v)))
+    return Haze(colour(sat, 0.4f), colour(sat * 0.92f, 0.21f))
 }
-/** One pass of a blur: every point becomes the middle of its row or column around it. */
-private fun box(p: IntArray, w: Int, h: Int, dx: Int, dy: Int): IntArray {
-    val out = IntArray(p.size); val far = 5
-    for (y in 0 until h) for (x in 0 until w) {
-        var r = 0; var g = 0; var b = 0
-        for (k in -far..far) { val c = p[(y + k * dy).coerceIn(0, h - 1) * w + (x + k * dx).coerceIn(0, w - 1)]; r += c shr 16 and 255; g += c shr 8 and 255; b += c and 255 }
-        val n = 2 * far + 1; out[y * w + x] = -0x1000000 or (r / n shl 16) or (g / n shl 8) or (b / n)
+/** Hue in degrees and how strong the ground may be coloured with it. */
+fun hue(points: IntArray): Pair<Float, Float> {
+    val bins = FloatArray(24); val x = FloatArray(24); var all = 0f
+    for (c in points) {
+        val r = (c shr 16 and 255) / 255f; val g = (c shr 8 and 255) / 255f; val b = (c and 255) / 255f
+        val top = maxOf(r, g, b); val d = top - minOf(r, g, b); if (d < 0.04f) continue
+        val a = (when (top) { r -> ((g - b) / d + 6f) % 6f; g -> (b - r) / d + 2f; else -> (r - g) / d + 4f }) * 60f
+        val i = (a / 15f).toInt().coerceIn(0, 23); val weight = d * d; bins[i] += weight; x[i] += weight * a; all += d
     }
-    return out
+    // Neighbours count with it, so that one colour on the border of two bins does not lose.
+    val i = (0..23).maxBy { bins[it] + 0.5f * (bins[(it + 1) % 24] + bins[(it + 23) % 24]) }
+    if (bins[i] == 0f) return 225f to 0.16f
+    return x[i] / bins[i] to (0.2f + all / points.size * 1.5f).coerceAtMost(0.66f)
 }
 
 /** Where a game's pictures lie. Kept from the last time, so that they stand there at once after a start instead of waiting for Steam. */

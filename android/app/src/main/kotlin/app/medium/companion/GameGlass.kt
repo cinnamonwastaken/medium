@@ -99,12 +99,7 @@ class GameGlass(private val host: GameHost, private val name: String, private va
         }
     }
 
-    @Composable private fun Colours() {
-        val a by haze(app)
-        Box(Modifier.fillMaxSize().background(Color(0xFF17202E)))
-        a?.let { Image(it.picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .8f) }
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.35f), Color.Black.copy(.6f)))))
-    }
+    @Composable private fun Colours() = Backdrop(app)
 
     @Composable private fun Wait() = Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, Alignment.Center) {
         Colours()

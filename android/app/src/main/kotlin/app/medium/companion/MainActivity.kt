@@ -27,6 +27,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
@@ -36,6 +38,8 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -79,6 +83,16 @@ object Nav {
     var tasting by mutableStateOf(false)
     var taste by mutableStateOf(Keep.taste())
     var settings by mutableStateOf(false)
+    /** A page below the settings ("storage", "numbers"), and what is about to be left ("steam", "home"). */
+    var sub by mutableStateOf<String?>(null)
+    var leaving by mutableStateOf<String?>(null)
+    /** Choices the pages have to hear of at once; kept in `Keep`. */
+    var shakes by mutableStateOf(Keep.shakes)
+    var discs by mutableStateOf(Keep.discs)
+    var buzz by mutableStateOf(Keep.buzz)
+    var sales by mutableStateOf(Keep.tellSales)
+    var order by mutableIntStateOf(Keep.order)
+    var ordering by mutableStateOf(false)
     /** Whether Medium is in front, and whether the blank disc is out. */
     var resumed by mutableStateOf(false)
     var disc by mutableStateOf(false)
@@ -144,17 +158,18 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (Nav.over > 0) 0f else 1f }) {
             Backdrop()
             Box(Modifier.fillMaxSize()) { Kept() }   // of its own, so that no page lies above the bar
-            Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) { Column(Modifier.padding(horizontal = 14.dp).widthIn(max = 480.dp)) { Strip() }; Places() }
+            Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) { Column(Modifier.padding(horizontal = 20.dp).widthIn(max = 480.dp)) { Strip() }; Places() }
         }
         // A game's page rises over everything, and sinks again; what was opened last lies on top.
         Over("page", Nav.page) { GamePage(it) }
         Over("friend", Nav.friend) { FriendPage(it) }
         Over("activity", if (Nav.activity) true else null) { ActivityPage() }
         Over("settings", if (Nav.settings) true else null) { SettingsPage() }
+        Over("sub", Nav.sub) { if (it == "storage") StoragePage() else NumbersPage() }
         Over("taste", if (Nav.tasting) true else null) { TastePage() }
         Over("licences", if (Nav.licences) true else null) { LicencePage() }
         BackHandler(Nav.tab != Tab.Home || Nav.layers.isNotEmpty()) {
-            when (Nav.layers.maxByOrNull { it.value }?.key) { "licences" -> Nav.licences = false; "taste" -> Nav.tasting = false; "settings" -> Nav.settings = false; "page" -> Nav.page = null; "friend" -> Nav.friend = null; "activity" -> Nav.activity = false; else -> Nav.tab = Tab.Home }
+            when (Nav.layers.maxByOrNull { it.value }?.key) { "licences" -> Nav.licences = false; "taste" -> Nav.tasting = false; "sub" -> Nav.sub = null; "settings" -> Nav.settings = false; "page" -> Nav.page = null; "friend" -> Nav.friend = null; "activity" -> Nav.activity = false; else -> Nav.tab = Tab.Home }
         }
         // Pages lie at growing heights; these belong above all of them.
         Box(Modifier.fillMaxSize().zIndex(1e6f)) {
@@ -165,6 +180,8 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         Nav.shelving?.let { ShelveSheet(it) }
         Nav.sorting?.let { s -> CollectionSheet(s) { if (Nav.collection == s) Nav.collection = it } }
         if (Nav.tonight) TonightSheet()
+        if (Nav.ordering) OrderSheet()
+        Nav.leaving?.let { LeaveSheet(it) }
         MainActivity.asked?.let { PairQuestion(it) }
         // Medium's own update waits until no other sheet is up.
         if (Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Nav.letter) UpdateSheet()
@@ -202,30 +219,29 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
     }
 }
 
-/** The places as a shelf from edge to edge in the art's own colour. The chosen one rises a little, and a soft light glides along below it. */
+/** The places on an island in the art's own colour, a soft light gliding to the chosen one; the controller is a button of its own beside it (owner's choice of five drafts). */
 @Composable private fun Places() {
-    val h by haze(Nav.art); val ground by androidx.compose.animation.animateColorAsState(h?.tint ?: Color(0xFF23262E), tween(500), label = "bar")
-    val at by androidx.compose.animation.core.animateFloatAsState(Nav.tab.ordinal.toFloat(), spring(0.8f, 420f), label = "light")
-    val below = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    Box(Modifier.fillMaxWidth().drawBehind {
-        val r = 28.dp.toPx(); val up = 22.dp.toPx()
-        // What lies behind the shelf sinks into its shadow.
-        drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.38f)), -up, r), Offset(0f, -up), Size(size.width, up + r))
-        val shape = androidx.compose.ui.graphics.Path().apply { addRoundRect(androidx.compose.ui.geometry.RoundRect(0f, 0f, size.width, size.height, topLeftCornerRadius = CornerRadius(r), topRightCornerRadius = CornerRadius(r))) }
-        drawPath(shape, Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(ground, Color.White, 0.15f), androidx.compose.ui.graphics.lerp(ground, Color.Black, 0.2f))))
-        val row = minOf(size.width - 16.dp.toPx(), 560.dp.toPx()); val x = (size.width - row) / 2 + row / Tab.entries.size * (at + 0.5f); val c = Offset(x, 26.dp.toPx()); val wide = 46.dp.toPx()
-        clipPath(shape) { drawCircle(Brush.radialGradient(listOf(Color.White.copy(0.2f), Color.Transparent), c, wide), wide, c) }
-    }.padding(bottom = below), Alignment.TopCenter) {
-        Row(Modifier.padding(horizontal = 8.dp).widthIn(max = 560.dp).fillMaxWidth().height(66.dp)) {
-            for (tab in Tab.entries) {
-                val o by androidx.compose.animation.core.animateFloatAsState(if (tab == Nav.tab) 1f else 0f, spring(0.62f, 480f), label = "up")
-                val name = when (tab) { Tab.Home -> "Home"; Tab.Library -> t("Library", "Bibliothek"); Tab.Shop -> "Shop"; Tab.Friends -> t("Friends", "Freunde"); Tab.Pad -> "Controller" }
-                Column(Modifier.weight(1f).fillMaxHeight().tap(name) { Nav.go(tab) }.graphicsLayer { translationY = -4.dp.toPx() * o; alpha = 0.66f + 0.34f * o.coerceIn(0f, 1f) }.padding(top = 5.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-                    Icon(tab.icon, 26.dp, modifier = Modifier.graphicsLayer { scaleX = 1f + 0.14f * o; scaleY = scaleX })
-                    Spacer(Modifier.height(5.dp)); Words(name, 12.sp, 600, lines = 1)
+    val h by haze(Nav.art); val art by androidx.compose.animation.animateColorAsState(h?.tint ?: Color(0xFF23262E), tween(500), label = "bar")
+    val ground = androidx.compose.ui.graphics.lerp(art, Color.White, 0.07f); val four = Tab.entries.filter { it != Tab.Pad }
+    val at = androidx.compose.animation.core.animateFloatAsState(Nav.tab.ordinal.toFloat(), spring(0.82f, 420f), label = "light")
+    @Composable fun on(tab: Tab) = androidx.compose.animation.core.animateFloatAsState(if (tab == Nav.tab) 1f else 0f, spring(1f, 500f), label = "on")
+    Row(Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, bottom = 10.dp).widthIn(max = 480.dp).fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.weight(1f).shadow(16.dp, CircleShape).clip(CircleShape).background(ground).padding(6.dp).drawBehind {
+            // Fades away as it leaves for the controller.
+            val w = size.width / four.size; val seen = (four.size - at.value).coerceIn(0f, 1f)
+            drawRoundRect(Color.White.copy(0.17f * seen), Offset(w * at.value.coerceIn(0f, four.size - 1f), 0f), Size(w, size.height), CornerRadius(size.height / 2))
+        }) {
+            for (tab in four) {
+                val k by on(tab); val name = when (tab) { Tab.Home -> "Home"; Tab.Library -> t("Library", "Bibliothek"); Tab.Shop -> "Shop"; else -> t("Friends", "Freunde") }
+                Column(Modifier.weight(1f).height(50.dp).tap(name) { Nav.go(tab) }.semantics { selected = tab == Nav.tab }.graphicsLayer { alpha = 0.7f + 0.3f * k }, Arrangement.Center, Alignment.CenterHorizontally) {
+                    Icon(tab.icon, 22.dp); Spacer(Modifier.height(3.dp))
+                    // Always this size: with larger letters the four words would no longer fit beside each other.
+                    Words(name, with(androidx.compose.ui.platform.LocalDensity.current) { 11.dp.toSp() }, 600, lines = 1)
                 }
             }
         }
+        val k by on(Tab.Pad)
+        Box(Modifier.tap("Controller") { Nav.go(Tab.Pad) }.semantics { selected = Nav.tab == Tab.Pad }.shadow(16.dp, CircleShape).size(62.dp).clip(CircleShape).background(ground).drawBehind { drawCircle(Color.White.copy(0.17f * k), size.minDimension / 2 - 6.dp.toPx()) }, Alignment.Center) { Icon("gamecontroller", 27.dp, modifier = Modifier.graphicsLayer { alpha = 0.7f + 0.3f * k }) }
     }
 }
 
@@ -237,19 +253,17 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
     AnimatedVisibility(open, Modifier.zIndex(z), enter = slideInVertically(spring(1f, 700f)) { it / 5 } + fadeIn(tween(110)), exit = slideOutVertically(spring(1f, 700f)) { it / 5 } + fadeOut(tween(110))) {
         val full = transition.currentState == androidx.compose.animation.EnterExitState.Visible && transition.targetState == androidx.compose.animation.EnterExitState.Visible
         DisposableEffect(full) { if (full) Nav.over++; onDispose { if (full) Nav.over-- } }
-        Box(Modifier.fillMaxSize().background(Color(0xFF0C0D11)).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) { Backdrop(); Box(Modifier.fillMaxSize().background(Color.Black.copy(0.2f))); last?.let { page(it) } }
+        Box(Modifier.fillMaxSize().background(Color(0xFF0C0D11)).pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) { Backdrop(); last?.let { page(it) } }
     }
 }
 
-/** The art of the chosen game, far out of focus. */
-@Composable fun Backdrop() {
-    Crossfade(Nav.art, animationSpec = tween(450), label = "backdrop") { app ->
-        val a by haze(app)
-        Box(Modifier.fillMaxSize()) {
-            a?.let { Image(it.picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = 0.78f) }
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0x59000000), 0.45f to Color(0x40000000), 1f to Color(0x8C0C0D11))))
-        }
-    }
+/** The window's ground: the colour of the chosen game's art, light at the top and calm below. */
+@Composable fun Backdrop(app: Int? = Nav.art) {
+    val a by haze(app); var last by remember { mutableStateOf<Haze?>(null) }; a?.let { last = it }
+    // The old colours stay until the new ones are there, and glide into them.
+    val glow by androidx.compose.animation.animateColorAsState((a ?: last)?.glow ?: Color(0xFF30343F), tween(600), label = "glow")
+    val tint by androidx.compose.animation.animateColorAsState((a ?: last)?.tint ?: Color(0xFF1B1E26), tween(600), label = "tint")
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Brush.verticalGradient(0f to glow, 0.42f to tint, 1f to androidx.compose.ui.graphics.lerp(tint, Color.Black, 0.45f))) })
 }
 
 /** Home's upper half: the same art in focus, melting into the rest. */
@@ -273,11 +287,11 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
     // Android shows how far a copy is only if it may; asked once, when there is something to show.
     val ask = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     LaunchedEffect(copy != null) { if (copy != null && !Keep.askedToTell && android.os.Build.VERSION.SDK_INT >= 33) { Keep.askedToTell = true; ask.launch(android.Manifest.permission.POST_NOTIFICATIONS) } }
-    val ground = haze(Nav.art).value?.tint ?: Color(0xFF23262E)
+    val ground = androidx.compose.ui.graphics.lerp(haze(Nav.art).value?.tint ?: Color(0xFF23262E), Color.White, 0.07f)   // as the bar below it
     AnimatedVisibility(copy != null || arrived != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val now = copy ?: arrived; var last by remember { mutableStateOf(now) }; var there by remember { mutableStateOf(false) }
         if (now != null) { last = now; there = copy == null }
-        last?.let { c -> Row(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(ground.copy(0.97f)).background(Color.White.copy(0.07f)).padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        last?.let { c -> Row(Modifier.padding(bottom = 10.dp).fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(ground).padding(start = 18.dp, end = 10.dp, top = 10.dp, bottom = 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp)) {
                 Words(c.name, 14.sp, 600, lines = 1)
                 Words(if (there) t("On this phone", "Auf diesem Handy") else if (c.total > 0) t("${Here.size(c.done)} of ${Here.size(c.total)} on this phone", "${Here.size(c.done)} von ${Here.size(c.total)} auf diesem Handy") else t("Looking at the files …", "Schaue nach den Dateien …"), 12.sp, color = Quiet, lines = 1)
@@ -286,9 +300,9 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
             if (there) Arrived(c.part) else Round("xmark", t("Stop", "Anhalten"), 40.dp) { Here.cancel() }
         } }
     }
-    AnimatedVisibility((r != null || d != null) && Link.state == Link.State.Connected, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+    AnimatedVisibility(r != null || d != null, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
         val app = r?.app ?: d?.app; val c by art(app, Kind.Header, 200)
-        Row(Modifier.padding(bottom = 10.dp).fillMaxWidth().tap { Nav.activity = true }.clip(RoundedCornerShape(24.dp)).background(ground.copy(0.97f)).background(Color.White.copy(0.07f)).padding(8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+        Row(Modifier.padding(bottom = 10.dp).fillMaxWidth().tap { Nav.activity = true }.clip(RoundedCornerShape(24.dp)).background(ground).padding(8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Box(Modifier.size(78.dp, 38.dp).clip(RoundedCornerShape(10.dp)).background(Soft)) { c?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) } }
             Column(Modifier.weight(1f)) {
                 Words(r?.name ?: d?.name ?: "", 14.sp, 600, lines = 1)
@@ -299,7 +313,7 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         }
     }
 }
-fun running(r: Running) = when { r.starting -> t("Starting …", "Startet …"); r.paused -> t("Paused", "Pausiert"); else -> t("Playing on ${Link.home?.name}", "Läuft auf ${Link.home?.name}") }
+fun running(r: Running) = when { r.starting -> t("Starting …", "Startet …"); r.paused -> t("Paused", "Pausiert"); else -> Link.home?.let { t("Playing on ${it.name}", "Läuft auf ${it.name}") } ?: t("Playing now", "Läuft gerade") }
 fun loading(d: Loading?) = if (d == null) "" else d.title + (if (d.part >= 0) " · ${(d.part * 100).toInt()} %" else "") + if (d.speed > 50_000) " · ${"%.1f".format(d.speed / 1e6)} MB/s" else ""
 
 @Composable private fun BoxScope.Note() {
@@ -316,22 +330,24 @@ fun loading(d: Loading?) = if (d == null) "" else d.title + (if (d.part >= 0) " 
     Words(t("Connect to ${o.home.name}?", "Mit ${o.home.name} verbinden?"), 23.sp, 700)
     Words(if (Link.home == null) t("This phone can then see your games there, start them and be a controller.", "Dieses Handy sieht dann deine Spiele dort, startet sie und dient als Controller.")
           else t("It replaces ${Link.home?.name}.", "Das ersetzt ${Link.home?.name}."), 15.sp, color = Quiet)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Second(t("Cancel", "Abbrechen")) { MainActivity.asked = null }
-        Main(t("Connect", "Verbinden"), null) { Link.pair(o); MainActivity.asked = null; Nav.tab = Tab.Home; Nav.page = null; Nav.settings = false }
-    }
+    Answers(t("Cancel", "Abbrechen"), t("Connect", "Verbinden"), { MainActivity.asked = null }) { Link.pair(o); MainActivity.asked = null; Nav.tab = Tab.Home; Nav.page = null; Nav.settings = false }
 }
 
-/** A sheet from below, in the colours of the window. */
-/** `hidden`: covered as a whole in a recording. */
+/** A sheet from below, in the colours of the window. It goes with a tap beside it, with Back, or pulled down by its upper edge. `hidden`: covered as a whole in a recording. */
 @Composable fun Sheet(close: () -> Unit, hidden: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val up = remember { androidx.compose.animation.core.Animatable(0f) }
+    val up = remember { Animatable(0f) }; val scope = rememberCoroutineScope(); var pulled by remember { mutableFloatStateOf(0f) }; val now by rememberUpdatedState(close)
     LaunchedEffect(Unit) { up.animateTo(1f, spring(0.9f, 380f)) }
     BackHandler { close() }
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(0.5f * up.value.coerceIn(0f, 1f))).pointerInput(Unit) { detectTap(close) }) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().graphicsLayer { translationY = (1 - up.value) * size.height }.clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(Color(0xFF191B21)).pointerInput(Unit) { detectTap {} }) {
-            Box(Modifier.matchParentSize().clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).graphicsLayer { alpha = 0.55f }) { Backdrop() }
-            Column((if (hidden) Modifier.semantics { covered() } else Modifier).imePadding().navigationBarsPadding().padding(26.dp), Arrangement.spacedBy(12.dp), content = content)
+    val shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+    Box(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black.copy(0.55f * up.value.coerceIn(0f, 1f))) }.pointerInput(Unit) { detectTap { now() } }) {
+        Box(Modifier.align(Alignment.BottomCenter).widthIn(max = 620.dp).fillMaxWidth().graphicsLayer { translationY = (1 - up.value) * size.height + pulled }.clip(shape).pointerInput(Unit) { detectTap {} }) {
+            Box(Modifier.matchParentSize()) { Backdrop(); Box(Modifier.fillMaxSize().background(Color.White.copy(0.05f))) }
+            Column((if (hidden) Modifier.semantics { covered() } else Modifier).imePadding().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 20.dp), Arrangement.spacedBy(12.dp)) {
+                Box(Modifier.fillMaxWidth().height(28.dp).pointerInput(Unit) {
+                    detectVerticalDragGestures(onDragEnd = { if (pulled > 70.dp.toPx()) now() else scope.launch { animate(pulled, 0f, 0f, spring(0.9f, 600f)) { v, _ -> pulled = v } } }) { c, d -> c.consume(); pulled = (pulled + d).coerceAtLeast(0f) }
+                }, Alignment.Center) { Box(Modifier.size(38.dp, 5.dp).clip(CircleShape).background(Color.White.copy(0.28f))) }
+                content()
+            }
         }
     }
 }
