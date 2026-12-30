@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-30, version 1.17.2
+← [Medium for Windows](../README.md) · as of 2026-12-30, version 1.17.3
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -62,7 +62,7 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.17.2 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.17.3 (below): tests and pictures on a Mac only
 - [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
 - [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
 - [ ] The launchers new in 1.8.0 with the real programs: Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming
@@ -133,6 +133,8 @@ and the first disc moved; now that happens while the opening's finished word sta
 | Dropping a program, a `.medium` file or a picture onto the window (1.17.0) | code read only, **not tried by hand** |
 | The exe without .NET parts Medium never calls: 25.7 MB instead of 50.8 (1.17.2) | installs in Wine with icons, registry entry and settings like the full one; pages looked at on a Mac; **not on a real Windows PC** |
 | Own programs: a hidden one added again, the same one with other arguments, removing (1.17.2) | tests |
+| "Allow All" and "Don't Allow" when the introduction is watched again (1.17.3) | pressed in the running app on a Mac |
+| Less memory: pictures only near what is seen, 804 → 537 MB at rest with 120 games (1.17.3) | measured on a Mac, one scripted walk each; **not on a real Windows PC** |
 | Settings as calm panels, the shorter question about reports, the welcome (1.16.0) | tests, pictures on a Mac |
 | The installer's own window (1.16.0) | pictures on a Mac; **not on a real Windows PC** |
 | "Don't Allow" turns off every kind of report (1.16.0; speed stayed on before) | tests |
