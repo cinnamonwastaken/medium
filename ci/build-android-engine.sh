@@ -34,13 +34,13 @@ if [ "${1:-}" != "--only" ]; then
     -DBUILD_SHARED_LIBS=ON -DCMAKE_BUILD_TYPE=Release -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON -DCMAKE_INSTALL_PREFIX="$R/deps"
   ninja -C "$R/obj/freetype" install
   # Wine with Medium's changes for Android.
-  if [ ! -d "$R/src/wine" ]; then git clone -q --depth 1 -b "$WINE_TAG" "$WINE_REPO" "$R/src/wine"; for p in "$ROOT"/patches/wine/000[23456]-android-*.patch; do git -C "$R/src/wine" apply "$p"; done; fi
+  if [ ! -d "$R/src/wine" ]; then git clone -q --depth 1 -b "$WINE_TAG" "$WINE_REPO" "$R/src/wine"; for p in "$ROOT"/patches/wine/000[2345678]-android-*.patch; do git -C "$R/src/wine" apply "$p"; done; fi
   mkdir -p "$R/obj/wine"
   ( cd "$R/obj/wine"
     export CC="$NB/aarch64-linux-android$API-clang" CXX="$NB/aarch64-linux-android$API-clang++" AR="$NB/llvm-ar" RANLIB="$NB/llvm-ranlib" STRIP="$NB/llvm-strip" READELF="$NB/llvm-readelf" OBJDUMP="$NB/llvm-objdump"
     export FREETYPE_CFLAGS="-I$R/deps/include/freetype2" FREETYPE_LIBS="-L$R/deps/lib -lfreetype" GRADLE=/usr/bin/true
     ../../src/wine/configure -C --host=aarch64-linux-android --prefix=/ --with-wine-tools="$RT/obj/wine" --enable-archs=arm64ec,aarch64,i386 --disable-tests --without-x --without-alsa --without-pulse \
-      --without-oss --without-gnutls --without-gstreamer --without-sdl --without-cups --without-dbus --without-usb --without-ffmpeg
+      --without-oss --without-gnutls --without-gstreamer --enable-winegstreamer --without-sdl --without-cups --without-dbus --without-usb --without-ffmpeg
     make -j"$J"; make install-lib DESTDIR="$R/obj/wine-out" )
   # DXVK: ARM64EC for 64-bit games, i686 for 32-bit ones.
   if [ ! -d "$R/src/dxvk" ]; then
@@ -86,7 +86,7 @@ for f in "$L/wine/dxvk-$DXVK_OLD/"{x64,x86}/{d3d8,d3d9,d3d10core,d3d11,dxgi}.dll
 done
 mkdir -p "$OUT"
 {
-  for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 to 0006 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
+  for p in "Wine (LGPL-2.1-or-later; source: $WINE_TAG with patches/wine/0002 to 0008 from Medium's repository)|$R/src/wine/LICENSE" "GNU Lesser General Public License 2.1|$R/src/wine/COPYING.LIB" \
            "DXVK 3.2.1 and $DXVK_OLD (with patches/dxvk and patches/dxvk-$DXVK_OLD from Medium's repository; the decoder for BC6H and BC7 is Mesa's)|$R/src/dxvk/LICENSE" "vkd3d-proton (LGPL-2.1-or-later; source: $VKD3D_TAG with patches/vkd3d-proton from Medium's repository)|$R/src/vkd3d-proton/LICENSE" "Mesa, for OpenGL ($MESA_TAG, MIT and other free licences)|$R/src/mesa/docs/license.rst" "Mesa: MIT|$R/src/mesa/licenses/MIT" "Mesa: SGI-B-2.0|$R/src/mesa/licenses/SGI-B-2.0" \
            "FreeType 2.14.1|$R/src/freetype-2.14.1/docs/FTL.TXT" "FEX ($FEX_TAG)|$RT/src/fex/LICENSE"; do
     [ -s "${p#*|}" ] || { echo "licence missing: ${p#*|}" >&2; exit 1; }; printf '%s\n\n' "${p%%|*}"; cat "${p#*|}"; printf '\n\n\n'

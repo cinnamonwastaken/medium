@@ -165,8 +165,13 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     @Override public boolean held()
     {
         long warp = frames == null ? 0 : frames.getLong( 16 );
-        return !cursorShown && warp != 0 && warp > lastTurn - 200000000L;
+        return !cursorShown && (warp != 0 && warp > lastTurn - 200000000L || frames != null && frames.getInt( 24 ) != 0);
     }
+    private app.medium.companion.Pointer pointer = new app.medium.companion.Pointer( null, 0, 0 );
+    @Override public app.medium.companion.Pointer pointer() { return pointer; }
+    @Override public kotlin.Pair<Integer,Integer> screen() { return new kotlin.Pair<>( desktopWidth, desktopHeight ); }
+    @Override public kotlin.Triple<Long,Integer,Integer> put() { return frames == null ? new kotlin.Triple<>( 0L, 0, 0 ) : new kotlin.Triple<>( frames.getLong( 16 ), frames.getInt( 28 ), frames.getInt( 32 ) ); }
+    @Override public String program() { String p = getIntent().getStringExtra( EXTRA_PROGRAM ); return p == null ? "" : p; }
     @Override public void end()
     {
         if (ending) return;
@@ -982,6 +987,8 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
     public void set_cursor( int id, int width, int height, int hotspotx, int hotspoty, int bits[] )
     {
         cursorShown = id != 0 || bits != null;
+        pointer = cursorShown ? new app.medium.companion.Pointer( bits == null ? null : Bitmap.createBitmap( bits, width, height, Bitmap.Config.ARGB_8888 ), hotspotx, hotspoty ) : null;
+        if (glass != null) glass.getTouch().invalidate();
         if (bits != null)
         {
             Bitmap bitmap = Bitmap.createBitmap( bits, width, height, Bitmap.Config.ARGB_8888 );

@@ -1,0 +1,107 @@
+A texture shared between two Direct3D devices with a keyed mutex (video players do that): phones' drivers cannot share timeline semaphores, and DXVK crashed on the
+missing one. The mutex alone is enough, because ReleaseSync waits for the GPU. And ReleaseSync now sends pending work first, as Windows does: a clear is put off, so the
+other side got the old picture. Needs patches/wine/0007 for NT handles. Not for upstream.
+
+diff --git a/src/d3d11/d3d11_resource.cpp b/src/d3d11/d3d11_resource.cpp
+index 8f2bc99..ca191e6 100644
+--- a/src/d3d11/d3d11_resource.cpp
++++ b/src/d3d11/d3d11_resource.cpp
+@@ -123,6 +123,10 @@ namespace dxvk {
+         Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Called without context locking enabled.");
+ 
+       D3D10DeviceLock lock = context->LockContext();
++      // Windows sends everything pending when the mutex is given back. Waiting alone is not
++      // enough: a clear is put off, so the image does not count as in use yet and the other
++      // side would see the old picture.
++      context->ExecuteFlush(GpuFlushType::ExplicitFlush, nullptr, false);
+       context->WaitForResource(*texture->GetImage(), DxvkCsThread::SynchronizeAll, D3D11_MAP_READ_WRITE, 0);
+     }
+ 
+@@ -324,8 +328,9 @@ namespace dxvk {
+     D3DKMT_HANDLE local = texture->GetImage()->storage()->kmtLocal();
+     auto keyedMutex = texture->GetImage()->getKeyedMutex();
+     if (keyedMutex) {
+-      D3DKMT_HANDLE handles[] = {local, keyedMutex->kmtLocal(), keyedMutex->getSyncObject()->kmtLocal()};
+-      if (!D3DKMTShareObjects(3, handles, &attr, dwAccess, pHandle))
++      auto syncObject = keyedMutex->getSyncObject();
++      D3DKMT_HANDLE handles[] = {local, keyedMutex->kmtLocal(), syncObject ? syncObject->kmtLocal() : 0};
++      if (!D3DKMTShareObjects(syncObject ? 3 : 2, handles, &attr, dwAccess, pHandle))
+         return S_OK;
+     } else if (!D3DKMTShareObjects(1, &local, &attr, dwAccess, pHandle)) {
+       return S_OK;
+diff --git a/src/dxvk/dxvk_image.cpp b/src/dxvk/dxvk_image.cpp
+index 1decd68..3ec27be 100644
+--- a/src/dxvk/dxvk_image.cpp
++++ b/src/dxvk/dxvk_image.cpp
+@@ -20,6 +20,12 @@ namespace dxvk {
+     if (!m_fence)
+       throw DxvkError("DxvkKeyedMutex: Failed to create fence");
+ 
++    // Phones: a driver that cannot share timeline semaphores. The mutex itself keeps the two
++    // sides apart, and ReleaseSync is only called once the GPU is done with the image, so it
++    // works without a fence. One that only this side knows would never see the other's values.
++    if (!m_fence->kmtLocal())
++      m_fence = nullptr;
++
+     D3DKMT_CREATEKEYEDMUTEX2 create = { };
+     create.Flags.NtSecuritySharing = ntShared;
+     create.InitialValue = initialValue;
+@@ -40,8 +46,7 @@ namespace dxvk {
+     m_fence(fence),
+     m_kmtLocal(kmtLocal),
+     m_kmtGlobal(kmtGlobal) {
+-    if (!fence)
+-      Logger::err("DxvkKeyedMutex::DxvkKeyedMutex: No fence provided");
++
+   }
+ 
+     
+@@ -73,16 +78,18 @@ namespace dxvk {
+     if (status)
+       return DXGI_ERROR_INVALID_CALL;
+ 
+-    VkSemaphore semaphore = m_fence->handle();
++    if (m_fence) {
++      VkSemaphore semaphore = m_fence->handle();
+ 
+-    VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
+-    info.semaphoreCount = 1;
+-    info.pSemaphores = &semaphore;
+-    info.pValues = &acquire.FenceValue;
++      VkSemaphoreWaitInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_WAIT_INFO };
++      info.semaphoreCount = 1;
++      info.pSemaphores = &semaphore;
++      info.pValues = &acquire.FenceValue;
+ 
+-    if (m_vkd->vkWaitSemaphores(m_vkd->device(), &info, -1)) {
+-      Logger::warn("DxvkKeyedMutex::AcquireSync: Failed to wait semaphore");
+-      return DXGI_ERROR_INVALID_CALL;
++      if (m_vkd->vkWaitSemaphores(m_vkd->device(), &info, -1)) {
++        Logger::warn("DxvkKeyedMutex::AcquireSync: Failed to wait semaphore");
++        return DXGI_ERROR_INVALID_CALL;
++      }
+     }
+ 
+     m_fenceValue = acquire.FenceValue;
+@@ -95,13 +102,15 @@ namespace dxvk {
+     if (!m_owned.load(std::memory_order_acquire))
+       return DXGI_ERROR_INVALID_CALL;
+ 
+-    VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
+-    info.semaphore = m_fence->handle();
+-    info.value = m_fenceValue + 1;
++    if (m_fence) {
++      VkSemaphoreSignalInfo info = { VK_STRUCTURE_TYPE_SEMAPHORE_SIGNAL_INFO };
++      info.semaphore = m_fence->handle();
++      info.value = m_fenceValue + 1;
+ 
+-    if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
+-      Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
+-      return DXGI_ERROR_INVALID_CALL;
++      if (m_vkd->vkSignalSemaphore(m_vkd->device(), &info)) {
++        Logger::warn("D3D11DXGIKeyedMutex::ReleaseSync: Failed to signal semaphore");
++        return DXGI_ERROR_INVALID_CALL;
++      }
+     }
+ 
+     D3DKMT_RELEASEKEYEDMUTEX release = { };

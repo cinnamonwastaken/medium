@@ -37,9 +37,18 @@ interface GameInput {
     fun held(): Boolean
     /** The state of the controller on the screen. */
     fun pad(s: PadState) {}
+    /** The pointer Windows shows right now, null while a game hides it. Android draws one only for a real mouse. */
+    fun pointer(): Pointer? = null
+    /** Windows' screen in its own pixels. */
+    fun screen(): Pair<Int, Int> = 1280 to 720
+    /** When (ns) and where a program last put the pointer itself. */
+    fun put(): Triple<Long, Int, Int> = Triple(0L, 0, 0)
     /** Whether the game finds a controller. */
     fun plugged(on: Boolean) {}
 }
+
+/** A picture and the spot in it that points; without a picture the plain arrow. */
+class Pointer(val picture: android.graphics.Bitmap?, val x: Int, val y: Int)
 
 object Mouse {
     const val MOVE = 0x1; const val LEFT_DOWN = 0x2; const val LEFT_UP = 0x4; const val RIGHT_DOWN = 0x8; const val RIGHT_UP = 0x10; const val MIDDLE_DOWN = 0x20; const val MIDDLE_UP = 0x40; const val WHEEL = 0x800; const val AT = 0x8000
@@ -52,8 +61,8 @@ data class Knob(val act: Int, val x: Float, val y: Float, val size: Float = 1f)
 enum class Walk { Wasd, Arrows, Finger, Pad }
 
 /** The buttons of one game. */
-data class Layout(val walk: Walk = Walk.Pad, val look: Float = 1.4f, val run: Boolean = true, val shown: Boolean = true, val knobs: List<Knob> = usual) {
-    fun json(): JSONObject = JSONObject().put("walk", walk.name).put("look", look.toDouble()).put("run", run).put("shown", shown).put("knobs", JSONArray(knobs.map { JSONArray(listOf(it.act, it.x.toDouble(), it.y.toDouble(), it.size.toDouble())) }))
+data class Layout(val walk: Walk = Walk.Pad, val look: Float = 1.4f, val run: Boolean = true, val shown: Boolean = true, val knobs: List<Knob> = usual, val glide: Boolean = false) {
+    fun json(): JSONObject = JSONObject().put("walk", walk.name).put("look", look.toDouble()).put("run", run).put("shown", shown).put("glide", glide).put("knobs", JSONArray(knobs.map { JSONArray(listOf(it.act, it.x.toDouble(), it.y.toDouble(), it.size.toDouble())) }))
     companion object {
         /** What most games on a keyboard use. */
         val usual = listOf(Knob(-1, .90f, .74f, 1.4f), Knob(-2, .795f, .83f), Knob(KeyEvent.KEYCODE_SPACE, .71f, .88f), Knob(KeyEvent.KEYCODE_E, .815f, .615f), Knob(KeyEvent.KEYCODE_R, .90f, .485f),
@@ -62,7 +71,7 @@ data class Layout(val walk: Walk = Walk.Pad, val look: Float = 1.4f, val run: Bo
             val d = Layout(); val k = o.optJSONArray("knobs")
             fun Double.sane(low: Float, high: Float, else_: Float) = toFloat().let { if (it.isFinite()) it.coerceIn(low, high) else else_ }
             return Layout(Walk.entries.firstOrNull { it.name == o.optString("walk") } ?: d.walk, o.optDouble("look", 1.4).sane(.3f, 4f, 1.4f), o.optBoolean("run", true), o.optBoolean("shown", true),
-                if (k == null) usual else (0 until k.length()).mapNotNull { i -> k.optJSONArray(i)?.let { a -> Knob(a.optInt(0), a.optDouble(1).sane(0f, 1f, .5f), a.optDouble(2).sane(0f, 1f, .5f), a.optDouble(3, 1.0).sane(.6f, 2f, 1f)) } })
+                if (k == null) usual else (0 until k.length()).mapNotNull { i -> k.optJSONArray(i)?.let { a -> Knob(a.optInt(0), a.optDouble(1).sane(0f, 1f, .5f), a.optDouble(2).sane(0f, 1f, .5f), a.optDouble(3, 1.0).sane(.6f, 2f, 1f)) } }, o.optBoolean("glide", false))
         }
         fun load(f: File) = runCatching { of(JSONObject(f.readText())) }.getOrDefault(Layout())
     }
@@ -96,7 +105,7 @@ fun walking(vx: Float, vy: Float, l: Layout): Set<Int> {
  */
 class GameTouch(context: Context, private val to: GameInput, private val file: File, private val scale: () -> Float, private val origin: () -> Pair<Float, Float>) : View(context) {
     var layout by mutableStateOf(Layout.load(file)); private set
-    fun set(l: Layout) { if (l == layout) return; release(); layout = l; to.plugged(l.walk == Walk.Pad || real); keep(); invalidate() }
+    fun set(l: Layout) { if (l == layout) return; release(); layout = l; to.plugged(l.walk == Walk.Pad); keep(); invalidate() }
     private fun keep() { runCatching { file.parentFile?.mkdirs(); file.writeText(layout.json().toString()) } }
     /** Nobody has said yet how this game is played. Stays so until the next start: the question does not vanish under the finger. */
     val fresh = !file.exists()
@@ -111,14 +120,17 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     private var aside = false
     fun stepAside() { if (!aside) { aside = true; release(); invalidate() } }
 
-    /** A real controller has been used: the game keeps it, whatever is drawn on the glass. */
-    private var real = false
+    /** A real controller: the game's own with "Controller", otherwise keys and mouse. */
+    private val asKeys = PadKeys(to, { layout }) { x, y -> glide(x, y) }
+    private fun real(s: PadState) { if (layout.walk == Walk.Pad) { if (s.buttons != 0) pressed(); to.pad(s) } else asKeys.set(s) }
+    /** The first buttons of a controller, pressed or touched: time to see whether the game has one at all. */
+    var pressed: () -> Unit = {}
     fun controller(e: KeyEvent): Boolean {
         if (e.keyCode == KeyEvent.KEYCODE_BUTTON_MODE) { if (e.action == KeyEvent.ACTION_UP) menu(); return true }
         return RealPad.key(e).also { if (it) takes() }
     }
     fun controller(e: MotionEvent): Boolean = RealPad.move(e).also { if (it) takes() }
-    private fun takes() { if (!real) { real = true; to.plugged(true) }; stepAside() }
+    private fun takes() = stepAside()
 
     var menu: () -> Unit = {}
     private val dp = resources.displayMetrics.density
@@ -134,13 +146,13 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     private var restX = 0f; private var restY = 0f; private var wheel = 0f; private var scrolled = false
     private val later = mutableListOf<Runnable>()
 
-    init { isFocusable = true; isFocusableInTouchMode = true; RealPad.to = to::pad; to.plugged(layout.walk == Walk.Pad) }
+    init { isFocusable = true; isFocusableInTouchMode = true; RealPad.to = ::real; to.plugged(layout.walk == Walk.Pad) }
     // The controller: the same arrangement as on the controller's own page.
     private val pad = Fingers(); private var plan: PadPlan? = null
     /** Fingers that came down next to a stick, within its reach: a short tap there is a click, moving is still the stick. */
     private val beside = mutableMapOf<Int, Offset>()
     private val padded get() = layout.walk == Walk.Pad && layout.shown && !arranging
-    private fun pads() { RealPad.touch = pad.state; RealPad.send() }
+    private fun pads() { RealPad.touch = pad.state; if (pad.pressed != 0) pressed(); RealPad.send() }
     private fun plan(w: Int, h: Int): PadPlan { val c = rootWindowInsets?.displayCutout; val side = maxOf(c?.safeInsetLeft ?: 0, c?.safeInsetRight ?: 0).toFloat().coerceAtLeast(14 * dp); return PadPlan(w.toFloat(), h.toFloat(), side, side, dp, true) }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { plan = plan(w, h); systemGestureExclusionRects = listOf(android.graphics.Rect(0, h / 2, w / 8, h), android.graphics.Rect(w * 7 / 8, h / 2, w, h)) }
@@ -179,7 +191,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
         when (job) {
             Job.Knob -> { feel.tick(); press(l.knobs[k].act, true) }
             Job.Point -> { restX = 0f; restY = 0f
-                f.hold = Runnable { if (!f.moved && fingers[id] === f && fingers.values.none { it.job == Job.Second }) { f.drag = true; feel.tick(); if (!to.held()) at(f.x, f.y); to.mouse(Mouse.LEFT_DOWN, 0, 0, 0) } }.also { postDelayed(it, 380) } }
+                f.hold = Runnable { if (!f.moved && fingers[id] === f && fingers.values.none { it.job == Job.Second }) { f.drag = true; feel.tick(); if (!to.held() && !glides) at(f.x, f.y); to.mouse(Mouse.LEFT_DOWN, 0, 0, 0) } }.also { postDelayed(it, 380) } }
             Job.Second -> { wheel = 0f; scrolled = false; fingers.values.firstOrNull { it.job == Job.Point }?.let { p -> removeCallbacks(p.hold); p.moved = true } }
             else -> {}
         }
@@ -202,8 +214,9 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
             Job.Knob -> if (layout.knobs.getOrNull(f.knob)?.act in -2..-1 && f.moved) turn(dx, dy)
             Job.Point -> when {
                 fingers.values.any { it.job == Job.Second } -> scroll(dy)
-                f.drag -> if (to.held()) turn(dx, dy) else at(x, y)
+                f.drag -> if (to.held() || glides) turn(dx, dy) else at(x, y)
                 !f.moved -> {}
+                layout.walk == Walk.Finger && layout.glide -> { if (first) removeCallbacks(f.hold); turn(dx, dy) }
                 // The finger is the mouse: it takes hold where it came down.
                 layout.walk == Walk.Finger && !to.held() -> { if (first) { removeCallbacks(f.hold); at(f.x, f.y); to.mouse(Mouse.LEFT_DOWN, 0, 0, 0); f.drag = true }; at(x, y) }
                 else -> { if (first) removeCallbacks(f.hold); turn(dx, dy) }
@@ -234,7 +247,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
 
     /** Nothing stays pressed when the game goes to the background or the menu opens. */
     fun release() {
-        pad.clear(); beside.clear(); pads()
+        pad.clear(); beside.clear(); pads(); asKeys.clear()
         for (f in fingers.values) { f.hold?.let(::removeCallbacks); if (f.job == Job.Knob && !arranging) layout.knobs.getOrNull(f.knob)?.let { press(it.act, false) }; if (f.drag) to.mouse(Mouse.LEFT_UP, 0, 0, 0) }
         fingers.clear(); while (later.isNotEmpty()) later.first().let { removeCallbacks(it); it.run() }
         walk(emptySet()); invalidate()
@@ -243,9 +256,23 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     private fun walk(now: Set<Int>) { for (k in walkKeys - now) to.key(k, false); for (k in now - walkKeys) to.key(k, true); walkKeys = now }
     private fun press(a: Int, down: Boolean) = when { a in -3..-1 -> to.mouse(Mouse.button(-a, down), 0, 0, 0); a == -4 -> if (down) to.mouse(Mouse.WHEEL, 0, 0, 120) else Unit; a == -5 -> if (down) to.mouse(Mouse.WHEEL, 0, 0, -120) else Unit; else -> to.key(a, down) }
     /** Windows' own pixel under a point of the glass. */
-    private fun at(x: Float, y: Float) { val (ox, oy) = origin(); val s = scale(); to.mouse(Mouse.MOVE or Mouse.AT, ((x - ox) / s).roundToInt().coerceAtLeast(0), ((y - oy) / s).roundToInt().coerceAtLeast(0), 0) }
-    private fun turn(dx: Float, dy: Float) {
-        val k = layout.look / scale(); restX += dx * k; restY += dy * k
+    private fun at(x: Float, y: Float) { val (ox, oy) = origin(); val s = scale(); tipX = ((x - ox) / s).coerceAtLeast(0f); tipY = ((y - oy) / s).coerceAtLeast(0f); send() }
+    private fun send() = to.mouse(Mouse.MOVE or Mouse.AT, tipX.roundToInt(), tipY.roundToInt(), 0)
+    // Where the pointer stands, in Windows' pixels, and when it was last moved from here without a finger on the spot.
+    private var tipX = -1f; private var tipY = -1f; private var tipAt = 0L; private var tipPut = 0L
+    private val glides get() = layout.walk == Walk.Finger && layout.glide
+    private fun turn(dx: Float, dy: Float) { val k = layout.look / scale(); glide(dx * k, dy * k) }
+    private fun glide(dx: Float, dy: Float) {
+        val p = if (to.held()) null else to.pointer()
+        if (p != null) {
+            val (w, h) = to.screen(); val (time, x, y) = to.put()
+            if (time > tipPut) { tipPut = time; tipX = x.toFloat(); tipY = y.toFloat() }
+            if (tipX < 0) { tipX = w / 2f; tipY = h / 2f }
+            tipX = (tipX + dx).coerceIn(0f, w - 1f); tipY = (tipY + dy).coerceIn(0f, h - 1f); tipAt = SystemClock.uptimeMillis(); invalidate(); removeCallbacks(fade); postDelayed(fade, Shown + 50)
+            // The finger or stick is the mouse: exactly where it is drawn. Otherwise a game may count the way itself.
+            if (layout.walk == Walk.Finger) { send(); return }
+        }
+        restX += dx; restY += dy
         val x = restX.toInt(); val y = restY.toInt(); restX -= x; restY -= y
         if (x != 0 || y != 0) to.mouse(Mouse.MOVE, x, y, 0)
     }
@@ -253,7 +280,7 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     private fun soon(ms: Long, what: () -> Unit) { val r = object : Runnable { override fun run() { later.remove(this); what() } }; later.add(r); postDelayed(r, ms) }
     /** Games look at the mouse once per frame, so the button stays down for a moment. */
     private fun click(n: Int, x: Float, y: Float) {
-        if (!to.held()) at(x, y)
+        if (!to.held() && !glides) at(x, y)
         soon(12) { to.mouse(Mouse.button(n, true), 0, 0, 0); soon(60) { to.mouse(Mouse.button(n, false), 0, 0, 0) } }
     }
 
@@ -314,7 +341,20 @@ class GameTouch(context: Context, private val to: GameInput, private val file: F
     }
     private var cross: Path? = null
 
+    private val Shown = 3000L
+    private val fade = Runnable { invalidate() }
+    private val arrow by lazy { val u = 1.25f * dp; Path().apply { moveTo(0f, 0f); lineTo(0f, 16 * u); lineTo(3.7f * u, 12.6f * u); lineTo(6.2f * u, 18.4f * u); lineTo(8.7f * u, 17.3f * u); lineTo(6.2f * u, 11.7f * u); lineTo(11.2f * u, 11.4f * u); close() } }
+    private fun drawTip(c: Canvas) {
+        if (tipX < 0 || !(glides || SystemClock.uptimeMillis() - tipAt < Shown) || to.held()) return
+        val p = to.pointer() ?: return; val (ox, oy) = origin(); val s = scale(); val x = ox + tipX * s; val y = oy + tipY * s
+        if (p.picture != null) { val k = maxOf(s, 26 * dp / maxOf(p.picture.height, 1).coerceAtMost(32)); c.drawBitmap(p.picture, null, android.graphics.RectF(x - p.x * k, y - p.y * k, x + (p.picture.width - p.x) * k, y + (p.picture.height - p.y) * k), fill.apply { color = white(1f); isFilterBitmap = true }) }
+        else { c.save(); c.translate(x, y); fill.color = black; fill.style = Paint.Style.STROKE; fill.strokeWidth = 2.4f * dp; fill.strokeJoin = Paint.Join.ROUND; c.drawPath(arrow, fill); fill.style = Paint.Style.FILL; fill.color = white(1f); c.drawPath(arrow, fill); c.restore() }
+    }
+
     override fun onDraw(c: Canvas) {
+        drawGlass(c); drawTip(c)
+    }
+    private fun drawGlass(c: Canvas) {
         if (aside) return
         val mx = menuX(); val my = menuY(); val opening = fingers.values.any { it.job == Job.Menu }
         if (!arranging) { disc(c, mx, my, knobSize * .8f, opening); icon(c, if (padded) "mark.medium" else "line.3.horizontal", mx, my, knobSize * .8f, if (opening) black else white(.85f)) }

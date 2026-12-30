@@ -4,6 +4,7 @@ Written by `ci/changelog.py` from `changelog.json`. The Android app counts its v
 
 ## 1.17.3 (2026-12-30)
 
+- **Videos in games** (Android): Games on the phone can now play their videos: the phone's own video chip decodes them. Before, that spot stayed empty, or the game did not go on.
 - **The question about reports works again**: Seeing the introduction again, “Allow All” and “Don't Allow” did nothing. Now both keep your answer at once and lead on.
 - **Less memory** (Mac): In the same walk through Medium it now ends at 198 MB instead of 345. Pictures are held once instead of twice, and letters that turn no longer pile up.
 - **Less memory** (Windows): With 120 games it was 537 MB instead of 804 in our test. Only pictures near what you see are kept, and minimized Medium lets go of the large ones.

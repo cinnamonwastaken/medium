@@ -5,6 +5,54 @@
    "date": "2026-12-30",
    "items": [
     {
+     "icon": "play.fill",
+     "en": [
+      "Videos in games",
+      "Games on the phone can now play their videos: the phone's own video chip decodes them. Before, that spot stayed empty, or the game did not go on."
+     ],
+     "de": [
+      "Videos in Spielen",
+      "Spiele auf dem Handy können ihre Videos jetzt abspielen: Der Videochip des Handys entschlüsselt sie. Vorher blieb die Stelle leer, oder es ging gar nicht weiter."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "Controllers in more games",
+      "On the phone, many more games now recognise your controller, not only those made for Xbox controllers. In games that only know keyboard and mouse, its buttons become keys and its sticks move and look around."
+     ],
+     "de": [
+      "Controller in mehr Spielen",
+      "Auf dem Handy erkennen viel mehr Spiele deinen Controller, nicht nur die für Xbox-Controller gemachten. In Spielen, die nur Tastatur und Maus kennen, werden die Knöpfe zu Tasten, und mit den Sticks läufst du und siehst dich um."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "hand.draw",
+     "en": [
+      "A mouse you can see",
+      "Games on the phone notice every movement at once, not only the next click, and show their pointer. In the menu during the game you can use the screen like a trackpad."
+     ],
+     "de": [
+      "Eine Maus, die man sieht",
+      "Spiele auf dem Handy bemerken jede Bewegung sofort statt erst beim nächsten Klick und zeigen ihren Zeiger. Im Menü während des Spiels kannst du den Bildschirm wie ein Trackpad benutzen."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "Black windows",
+      "Launchers and simple 2D games could stay black, depending on the phone's graphics chip. That is fixed."
+     ],
+     "de": [
+      "Schwarze Fenster",
+      "Startprogramme und einfache 2D-Spiele konnten je nach Grafikchip des Handys schwarz bleiben. Das ist behoben."
+     ],
+     "only": "android"
+    },
+    {
      "icon": "gearshape",
      "en": [
       "The question about reports works again",

@@ -1,0 +1,522 @@
+Android: controllers, mouse and plain windows (LGPL-2.1-or-later, as Wine).
+winebus.sys: the controller of Medium's app is a HID device now (bus_android.c), so games that ask DirectInput, raw input, HID or Windows.Gaming.Input find it, not only
+those with XInput. It reads the same file as Medium's own XInput (rosetta/xinput).
+wineandroid.drv: movements of the mouse go on at once; win32u collected them until the next click. They name the desktop's message window, so the cursor of the window under
+the pointer reaches the app, and cursors larger than 1 KB arrive. A pointer locked to one spot is noted for the app, as is where a program put it. The game's desktop becomes the input
+desktop at the start, or raw input of controllers got lost until the first touch. Plain windows ask for
+memory the processor may write to and use red-first colours: strict drivers refused the first (every such window stayed black) and not every driver knows the other order.
+Not for upstream.
+
+diff --git a/dlls/wineandroid.drv/android.h b/dlls/wineandroid.drv/android.h
+index 2f7fc00..f1aa648 100644
+--- a/dlls/wineandroid.drv/android.h
++++ b/dlls/wineandroid.drv/android.h
+@@ -151,6 +151,7 @@ extern jboolean motion_event( JNIEnv *env, jobject obj, jint win, jint action,
+ extern void touch_mouse_event( JNIEnv *env, jobject obj, jint flags, jint x, jint y, jint wheel );
+ extern double get_screen_rate(void);
+ extern BOOL ANDROID_SetCursorPos( INT x, INT y );
++extern BOOL ANDROID_ClipCursor( const RECT *clip, BOOL reset );
+ extern jboolean keyboard_event( JNIEnv *env, jobject obj, jint win, jint action,
+                                 jint keycode, jint state );
+ 
+diff --git a/dlls/wineandroid.drv/device.c b/dlls/wineandroid.drv/device.c
+index 5e97041..23eee69 100644
+--- a/dlls/wineandroid.drv/device.c
++++ b/dlls/wineandroid.drv/device.c
+@@ -430,7 +430,7 @@ static struct native_win_data *create_native_win_data( HWND hwnd, BOOL opengl )
+     data->hwnd = hwnd;
+     data->opengl = opengl;
+     if (!opengl) data->api = NATIVE_WINDOW_API_CPU;
+-    data->buffer_format = PF_BGRA_8888;
++    data->buffer_format = opengl ? PF_BGRA_8888 : PF_RGBA_8888;
+     data_map[idx] = data;
+     for (i = 0; i < NB_CACHED_BUFFERS; i++) data->buffer_lru[i] = -1;
+     return data;
+@@ -458,6 +458,9 @@ void register_native_window( HWND hwnd, struct ANativeWindow *win, BOOL opengl )
+     data->generation++;
+     if (data->api) win->perform( win, NATIVE_WINDOW_API_CONNECT, data->api );
+     win->perform( win, NATIVE_WINDOW_SET_BUFFERS_FORMAT, data->buffer_format );
++    /* programs draw into these with the processor (NATIVE_WINDOW_LOCK); strict drivers refuse that unless it was asked for */
++    if (!opengl) win->perform( win, NATIVE_WINDOW_SET_USAGE64, (uint64_t)(AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN | AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN |
++                                                                      AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE) );
+     win->setSwapInterval( win, data->swap_interval );
+     LOG( TRACE, "%p -> %p win %p\n", hwnd, data, win );
+ end:
+@@ -892,7 +895,8 @@ static JNIEnv *looper_env; /* JNIEnv for the main thread looper. Must only be us
+  */
+ static int handle_ioctl_message( JNIEnv *env, int fd )
+ {
+-    char buffer[1024], control[CMSG_SPACE(2 * sizeof(int))];
++    /* the largest message is a cursor, 128 by 128 */
++    char buffer[sizeof(struct ioctl_android_set_cursor) + 128 * 128 * sizeof(int)], control[CMSG_SPACE(2 * sizeof(int))];
+     int code = 0, status = -EINVAL, reply_fd[2] = { -1, -1 }, fds[2], nb_fds = 0;
+     ULONG_PTR reply_size = 0;
+     ssize_t ret;
+@@ -1245,7 +1249,10 @@ struct frame_times
+     uint32_t cap;      /* frames per 1000 seconds; 0: as many as the screen shows */
+     uint64_t count;
+     uint64_t warp;     /* when a program last put the pointer somewhere itself, ns */
+-    uint64_t reserved[5];
++    uint32_t locked;   /* a program holds the pointer in one spot */
++    int32_t  warp_x, warp_y;  /* where to */
++    uint32_t pad;
++    uint64_t reserved[3];
+     struct { uint64_t time; uint32_t busy; uint32_t pid; } ring[1024];  /* ns, us */
+ };
+ 
+@@ -1273,7 +1280,19 @@ BOOL ANDROID_SetCursorPos( INT x, INT y )
+     struct frame_times *times = get_frame_times();
+     struct timespec ts;
+ 
+-    if (times && !clock_gettime( CLOCK_MONOTONIC, &ts )) times->warp = ts.tv_sec * (uint64_t)1000000000 + ts.tv_nsec;
++    if (!times) return TRUE;
++    times->warp_x = x;
++    times->warp_y = y;
++    if (!clock_gettime( CLOCK_MONOTONIC, &ts )) times->warp = ts.tv_sec * (uint64_t)1000000000 + ts.tv_nsec;
++    return TRUE;
++}
++
++/* Many games that turn with the mouse never put the pointer back but lock it to a spot and read raw movement. */
++BOOL ANDROID_ClipCursor( const RECT *clip, BOOL reset )
++{
++    struct frame_times *times = get_frame_times();
++
++    if (times) times->locked = clip && !reset && clip->right - clip->left <= 64 && clip->bottom - clip->top <= 64;
+     return TRUE;
+ }
+ 
+diff --git a/dlls/wineandroid.drv/init.c b/dlls/wineandroid.drv/init.c
+index 7cd94d6..36ec482 100644
+--- a/dlls/wineandroid.drv/init.c
++++ b/dlls/wineandroid.drv/init.c
+@@ -310,6 +310,7 @@ static const struct user_driver_funcs android_drv_funcs =
+     .pVkKeyScanEx = ANDROID_VkKeyScanEx,
+     .pSetCursor = ANDROID_SetCursor,
+     .pSetCursorPos = ANDROID_SetCursorPos,
++    .pClipCursor = ANDROID_ClipCursor,
+     .pChangeDisplaySettings = ANDROID_ChangeDisplaySettings,
+     .pUpdateDisplayDevices = ANDROID_UpdateDisplayDevices,
+     .pCreateDesktop = ANDROID_CreateDesktop,
+diff --git a/dlls/wineandroid.drv/window.c b/dlls/wineandroid.drv/window.c
+index fcaae2c..318cf5f 100644
+--- a/dlls/wineandroid.drv/window.c
++++ b/dlls/wineandroid.drv/window.c
+@@ -415,12 +415,31 @@ static int check_fd_events( int fd, int events )
+     return pfd.revents;
+ }
+ 
++/* Touch controls name no window. The desktop's message window says which desktop is meant, and because nobody can see it
++ * the server looks for the window under the pointer itself; with the desktop window it would never tell the cursor. */
++static HWND touch_target(void)
++{
++    static HWND target;
++
++    if (!target)
++    {
++        SERVER_START_REQ( get_desktop_window )
++        {
++            req->force = 0;
++            if (!wine_server_call( req )) target = wine_server_ptr_handle( reply->msg_window );
++        }
++        SERVER_END_REQ;
++    }
++    return target ? target : NtUserGetDesktopWindow();
++}
++
+ /***********************************************************************
+  *           process_events
+  */
+ static int process_events( DWORD mask )
+ {
+     struct java_event *event, *next, *previous;
++    BOOL moved = FALSE;
+ 
+     assert( GetCurrentThreadId() == desktop_tid );
+ 
+@@ -492,9 +511,9 @@ static int process_events( DWORD mask )
+                            event->data.motion.input.mi.dx, event->data.motion.input.mi.dy,
+                            event->data.motion.hwnd, event->data.motion.input.mi.dwFlags );
+ 
+-                /* touch controls name no window: the desktop then, or it would go to another desktop's windows */
+-                if (!event->data.motion.hwnd) event->data.motion.hwnd = NtUserGetDesktopWindow();
++                if (!event->data.motion.hwnd) event->data.motion.hwnd = touch_target();
+                 NtUserSendHardwareInput( event->data.motion.hwnd, 0, &event->data.motion.input, 0 );
++                moved = TRUE;
+             }
+             break;
+ 
+@@ -519,6 +538,12 @@ static int process_events( DWORD mask )
+         next = LIST_ENTRY( event_queue.next, struct java_event, entry );
+     }
+     current_event = previous;
++    if (moved)
++    {
++        /* win32u collects movements until somebody asks for them; without this they waited for the next click */
++        static const INPUT flush = { .type = INPUT_MOUSE, .mi.dwFlags = MOUSEEVENTF_MOVE_NOCOALESCE };
++        NtUserSendHardwareInput( touch_target(), 0, &flush, 0 );
++    }
+     return list_empty( &event_queue ) && !check_fd_events( event_source, POLLIN );
+ }
+ 
+@@ -637,16 +662,17 @@ static BOOL android_surface_flush( struct window_surface *window_surface, const
+ 
+         for (y = locked.top; y < min( buffer.height, locked.bottom ); y++)
+         {
++            /* red first: the only order every Android driver has to know */
+             if (alpha_mask)
+-                memcpy( dst, src, width * sizeof(*dst) );
++                for (x = 0; x < width; x++) dst[x] = (src[x] & 0xff00ff00) | ((src[x] >> 16) & 0xff) | ((src[x] & 0xff) << 16);
+             else if (alpha == 255)
+-                for (x = 0; x < width; x++) dst[x] = src[x] | 0xff000000;
++                for (x = 0; x < width; x++) dst[x] = 0xff000000 | (src[x] & 0xff00) | ((src[x] >> 16) & 0xff) | ((src[x] & 0xff) << 16);
+             else
+                 for (x = 0; x < width; x++)
+                     dst[x] = ((alpha << 24) |
+-                              (((BYTE)(src[x] >> 16) * alpha / 255) << 16) |
++                              (((BYTE)(src[x] >> 16) * alpha / 255)) |
+                               (((BYTE)(src[x] >> 8) * alpha / 255) <<  8) |
+-                              (((BYTE)src[x] * alpha / 255)));
++                              (((BYTE)src[x] * alpha / 255) << 16));
+ 
+             if (color_key != CLR_INVALID)
+                 for (x = 0; x < width; x++) if ((src[x] & 0xffffff) == color_key) dst[x] = 0;
+@@ -945,6 +971,20 @@ static int get_cursor_system_id( const ICONINFOEXW *info )
+ 
+ LRESULT ANDROID_DesktopWindowProc( HWND hwnd, UINT msg, WPARAM wp, LPARAM lp )
+ {
++    static BOOL first = TRUE;
++
++    if (first && desktop_tid == GetCurrentThreadId())
++    {
++        /* This desktop is the one people see. Controllers name no window: their raw input would go to another one until the first touch. */
++        first = FALSE;
++        SERVER_START_REQ( set_input_desktop )
++        {
++            req->handle = wine_server_obj_handle( NtUserGetThreadDesktop( GetCurrentThreadId() ));
++            if (wine_server_call( req )) WARN( "can't become the input desktop\n" );
++        }
++        SERVER_END_REQ;
++    }
++
+     switch (msg)
+     {
+     case WM_PARENTNOTIFY:
+diff --git a/dlls/winebus.sys/Makefile.in b/dlls/winebus.sys/Makefile.in
+index c2823e1..0718864 100644
+--- a/dlls/winebus.sys/Makefile.in
++++ b/dlls/winebus.sys/Makefile.in
+@@ -7,6 +7,7 @@ UNIX_CFLAGS  = $(INOTIFY_CFLAGS) $(UDEV_CFLAGS) $(SDL2_CFLAGS)
+ EXTRADLLFLAGS = -Wl,--subsystem,native
+ 
+ SOURCES = \
++	bus_android.c \
+ 	bus_iohid.c \
+ 	bus_sdl.c \
+ 	bus_udev.c \
+diff --git a/dlls/winebus.sys/bus_android.c b/dlls/winebus.sys/bus_android.c
+new file mode 100644
+index 0000000..a4c61e2
+--- /dev/null
++++ b/dlls/winebus.sys/bus_android.c
+@@ -0,0 +1,288 @@
++/*
++ * The controller of Medium's Android app as a HID device
++ *
++ * Copyright 2026 Yoji (Medium)
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#ifdef __ANDROID__
++
++#include <fcntl.h>
++#include <pthread.h>
++#include <stdarg.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "windef.h"
++#include "winbase.h"
++#include "winternl.h"
++#include "ddk/hidtypes.h"
++#include "ddk/hidsdi.h"
++#include "hidusage.h"
++
++#include "wine/debug.h"
++#include "wine/hid.h"
++#include "wine/unixlib.h"
++
++#include "unix_private.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(hid);
++
++/* What Medium writes and its XInput (rosetta/xinput/xinput.c, PHONE) reads as well. Games that look for controllers
++ * through DirectInput, raw input, HID or Windows.Gaming.Input find the same controller here. */
++struct phone
++{
++    uint32_t magic, on, beat, seq;  /* seq is odd while the app writes */
++    uint16_t buttons;
++    uint8_t lt, rt;
++    int16_t lx, ly, rx, ry;
++    uint32_t packet;
++    uint16_t rumble_l, rumble_r;    /* written by the games */
++    uint32_t battery;
++};
++
++struct pad_device
++{
++    struct unix_device unix_device;
++    BOOL started;
++    uint32_t packet;
++    uint64_t rumble_end;            /* ms, 0: no rumble of ours */
++};
++
++static struct list event_queue = LIST_INIT( event_queue );
++static pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
++static volatile struct phone *phone;
++static struct pad_device *pad;
++static volatile BOOL quit;
++
++static uint64_t now_ms(void)
++{
++    struct timespec ts;
++    clock_gettime( CLOCK_MONOTONIC, &ts );
++    return ts.tv_sec * (uint64_t)1000 + ts.tv_nsec / 1000000;
++}
++
++static void open_phone(void)
++{
++    const char *prefix = getenv( "WINEPREFIX" );
++    char path[4096];
++    struct stat st;
++    void *ptr;
++    int fd;
++
++    if (!prefix) return;
++    snprintf( path, sizeof(path), "%s/drive_c/medium/controllers/phone.state", prefix );
++    if ((fd = open( path, O_RDWR | O_CLOEXEC )) == -1) return;
++    if (!fstat( fd, &st ) && st.st_size >= sizeof(*phone) &&
++        (ptr = mmap( NULL, sizeof(*phone), PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0 )) != MAP_FAILED)
++        phone = ptr;
++    close( fd );
++}
++
++static BOOL read_phone( struct phone *state )
++{
++    int i;
++
++    for (i = 0; i < 100; i++)
++    {
++        uint32_t seq = phone->seq;
++        __sync_synchronize();
++        if (seq & 1) continue;
++        *state = *(struct phone *)phone;
++        __sync_synchronize();
++        if (phone->seq == seq) return TRUE;
++    }
++    return FALSE;
++}
++
++/* with the mutex held */
++static void fill_report( struct pad_device *impl, const struct phone *state )
++{
++    /* XInput's bits in the order of an Xbox controller's buttons, then the cross once more */
++    static const uint16_t bits[] = { 0x1000, 0x2000, 0x4000, 0x8000, 0x0100, 0x0200, 0x0020, 0x0010, 0x0040, 0x0080,
++                                     0x0001, 0x0008, 0x0002, 0x0004 };
++    struct unix_device *iface = &impl->unix_device;
++    unsigned int i;
++
++    for (i = 0; i < ARRAY_SIZE(bits); i++) hid_device_set_button( iface, i, !!(state->buttons & bits[i]) );
++    hid_device_set_button( iface, 16, !!(state->buttons & 0x0400) );
++    hid_device_set_hatswitch_x( iface, 0, !!(state->buttons & 0x0008) - !!(state->buttons & 0x0004) );
++    hid_device_set_hatswitch_y( iface, 0, !!(state->buttons & 0x0002) - !!(state->buttons & 0x0001) );
++    hid_device_set_abs_axis( iface, 0, state->lx );
++    hid_device_set_abs_axis( iface, 1, state->ly );
++    hid_device_set_abs_axis( iface, 2, state->rx );
++    hid_device_set_abs_axis( iface, 3, state->ry );
++    hid_device_set_abs_axis( iface, 4, state->lt * 32767 / 255 );
++    hid_device_set_abs_axis( iface, 5, state->rt * 32767 / 255 );
++    impl->packet = state->packet;
++}
++
++static void pad_destroy( struct unix_device *iface )
++{
++}
++
++static NTSTATUS pad_start( struct unix_device *iface )
++{
++    struct pad_device *impl = CONTAINING_RECORD( iface, struct pad_device, unix_device );
++
++    pthread_mutex_lock( &mutex );
++    impl->started = TRUE;
++    impl->packet = phone->packet - 1;  /* where everything stands goes over at once */
++    pthread_mutex_unlock( &mutex );
++    return STATUS_SUCCESS;
++}
++
++static void pad_stop( struct unix_device *iface )
++{
++    struct pad_device *impl = CONTAINING_RECORD( iface, struct pad_device, unix_device );
++
++    pthread_mutex_lock( &mutex );
++    impl->started = FALSE;
++    if (impl->rumble_end) phone->rumble_l = phone->rumble_r = 0;
++    impl->rumble_end = 0;
++    pthread_mutex_unlock( &mutex );
++}
++
++static NTSTATUS pad_haptics_start( struct unix_device *iface, UINT duration, USHORT rumble_intensity, USHORT buzz_intensity,
++                                   USHORT left_intensity, USHORT right_intensity )
++{
++    struct pad_device *impl = CONTAINING_RECORD( iface, struct pad_device, unix_device );
++
++    pthread_mutex_lock( &mutex );
++    phone->rumble_l = rumble_intensity;
++    phone->rumble_r = buzz_intensity;
++    impl->rumble_end = rumble_intensity || buzz_intensity ? now_ms() + duration : 0;
++    pthread_mutex_unlock( &mutex );
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS pad_haptics_stop( struct unix_device *iface )
++{
++    return pad_haptics_start( iface, 0, 0, 0, 0, 0 );
++}
++
++static NTSTATUS pad_device_control( struct unix_device *iface, USAGE control ) { return STATUS_NOT_SUPPORTED; }
++static NTSTATUS pad_device_set_gain( struct unix_device *iface, BYTE percent ) { return STATUS_NOT_SUPPORTED; }
++static NTSTATUS pad_effect_control( struct unix_device *iface, BYTE index, USAGE control, BYTE iterations ) { return STATUS_NOT_SUPPORTED; }
++static NTSTATUS pad_effect_update( struct unix_device *iface, BYTE index, struct effect_params *params ) { return STATUS_NOT_SUPPORTED; }
++
++static const struct hid_device_vtbl pad_vtbl =
++{
++    pad_destroy,
++    pad_start,
++    pad_stop,
++    pad_haptics_start,
++    pad_haptics_stop,
++    pad_device_control,
++    pad_device_set_gain,
++    pad_effect_control,
++    pad_effect_update,
++};
++
++/* with the mutex held */
++static void add_pad(void)
++{
++    static const USAGE_AND_PAGE usage = { .UsagePage = HID_USAGE_PAGE_GENERIC, .Usage = HID_USAGE_GENERIC_GAMEPAD };
++    struct device_desc desc =
++    {
++        .vid = 0x045e, .pid = 0x028e, .version = 0x0110, .interface = -1, .bus_type = BUS_TYPE_USB, .bus_id = -1, .is_gamepad = TRUE,
++        .parent = {'/','b','u','s','/','m','e','d','i','u','m',0},
++        .manufacturer = {'M','i','c','r','o','s','o','f','t',0},
++        .product = {'C','o','n','t','r','o','l','l','e','r',' ','(','X','B','O','X',' ','3','6','0',' ','F','o','r',' ','W','i','n','d','o','w','s',')',0},
++        .serialnumber = {'0','0','0','0',0},
++    };
++    struct pad_device *impl;
++
++    if (!(impl = hid_device_create( &pad_vtbl, sizeof(*impl) ))) return;
++    if (hid_device_begin_report_descriptor( &impl->unix_device, &usage ) && hid_device_add_gamepad( &impl->unix_device ) &&
++        hid_device_add_haptics( &impl->unix_device ) && hid_device_end_report_descriptor( &impl->unix_device ) &&
++        bus_event_queue_device_created( &event_queue, &impl->unix_device, &desc ))
++        pad = impl;
++}
++
++NTSTATUS sdl_bus_init( void *args )
++{
++    TRACE( "the phone's controller\n" );
++    quit = FALSE;
++    return STATUS_SUCCESS;
++}
++
++NTSTATUS sdl_bus_wait( void *args )
++{
++    struct bus_event *result = args;
++    struct phone state;
++    BOOL some;
++
++    bus_event_cleanup( result );  /* the one returned before */
++
++    while (!quit)
++    {
++        pthread_mutex_lock( &mutex );
++        if (!phone) open_phone();
++        if (phone && phone->magic == 0x4441504d)
++        {
++            if (phone->on && !pad) add_pad();
++            else if (!phone->on && pad)
++            {
++                /* without a controller games show their keys for keyboard and mouse */
++                if (pad->rumble_end) phone->rumble_l = phone->rumble_r = 0;
++                bus_event_queue_device_removed( &event_queue, &pad->unix_device );
++                pad = NULL;
++            }
++            if (pad && pad->rumble_end && now_ms() >= pad->rumble_end)
++            {
++                phone->rumble_l = phone->rumble_r = 0;
++                pad->rumble_end = 0;
++            }
++            if (pad && pad->started && pad->packet != phone->packet && read_phone( &state ))
++            {
++                struct hid_device_state *report = &pad->unix_device.hid_device_state;
++                fill_report( pad, &state );
++                bus_event_queue_input_report( &event_queue, &pad->unix_device, report->report_buf, report->report_len );
++            }
++        }
++        some = bus_event_queue_pop( &event_queue, result );
++        pthread_mutex_unlock( &mutex );
++        if (some) return STATUS_PENDING;
++        usleep( pad ? 4000 : 100000 );
++    }
++
++    pthread_mutex_lock( &mutex );
++    bus_event_queue_destroy( &event_queue );
++    pthread_mutex_unlock( &mutex );
++    return STATUS_SUCCESS;
++}
++
++NTSTATUS sdl_bus_stop( void *args )
++{
++    quit = TRUE;
++    return STATUS_SUCCESS;
++}
++
++#endif /* __ANDROID__ */
+diff --git a/dlls/winebus.sys/bus_sdl.c b/dlls/winebus.sys/bus_sdl.c
+index 9225efb..442876b 100644
+--- a/dlls/winebus.sys/bus_sdl.c
++++ b/dlls/winebus.sys/bus_sdl.c
+@@ -1230,7 +1230,7 @@ NTSTATUS sdl_bus_stop(void *args)
+     return STATUS_SUCCESS;
+ }
+ 
+-#else
++#elif !defined(__ANDROID__)  /* there: bus_android.c */
+ 
+ NTSTATUS sdl_bus_init(void *args)
+ {

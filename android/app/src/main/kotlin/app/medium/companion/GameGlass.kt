@@ -44,6 +44,7 @@ interface GameHost : GameInput {
     fun scale(): Float
     fun origin(): Pair<Float, Float>
     fun end()
+    fun program(): String
     override fun pad(s: PadState) = GamePad.set(s)
     override fun plugged(on: Boolean) { GamePad.on = on }
 }
@@ -51,6 +52,7 @@ interface GameHost : GameInput {
 /** Everything Medium shows over a Windows game: the touch buttons, the menu, the wait before the first picture. */
 class GameGlass(private val host: GameHost, private val name: String, private val app: Int?, key: String) {
     private val activity = host.activity
+    private val told = java.io.File(activity.filesDir, "touch/$key.told")
     val touch = GameTouch(activity, host, java.io.File(activity.filesDir, "touch/$key.json"), host::scale, host::origin)
     var menu by mutableStateOf(false); private set
     fun controller(e: android.view.KeyEvent) = touch.controller(e)
@@ -77,9 +79,21 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     init {
         GamePad.begin(activity)
         touch.menu = { open(true) }
+        touch.pressed = ::look
         activity.addContentView(touch, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         activity.addContentView(ComposeView(activity).apply { setContent { Glass() } }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
+    /** Said once per game: its buttons do nothing because the game never looks for a controller. */
+    var padless by mutableStateOf(false); private set
+    private var looked = 0; private var looking = false; private var early = false
+    private fun look() {
+        if (waiting != null) { early = true; return }
+        if (looking || padless || looked > 2 || trouble != null || told.exists()) return
+        looking = true; looked++
+        // Some games load that part late, so a "no" has to hold for a few seconds.
+        Thread { val no = PadUse.game(host.program()) == false && run { Thread.sleep(4000); PadUse.game(host.program()) == false }; ui { looking = false; if (no && touch.layout.walk == Walk.Pad) padless = true } }.start()
+    }
+    private fun answer(w: Walk?) { padless = false; runCatching { told.parentFile?.mkdirs(); told.writeText("") }; if (w != null) touch.set(touch.layout.copy(walk = w)) }
     /** Something of Medium lies over the game: keys and controllers belong to it and not to Windows. */
     val covered get() = menu || telling || reads
     fun open(on: Boolean) { if (on) touch.release(); menu = on; if (!on) next = null }
@@ -90,12 +104,14 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     @Composable private fun Glass() {
         val side = WindowInsets.displayCutout.asPaddingValues(); val dir = androidx.compose.ui.platform.LocalLayoutDirection.current
         BackHandler { when { touch.arranging -> touch.arrange(false); else -> open(!menu) } }
+        LaunchedEffect(waiting == null) { if (waiting == null && early) { early = false; look() } }
         Box(Modifier.fillMaxSize()) {
             if (showFrames) frames?.let { Words(it, 13.sp, 600, Color.White.copy(.8f), Modifier.align(Alignment.TopStart).padding(start = side.calculateLeftPadding(dir) + 96.dp, top = 14.dp), 1) }
             AnimatedVisibility(waiting != null || trouble != null, enter = fadeIn(), exit = fadeOut(tween(420))) { Wait() }
             AnimatedVisibility(menu, enter = fadeIn(tween(140)), exit = fadeOut(tween(140))) { Box(Modifier.fillMaxSize().background(Color.Black.copy(.45f)).pointerInput(Unit) { detectTapGestures { open(false) } }) }
             AnimatedVisibility(menu, Modifier.align(Alignment.CenterStart), enter = slideInHorizontally(spring(1f, 480f)) { -it }, exit = slideOutHorizontally(spring(1f, 560f)) { -it }) { Menu(side.calculateLeftPadding(dir)) }
             if (touch.arranging) Arrange()
+            AnimatedVisibility(padless && !menu, Modifier.align(Alignment.TopCenter).padding(top = 16.dp), enter = fadeIn(), exit = fadeOut()) { Padless() }
             if (reads) draft?.let { d -> OfferSheet(d) { reads = false; draft = null } }
             if (telling) ProblemSheet(name to app, { errors() }) { telling = false }
         }
@@ -121,6 +137,12 @@ class GameGlass(private val host: GameHost, private val name: String, private va
                 Canvas(Modifier.size(150.dp, 3.dp)) { drawRoundRect(Color.White.copy(.16f), cornerRadius = CornerRadius(9f)); drawRoundRect(Color.White, Offset(size.width * .7f * p, 0f), Size(size.width * .3f, size.height), CornerRadius(9f)) }
             } }
         }
+    }
+
+    @Composable private fun Padless() = Column(Modifier.clip(RoundedCornerShape(26.dp)).background(Color(0xFF202A3A)).pointerInput(Unit) { detectTapGestures { } }.padding(18.dp).widthIn(max = 380.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Words(t("This game has no controller support", "Dieses Spiel kennt keinen Controller"), 16.sp, 600, center = true)
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { Second(t("Use keys", "Mit Tasten")) { answer(Walk.Wasd) }; Second(t("Use the mouse", "Mit der Maus")) { answer(Walk.Finger) }; Round("xmark", t("Leave it", "So lassen")) { answer(null) } }
     }
 
     /** The first time a game starts: with a mouse game, the controller's buttons would do nothing. Without an answer it is asked again. */
@@ -154,8 +176,9 @@ class GameGlass(private val host: GameHost, private val name: String, private va
             Spacer(Modifier.height(16.dp))
             Words(t("Controls", "Steuerung"), 13.sp, color = Quiet)
             Choice(listOf(Walk.Pad to "Controller", Walk.Wasd to "WASD", Walk.Arrows to t("Arrows", "Pfeile"), Walk.Finger to t("Mouse", "Maus")), l.walk, Modifier, 15.sp) { touch.set(touch.layout.copy(walk = it)) }
+            if (l.walk == Walk.Finger) Line("hand.draw", t("Pointer", "Zeiger"), if (l.glide) t("Like a trackpad", "Wie ein Trackpad") else t("Under the finger", "Unter dem Finger")) { touch.set(touch.layout.copy(glide = !touch.layout.glide)) }
             Spacer(Modifier.height(14.dp))
-            Words(t("Speed when looking around", "Tempo beim Umsehen"), 13.sp, color = Quiet)
+            Words(if (l.walk == Walk.Finger) t("Pointer speed", "Tempo des Zeigers") else t("Speed when looking around", "Tempo beim Umsehen"), 13.sp, color = Quiet)
             Slide(l.look, .4f, 3.5f) { touch.set(touch.layout.copy(look = it)) }
             Line("gamecontroller", t("Touch buttons", "Touch-Tasten"), if (l.shown) on else off) { touch.set(touch.layout.copy(shown = !touch.layout.shown)) }
             if (l.shown && l.walk != Walk.Pad) Line("hand.draw", t("Arrange buttons", "Tasten anordnen")) { open(false); touch.arrange(true) }

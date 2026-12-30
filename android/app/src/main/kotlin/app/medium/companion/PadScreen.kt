@@ -225,7 +225,10 @@ object RealPad {
     var touch = PadState()
     /** The directions the cross last gave as an axis; many controllers give them as keys instead, and those stay. */
     private var cross = 0
-    fun clear() { state = PadState(); touch = PadState(); cross = 0 }
+    fun clear() { state = PadState(); touch = PadState(); cross = 0; full = 0 }
+    /** Triggers that are plain buttons on this controller (1: left, 2: right). Those with an axis send the button as well, which would jump to full. */
+    private var full = 0
+    private fun has(d: InputDevice?, vararg axes: Int) = d != null && axes.any { d.getMotionRange(it) != null }
     private val keys = mapOf(KeyEvent.KEYCODE_BUTTON_A to Btn.A, KeyEvent.KEYCODE_BUTTON_B to Btn.B, KeyEvent.KEYCODE_BUTTON_X to Btn.X, KeyEvent.KEYCODE_BUTTON_Y to Btn.Y, KeyEvent.KEYCODE_BUTTON_L1 to Btn.LB, KeyEvent.KEYCODE_BUTTON_R1 to Btn.RB,
         KeyEvent.KEYCODE_BUTTON_THUMBL to Btn.LS, KeyEvent.KEYCODE_BUTTON_THUMBR to Btn.RS, KeyEvent.KEYCODE_BUTTON_START to Btn.START, KeyEvent.KEYCODE_BUTTON_SELECT to Btn.BACK, KeyEvent.KEYCODE_BUTTON_MODE to Btn.GUIDE,
         KeyEvent.KEYCODE_DPAD_UP to Btn.UP, KeyEvent.KEYCODE_DPAD_DOWN to Btn.DOWN, KeyEvent.KEYCODE_DPAD_LEFT to Btn.LEFT, KeyEvent.KEYCODE_DPAD_RIGHT to Btn.RIGHT)
@@ -234,8 +237,14 @@ object RealPad {
     var to: ((PadState) -> Unit)? = null
     fun send() { val all = with(touch); val game = to; if (game != null) game(all) else if (Hid.connected != null) Hid.send(all) else Link.Pad.set(all) }
     fun key(e: KeyEvent): Boolean {
-        val b = keys[e.keyCode] ?: return false
+        val side = when (e.keyCode) { KeyEvent.KEYCODE_BUTTON_L2 -> 1; KeyEvent.KEYCODE_BUTTON_R2 -> 2; else -> 0 }
+        val b = keys[e.keyCode] ?: if (side == 0) return false else 0
         if (e.source and InputDevice.SOURCE_GAMEPAD != InputDevice.SOURCE_GAMEPAD && e.source and InputDevice.SOURCE_DPAD != InputDevice.SOURCE_DPAD) return false
+        if (side != 0) {
+            if (has(e.device, if (side == 1) MotionEvent.AXIS_LTRIGGER else MotionEvent.AXIS_RTRIGGER, if (side == 1) MotionEvent.AXIS_BRAKE else MotionEvent.AXIS_GAS)) return true
+            full = if (e.action == KeyEvent.ACTION_DOWN) full or side else full and side.inv(); val v = if (full and side != 0) 255 else 0
+            state = if (side == 1) state.copy(lt = v) else state.copy(rt = v); send(); return true
+        }
         state = state.copy(buttons = if (e.action == KeyEvent.ACTION_DOWN) state.buttons or b else state.buttons and b.inv()); send(); return true
     }
     fun move(e: MotionEvent): Boolean {
@@ -243,8 +252,10 @@ object RealPad {
         fun a(x: Int) = e.getAxisValue(x).let { if (abs(it) < 0.08f) 0f else it }
         val hat = (if (a(MotionEvent.AXIS_HAT_X) < -.5f) Btn.LEFT else if (a(MotionEvent.AXIS_HAT_X) > .5f) Btn.RIGHT else 0) or (if (a(MotionEvent.AXIS_HAT_Y) < -.5f) Btn.UP else if (a(MotionEvent.AXIS_HAT_Y) > .5f) Btn.DOWN else 0)
         fun trigger(x: Int, y: Int) = (maxOf(a(x), a(y)).coerceIn(0f, 1f) * 255).toInt()
+        // A few controllers have the right stick on the other pair of axes.
+        val other = !has(e.device, MotionEvent.AXIS_Z) && has(e.device, MotionEvent.AXIS_RX)
         val buttons = if (hat == cross) state.buttons else state.buttons and cross.inv() or hat; cross = hat
-        state = state.copy(buttons = buttons, lt = trigger(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE), rt = trigger(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS),
-            lx = a(MotionEvent.AXIS_X), ly = -a(MotionEvent.AXIS_Y), rx = a(MotionEvent.AXIS_Z), ry = -a(MotionEvent.AXIS_RZ)); send(); return true
+        state = state.copy(buttons = buttons, lt = if (full and 1 != 0) 255 else trigger(MotionEvent.AXIS_LTRIGGER, MotionEvent.AXIS_BRAKE), rt = if (full and 2 != 0) 255 else trigger(MotionEvent.AXIS_RTRIGGER, MotionEvent.AXIS_GAS),
+            lx = a(MotionEvent.AXIS_X), ly = -a(MotionEvent.AXIS_Y), rx = a(if (other) MotionEvent.AXIS_RX else MotionEvent.AXIS_Z), ry = -a(if (other) MotionEvent.AXIS_RY else MotionEvent.AXIS_RZ)); send(); return true
     }
 }

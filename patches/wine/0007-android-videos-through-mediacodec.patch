@@ -1,0 +1,982 @@
+Android: videos and AAC sound (LGPL-2.1-or-later, as Wine). Wine decodes H.264 and AAC with GStreamer, which phones do not have, so games asked Media Foundation for a
+decoder and got none. wg_mediacodec.c takes the place of winegstreamer's GStreamer half and hands both to Android's own decoder (MediaCodec, the phone's video chip).
+Only decoders: opening whole video files through Media Foundation or DirectShow still needs GStreamer and stays unsupported. aac_decoder.c passes drain and flush on.
+video_decoder.c no longer offers Direct3D textures: MediaCodec's pictures arrive in ordinary memory anyway, and Unreal Engine then takes the way that works without NV12 textures.
+win32u: a keyed mutex may be shared without a semaphore, for drivers that cannot share those (see patches/dxvk/0003). include/Makefile.in: a header of patch 0003.
+Not for upstream.
+
+diff --git a/dlls/win32u/d3dkmt.c b/dlls/win32u/d3dkmt.c
+index 63495f8..d268d9a 100644
+--- a/dlls/win32u/d3dkmt.c
++++ b/dlls/win32u/d3dkmt.c
+@@ -1325,7 +1325,7 @@ NTSTATUS WINAPI NtGdiDdDDIShareObjects( UINT count, const D3DKMT_HANDLE *handles
+         else if (object->type == D3DKMT_SYNC) sync = object;
+         else goto failed;
+     }
+-    else if (count == 3)
++    else if (count == 2 || count == 3) /* two: a keyed mutex on a driver that cannot share semaphores */
+     {
+         if (!(object = get_d3dkmt_object( handles[0], -1 )) || !object->shared) goto failed;
+         if (object->type != D3DKMT_RESOURCE) goto failed;
+@@ -1335,9 +1335,12 @@ NTSTATUS WINAPI NtGdiDdDDIShareObjects( UINT count, const D3DKMT_HANDLE *handles
+         if (object->type != D3DKMT_MUTEX) goto failed;
+         mutex = object;
+ 
+-        if (!(object = get_d3dkmt_object( handles[2], -1 )) || !object->shared) goto failed;
+-        if (object->type != D3DKMT_SYNC) goto failed;
+-        sync = object;
++        if (count == 3)
++        {
++            if (!(object = get_d3dkmt_object( handles[2], -1 )) || !object->shared) goto failed;
++            if (object->type != D3DKMT_SYNC) goto failed;
++            sync = object;
++        }
+     }
+     else goto failed;
+ 
+diff --git a/dlls/winegstreamer/Makefile.in b/dlls/winegstreamer/Makefile.in
+index 12907f9..0e0f5cc 100644
+--- a/dlls/winegstreamer/Makefile.in
++++ b/dlls/winegstreamer/Makefile.in
+@@ -3,8 +3,7 @@ UNIXLIB   = winegstreamer.so
+ IMPORTLIB = winegstreamer
+ IMPORTS   = strmbase ole32 oleaut32 msdmo user32
+ DELAYIMPORTS = mfplat mf
+-UNIX_CFLAGS  = $(GSTREAMER_CFLAGS)
+-UNIX_LIBS    = $(GSTREAMER_LIBS) $(PTHREAD_LIBS)
++UNIX_LIBS    = -lmediandk $(PTHREAD_LIBS)
+ 
+ VER_FILEDESCRIPTION_STR = "Wine GStreamer"
+ VER_OLESELFREGISTER     = 1
+@@ -18,16 +17,10 @@ SOURCES = \
+ 	quartz_parser.c \
+ 	quartz_transform.c \
+ 	rsrc.rc \
+-	unixlib.c \
+ 	video_decoder.c \
+ 	video_encoder.c \
+-	wg_allocator.c \
+-	wg_format.c \
+-	wg_media_type.c \
+-	wg_muxer.c \
+-	wg_parser.c \
++	wg_mediacodec.c \
+ 	wg_sample.c \
+-	wg_transform.c \
+ 	winegstreamer_classes.idl \
+ 	wm_reader.c \
+ 	wma_decoder.c
+diff --git a/dlls/winegstreamer/aac_decoder.c b/dlls/winegstreamer/aac_decoder.c
+index d56d932..d642048 100644
+--- a/dlls/winegstreamer/aac_decoder.c
++++ b/dlls/winegstreamer/aac_decoder.c
+@@ -524,7 +524,15 @@ static HRESULT WINAPI transform_ProcessEvent(IMFTransform *iface, DWORD id, IMFM
+ 
+ static HRESULT WINAPI transform_ProcessMessage(IMFTransform *iface, MFT_MESSAGE_TYPE message, ULONG_PTR param)
+ {
+-    FIXME("iface %p, message %#x, param %p stub!\n", iface, message, (void *)param);
++    struct aac_decoder *decoder = impl_from_IMFTransform(iface);
++
++    TRACE("iface %p, message %#x, param %p.\n", iface, message, (void *)param);
++
++    /* Android's decoder works beside us and keeps some sound back: it has to hear about the end. */
++    if (decoder->wg_transform && message == MFT_MESSAGE_COMMAND_DRAIN)
++        return wg_transform_drain(decoder->wg_transform);
++    if (decoder->wg_transform && message == MFT_MESSAGE_COMMAND_FLUSH)
++        return wg_transform_flush(decoder->wg_transform);
+     return S_OK;
+ }
+ 
+diff --git a/dlls/winegstreamer/video_decoder.c b/dlls/winegstreamer/video_decoder.c
+index 00babc9..5b7b4e0 100644
+--- a/dlls/winegstreamer/video_decoder.c
++++ b/dlls/winegstreamer/video_decoder.c
+@@ -1659,8 +1659,8 @@ static HRESULT video_decoder_create_with_types(const GUID *const *input_types, U
+     if (FAILED(hr = MFCreateAttributes(&decoder->attributes, 16)))
+         goto failed;
+     if (FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_LOW_LATENCY, FALSE))
+-            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D_AWARE, TRUE))
+-            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D11_AWARE, TRUE))
++            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D_AWARE, FALSE))
++            || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes, &MF_SA_D3D11_AWARE, FALSE))
+             || FAILED(hr = IMFAttributes_SetUINT32(decoder->attributes,
+                     &MFT_DECODER_EXPOSE_OUTPUT_TYPES_IN_NATIVE_ORDER, FALSE)))
+         goto failed;
+diff --git a/dlls/winegstreamer/wg_mediacodec.c b/dlls/winegstreamer/wg_mediacodec.c
+new file mode 100644
+index 0000000..4f193fc
+--- /dev/null
++++ b/dlls/winegstreamer/wg_mediacodec.c
+@@ -0,0 +1,860 @@
++/*
++ * Decoders of Android (MediaCodec) behind winegstreamer's interface, in place of GStreamer
++ *
++ * Copyright 2026 Yoji (Medium)
++ *
++ * This library is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU Lesser General Public
++ * License as published by the Free Software Foundation; either
++ * version 2.1 of the License, or (at your option) any later version.
++ *
++ * This library is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public
++ * License along with this library; if not, write to the Free Software
++ * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
++ */
++
++/* H.264 and AAC only, as transforms. Reading files (wg_parser) and writing them (wg_muxer) says "not supported". */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#include <dlfcn.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#include <media/NdkMediaCodec.h>
++#include <media/NdkMediaFormat.h>
++
++#include "ntstatus.h"
++#define WIN32_NO_STATUS
++#include "winternl.h"
++#include "mferror.h"
++#include "unixlib.h"
++#include "wine/debug.h"
++
++WINE_DEFAULT_DEBUG_CHANNEL(mfplat);
++
++#define TAG_PCM 0x0001
++#define TAG_FLOAT 0x0003
++#define TAG_ADTS 0x1600
++#define TAG_HEAAC 0x1610
++#define TAG_RAW_AAC 0x00ff
++#define FCC(a, b, c, d) ((UINT32)(a) | (UINT32)(b) << 8 | (UINT32)(c) << 16 | (UINT32)(d) << 24)
++#define H264_ES 0x3f40f4f0
++#define TIMES 128
++#define PATIENCE_MS 2000    /* no answer from the decoder for so long: give up */
++
++struct input
++{
++    struct input *next;
++    INT64 pts, duration;
++    UINT32 flags, size;
++    BYTE data[];
++};
++
++struct plane { size_t offset; int step, row; };
++
++struct transform
++{
++    pthread_mutex_t lock;
++    bool video;
++    struct wg_transform_attrs attrs;
++    AMediaCodec *codec;
++
++    /* what comes in */
++    BYTE *csd;
++    size_t csd_size;
++    bool adts;
++    UINT32 in_width, in_height, in_channels, in_rate;
++    struct input *first, *last;
++    UINT32 queued;
++    UINT32 in_flight;
++    bool draining, eos_sent;
++    INT64 clock;                /* time for samples that bring none, in microseconds */
++
++    /* what goes out */
++    MFVIDEOFORMAT out_video;
++    UINT32 out_channels, out_rate, out_bits;
++    bool out_float;
++
++    /* what the decoder says */
++    UINT32 width, height, left, top;
++    size_t need;                /* bytes a whole picture takes in the decoder's buffer */
++    struct plane planes[3];
++    UINT32 channels, rate;
++    bool pcm_float, changed;
++
++    /* the decoder's buffer that is being read */
++    bool held;
++    size_t index, offset;
++    AMediaCodecBufferInfo info;
++
++    struct { INT64 us, pts, duration; bool used, sync; } times[TIMES];
++    UINT32 next_time;
++};
++
++static struct transform *get_transform(wg_transform_t t) { return (struct transform *)(ULONG_PTR)t; }
++
++static INT64 now_ms(void)
++{
++    struct timespec t;
++    clock_gettime(CLOCK_MONOTONIC, &t);
++    return (INT64)t.tv_sec * 1000 + t.tv_nsec / 1000000;
++}
++
++/* The decoder answers through binder. An app has threads for that, a program that was started on its own has none. */
++static void start_binder(void)
++{
++    void *lib = dlopen("libbinder_ndk.so", RTLD_NOW);
++    void (*start)(void) = lib ? (void (*)(void))dlsym(lib, "ABinderProcess_startThreadPool") : NULL;
++    if (start) start();
++    else WARN("no threads for binder\n");
++}
++
++static NTSTATUS wg_init_gstreamer(void *args)
++{
++    static pthread_once_t once = PTHREAD_ONCE_INIT;
++    pthread_once(&once, start_binder);
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS not_supported(void *args) { return STATUS_NOT_SUPPORTED; }
++
++static void release_output(struct transform *t)
++{
++    if (t->held) AMediaCodec_releaseOutputBuffer(t->codec, t->index, false);
++    t->held = false;
++    t->offset = 0;
++}
++
++static void drop_inputs(struct transform *t)
++{
++    struct input *i;
++    while ((i = t->first)) { t->first = i->next; free(i); }
++    t->last = NULL;
++    t->queued = 0;
++}
++
++static void restart(struct transform *t)
++{
++    release_output(t);
++    if (t->codec) AMediaCodec_flush(t->codec);
++    t->in_flight = 0;
++    t->draining = t->eos_sent = false;
++    memset(t->times, 0, sizeof(t->times));
++}
++
++static UINT32 wave_tag(const WAVEFORMATEX *f, UINT32 size)
++{
++    if (f->wFormatTag == 0xfffe && size >= sizeof(WAVEFORMATEXTENSIBLE)) return ((const WAVEFORMATEXTENSIBLE *)f)->SubFormat.Data1;
++    return f->wFormatTag;
++}
++
++/* The two to five bytes that describe an AAC stream (AudioSpecificConfig). */
++static bool read_aac(struct transform *t, const WAVEFORMATEX *f, UINT32 size)
++{
++    const UINT32 tag = wave_tag(f, size);
++    const BYTE *extra = (const BYTE *)(f + 1);
++    UINT32 len = size > sizeof(*f) ? min(size - sizeof(*f), f->cbSize) : 0, skip = 0;
++
++    if (f->wFormatTag == 0xfffe) skip = sizeof(WAVEFORMATEXTENSIBLE) - sizeof(WAVEFORMATEX);
++    if (tag == TAG_HEAAC)
++    {
++        const UINT32 head = sizeof(HEAACWAVEINFO) - sizeof(WAVEFORMATEX);
++        if (len >= skip + head)
++        {
++            WORD payload;
++            memcpy(&payload, extra + skip, sizeof(payload));
++            if (payload == 1) t->adts = true;
++            else if (payload > 1) { FIXME("AAC payload type %u\n", payload); return false; }
++        }
++        skip += head;
++    }
++    else if (tag == TAG_ADTS) t->adts = true;
++    else if (tag != TAG_RAW_AAC) return false;
++
++    t->in_channels = f->nChannels;
++    t->in_rate = f->nSamplesPerSec;
++    if (!t->adts && len >= skip + 2)
++    {
++        if (!(t->csd = malloc(len - skip))) return false;
++        memcpy(t->csd, extra + skip, t->csd_size = len - skip);
++    }
++    return true;
++}
++
++static bool set_output(struct transform *t, const struct wg_media_type *type)
++{
++    if (t->video)
++    {
++        if (type->format_size < sizeof(MFVIDEOFORMAT)) return false;
++        switch (type->u.video->guidFormat.Data1)
++        {
++        case FCC('N','V','1','2'): case FCC('Y','V','1','2'): case FCC('I','Y','U','V'): case FCC('I','4','2','0'): case FCC('Y','U','Y','2'): break;
++        default: FIXME("output format %#x\n", (int)type->u.video->guidFormat.Data1); return false;
++        }
++        t->out_video = *type->u.video;
++        t->out_video.dwSize = sizeof(MFVIDEOFORMAT);
++    }
++    else
++    {
++        const WAVEFORMATEX *f = type->u.audio;
++        const UINT32 tag = wave_tag(f, type->format_size);
++        if (!((tag == TAG_FLOAT && f->wBitsPerSample == 32) || (tag == TAG_PCM && f->wBitsPerSample == 16)) || !f->nChannels || f->nChannels > 8) return false;
++        t->out_float = tag == TAG_FLOAT;
++        t->out_bits = f->wBitsPerSample;
++        t->out_channels = f->nChannels;
++        t->out_rate = f->nSamplesPerSec;
++    }
++    return true;
++}
++
++static NTSTATUS wg_transform_create(void *args)
++{
++    struct wg_transform_create_params *params = args;
++    const struct wg_media_type *in = &params->input_type;
++    struct transform *t;
++    bool ok = false;
++
++    if (!(t = calloc(1, sizeof(*t)))) return STATUS_NO_MEMORY;
++    t->attrs = params->attrs;
++    if (in->major.Data1 == FCC('v','i','d','s') && in->format_size >= sizeof(MFVIDEOFORMAT))
++    {
++        const UINT32 f = in->u.video->guidFormat.Data1;
++        t->video = true;
++        t->in_width = in->u.video->videoInfo.dwWidth;
++        t->in_height = in->u.video->videoInfo.dwHeight;
++        ok = f == FCC('H','2','6','4') || f == H264_ES;
++    }
++    else if (in->major.Data1 == FCC('a','u','d','s') && in->format_size >= sizeof(WAVEFORMATEX))
++        ok = read_aac(t, in->u.audio, in->format_size);
++
++    if (!ok || params->output_type.major.Data1 != in->major.Data1 || !set_output(t, &params->output_type))
++    {
++        free(t->csd);
++        free(t);
++        return STATUS_NOT_SUPPORTED;
++    }
++    pthread_mutex_init(&t->lock, NULL);
++    params->transform = (ULONG_PTR)t;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS wg_transform_destroy(void *args)
++{
++    struct transform *t = get_transform(*(wg_transform_t *)args);
++
++    if (t->codec)
++    {
++        release_output(t);
++        AMediaCodec_stop(t->codec);
++        AMediaCodec_delete(t->codec);
++    }
++    drop_inputs(t);
++    pthread_mutex_destroy(&t->lock);
++    free(t->csd);
++    free(t);
++    return STATUS_SUCCESS;
++}
++
++static bool start_codec(struct transform *t)
++{
++    const char *mime = t->video ? "video/avc" : "audio/mp4a-latm";
++    AMediaFormat *f;
++    media_status_t ret;
++
++    if (t->codec) return true;
++    if (!(t->codec = AMediaCodec_createDecoderByType(mime)))
++    {
++        ERR("Android has no decoder for %s\n", mime);
++        return false;
++    }
++    f = AMediaFormat_new();
++    AMediaFormat_setString(f, AMEDIAFORMAT_KEY_MIME, mime);
++    AMediaFormat_setInt32(f, "priority", 0);
++    if (t->video)
++    {
++        const UINT32 w = t->in_width ? t->in_width : 1920, h = t->in_height ? t->in_height : 1080;
++        AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_WIDTH, w);
++        AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_HEIGHT, h);
++        AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_COLOR_FORMAT, 0x7f420888 /* COLOR_FormatYUV420Flexible */);
++        AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_MAX_INPUT_SIZE, max(w * h * 3 / 2, 1 << 20));
++        if (t->attrs.low_latency) AMediaFormat_setInt32(f, "low-latency", 1);
++    }
++    else
++    {
++        AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_SAMPLE_RATE, t->in_rate);
++        AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, t->in_channels);
++        AMediaFormat_setInt32(f, "aac-max-output-channel_count", t->out_channels);
++        if (t->adts) AMediaFormat_setInt32(f, AMEDIAFORMAT_KEY_IS_ADTS, 1);
++        t->channels = t->in_channels;
++        t->rate = t->in_rate;
++    }
++    if (t->csd_size) AMediaFormat_setBuffer(f, "csd-0", t->csd, t->csd_size);
++    ret = AMediaCodec_configure(t->codec, f, NULL, NULL, 0);
++    AMediaFormat_delete(f);
++    if (ret == AMEDIA_OK) ret = AMediaCodec_start(t->codec);
++    if (ret != AMEDIA_OK)
++    {
++        ERR("decoder for %s did not start: %d\n", mime, ret);
++        AMediaCodec_delete(t->codec);
++        t->codec = NULL;
++        return false;
++    }
++    TRACE("started %s\n", mime);
++    return true;
++}
++
++/* Android's own description of a picture in memory (MediaImage2), exact where strides and "color-format" leave doubts. */
++struct image
++{
++    UINT32 type, count, width, height, depth, allocated;
++    struct { UINT32 offset; INT32 step, row; UINT32 sub_x, sub_y; } plane[4];
++};
++
++static void read_format(struct transform *t, AMediaFormat *f)
++{
++    INT32 v, w = 0, h = 0, stride = 0, slice = 0, color = 0, l = 0, r = -1, top = 0, b = -1;
++    struct image *image;
++    size_t size;
++    int i;
++
++    if (!t->video)
++    {
++        if (AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_CHANNEL_COUNT, &v) && v > 0) t->channels = v;
++        if (AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_SAMPLE_RATE, &v) && v > 0) t->rate = v;
++        t->pcm_float = AMediaFormat_getInt32(f, "pcm-encoding", &v) && v == 4;
++        if (t->rate != t->out_rate) FIXME("sound at %u Hz, %u wanted\n", t->rate, t->out_rate);
++        return;
++    }
++
++    AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_WIDTH, &w);
++    AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_HEIGHT, &h);
++    AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_STRIDE, &stride);
++    AMediaFormat_getInt32(f, "slice-height", &slice);
++    AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_COLOR_FORMAT, &color);
++    if (!AMediaFormat_getRect(f, "crop", &l, &top, &r, &b))
++    {
++        AMediaFormat_getInt32(f, "crop-left", &l);
++        AMediaFormat_getInt32(f, "crop-right", &r);
++        AMediaFormat_getInt32(f, "crop-top", &top);
++        AMediaFormat_getInt32(f, "crop-bottom", &b);
++    }
++    if (r < l || b < top || l < 0 || top < 0) { l = top = 0; r = w - 1; b = h - 1; }
++    stride = max(stride, w);
++    slice = max(slice, h);
++
++    t->left = l & ~1;
++    t->top = top & ~1;
++    if (t->width != r - l + 1 || t->height != b - top + 1) t->changed = true;
++    t->width = r - l + 1;
++    t->height = b - top + 1;
++
++    if (AMediaFormat_getBuffer(f, "image-data", (void **)&image, &size) && size >= sizeof(*image) && image->type == 1 && image->count >= 3 && image->allocated == 8)
++    {
++        for (i = 0; i < 3; ++i)
++            t->planes[i] = (struct plane){image->plane[i].offset, image->plane[i].step, image->plane[i].row};
++    }
++    else
++    {
++        const size_t luma = (size_t)stride * slice;
++        t->planes[0] = (struct plane){0, 1, stride};
++        if (color == 19 /* planar */)
++        {
++            t->planes[1] = (struct plane){luma, 1, stride / 2};
++            t->planes[2] = (struct plane){luma + (size_t)(stride / 2) * (slice / 2), 1, stride / 2};
++        }
++        else
++        {
++            t->planes[1] = (struct plane){luma, 2, stride};
++            t->planes[2] = (struct plane){luma + 1, 2, stride};
++        }
++    }
++    t->need = 0;
++    for (i = 0; i < 3; ++i)
++    {
++        const UINT32 x = i ? (t->left + t->width + 1) / 2 - 1 : t->left + t->width - 1, y = i ? (t->top + t->height + 1) / 2 - 1 : t->top + t->height - 1;
++        t->need = max(t->need, t->planes[i].offset + (size_t)y * t->planes[i].row + (size_t)x * t->planes[i].step + 1);
++    }
++    TRACE("picture %ux%u at %u,%u, stride %d, slice %d, color %#x\n", t->width, t->height, t->left, t->top, stride, slice, color);
++}
++
++static void remember_time(struct transform *t, INT64 us, const struct input *in)
++{
++    const UINT32 i = t->next_time++ % TIMES;
++    t->times[i].us = us;
++    t->times[i].pts = in->pts;
++    t->times[i].duration = in->flags & WG_SAMPLE_FLAG_HAS_DURATION ? in->duration : -1;
++    t->times[i].sync = !!(in->flags & WG_SAMPLE_FLAG_SYNC_POINT);
++    t->times[i].used = true;
++}
++
++/* Hands over what waits, as far as the decoder has room. */
++static bool feed(struct transform *t)
++{
++    struct input *in;
++    size_t room;
++    BYTE *data;
++    ssize_t i;
++
++    while ((in = t->first))
++    {
++        INT64 us;
++        if (!start_codec(t)) return false;
++        if ((i = AMediaCodec_dequeueInputBuffer(t->codec, 0)) < 0) return i == AMEDIACODEC_INFO_TRY_AGAIN_LATER;
++        us = in->flags & WG_SAMPLE_FLAG_HAS_PTS ? in->pts / 10 : t->clock;
++        t->clock = us + (in->flags & WG_SAMPLE_FLAG_HAS_DURATION ? in->duration / 10 : 1);
++        if (!(data = AMediaCodec_getInputBuffer(t->codec, i, &room)) || room < in->size)
++        {
++            ERR("%u bytes do not fit into the decoder's %u\n", in->size, (int)room);
++            AMediaCodec_queueInputBuffer(t->codec, i, 0, 0, us, 0);
++        }
++        else
++        {
++            memcpy(data, in->data, in->size);
++            if (in->flags & WG_SAMPLE_FLAG_HAS_PTS) remember_time(t, us, in);
++            if (AMediaCodec_queueInputBuffer(t->codec, i, 0, in->size, us, 0) != AMEDIA_OK) return false;
++            ++t->in_flight;
++        }
++        if (!(t->first = in->next)) t->last = NULL;
++        --t->queued;
++        free(in);
++    }
++    if (t->draining && !t->eos_sent && t->codec)
++    {
++        if ((i = AMediaCodec_dequeueInputBuffer(t->codec, 0)) < 0) return i == AMEDIACODEC_INFO_TRY_AGAIN_LATER;
++        if (AMediaCodec_queueInputBuffer(t->codec, i, 0, 0, t->clock, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM) != AMEDIA_OK) return false;
++        t->eos_sent = true;
++    }
++    return true;
++}
++
++/* STATUS_SUCCESS: a buffer is held. STATUS_PENDING: the decoder wants more first. */
++static NTSTATUS next_output(struct transform *t)
++{
++    const INT64 end = now_ms() + PATIENCE_MS;
++
++    while (!t->held)
++    {
++        const bool must = t->draining || t->queued;
++        AMediaFormat *f;
++        ssize_t i;
++
++        if (!feed(t)) { ERR("the decoder gave up\n"); return STATUS_UNSUCCESSFUL; }
++        if (t->draining && (!t->codec || (!t->in_flight && !t->eos_sent))) { t->draining = false; return STATUS_PENDING; }
++        if (!t->codec) return STATUS_PENDING;
++
++        /* It works beside us. Ask patiently once more is under way than it usually keeps back. */
++        i = AMediaCodec_dequeueOutputBuffer(t->codec, &t->info, must || t->in_flight > (t->video ? 4 : 2) ? 10000 : 1000);
++        if (i >= 0)
++        {
++            const bool last = t->info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM;
++            t->index = i;
++            t->offset = 0;
++            t->held = true;
++            if (t->in_flight) --t->in_flight;
++            if (t->info.size <= 0)
++            {
++                release_output(t);
++                if (last) { restart(t); return STATUS_PENDING; }
++            }
++        }
++        else if (i == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED)
++        {
++            if ((f = AMediaCodec_getOutputFormat(t->codec))) { read_format(t, f); AMediaFormat_delete(f); }
++        }
++        else if (i == AMEDIACODEC_INFO_TRY_AGAIN_LATER)
++        {
++            if (!must) return STATUS_PENDING;
++            if (now_ms() < end) continue;
++            ERR("no answer from the decoder, %u under way\n", t->in_flight);
++            if (t->draining) restart(t);
++            return STATUS_PENDING;
++        }
++        else if (i != AMEDIACODEC_INFO_OUTPUT_BUFFERS_CHANGED)
++        {
++            ERR("the decoder failed: %d\n", (int)i);
++            return STATUS_UNSUCCESSFUL;
++        }
++    }
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS wg_transform_push_data(void *args)
++{
++    struct wg_transform_push_data_params *params = args;
++    struct transform *t = get_transform(params->transform);
++    const struct wg_sample *sample = params->sample;
++    struct input *in;
++
++    pthread_mutex_lock(&t->lock);
++    if (t->draining || t->queued >= t->attrs.input_queue_length + 1) params->result = MF_E_NOTACCEPTING;
++    else if (!(in = malloc(offsetof(struct input, data[sample->size]))))
++    {
++        pthread_mutex_unlock(&t->lock);
++        return STATUS_NO_MEMORY;
++    }
++    else
++    {
++        in->next = NULL;
++        in->pts = sample->pts;
++        in->duration = sample->duration;
++        in->flags = sample->flags;
++        in->size = sample->size;
++        memcpy(in->data, (void *)(ULONG_PTR)sample->data, sample->size);
++        if (t->last) t->last->next = in; else t->first = in;
++        t->last = in;
++        ++t->queued;
++        params->result = S_OK;
++    }
++    pthread_mutex_unlock(&t->lock);
++    return STATUS_SUCCESS;
++}
++
++static void copy_plane(BYTE *dst, int dst_step, int dst_row, const BYTE *src, const struct plane *p, UINT32 x, UINT32 y, UINT32 w, UINT32 h)
++{
++    UINT32 i, j;
++    src += p->offset + (size_t)y * p->row + (size_t)x * p->step;
++    for (j = 0; j < h; ++j, src += p->row, dst += dst_row)
++    {
++        if (dst_step == 1 && p->step == 1) memcpy(dst, src, w);
++        else for (i = 0; i < w; ++i) dst[i * dst_step] = src[i * p->step];
++    }
++}
++
++static NTSTATUS write_picture(struct transform *t, struct wg_sample *sample, const BYTE *src)
++{
++    const UINT32 width = t->out_video.videoInfo.dwWidth, height = t->out_video.videoInfo.dwHeight, format = t->out_video.guidFormat.Data1;
++    const UINT32 w = min(t->width, width), h = min(t->height, height), cw = (w + 1) / 2, ch = (h + 1) / 2;
++    const bool packed = format == FCC('Y','U','Y','2');
++    const UINT32 stride = sample->stride > 0 ? sample->stride : packed ? width * 2 : width;
++    const size_t luma = (size_t)stride * height, size = packed ? luma : luma + luma / 2;
++    BYTE *dst = (BYTE *)(ULONG_PTR)sample->data;
++    UINT32 y;
++
++    if (sample->max_size < size) { ERR("%u bytes of room, %u needed\n", sample->max_size, (int)size); return STATUS_BUFFER_TOO_SMALL; }
++    if (stride < (packed ? w * 2 : w)) return STATUS_INVALID_PARAMETER;
++
++    if (packed)
++    {
++        copy_plane(dst, 2, stride, src, &t->planes[0], t->left, t->top, w, h);
++        for (y = 0; y < h; ++y)
++        {
++            copy_plane(dst + y * stride + 1, 4, stride, src, &t->planes[1], t->left / 2, t->top / 2 + y / 2, w / 2, 1);
++            copy_plane(dst + y * stride + 3, 4, stride, src, &t->planes[2], t->left / 2, t->top / 2 + y / 2, w / 2, 1);
++        }
++    }
++    else
++    {
++        copy_plane(dst, 1, stride, src, &t->planes[0], t->left, t->top, w, h);
++        if (format == FCC('N','V','1','2'))
++        {
++            if (t->planes[1].step == 2 && t->planes[2].step == 2 && t->planes[2].offset == t->planes[1].offset + 1 && t->planes[1].row == t->planes[2].row)
++            {
++                const struct plane both = {t->planes[1].offset, 1, t->planes[1].row};
++                copy_plane(dst + luma, 1, stride, src, &both, t->left, t->top / 2, min(cw * 2, stride), ch);
++            }
++            else
++            {
++                copy_plane(dst + luma, 2, stride, src, &t->planes[1], t->left / 2, t->top / 2, cw, ch);
++                copy_plane(dst + luma + 1, 2, stride, src, &t->planes[2], t->left / 2, t->top / 2, cw, ch);
++            }
++        }
++        else
++        {
++            const int u = format == FCC('Y','V','1','2') ? 2 : 1;
++            const UINT32 half = stride / 2;
++            copy_plane(dst + luma, 1, half, src, &t->planes[u], t->left / 2, t->top / 2, min(cw, half), ch);
++            copy_plane(dst + luma + (size_t)half * (height / 2), 1, half, src, &t->planes[3 - u], t->left / 2, t->top / 2, min(cw, half), ch);
++        }
++    }
++    sample->size = size;
++    return STATUS_SUCCESS;
++}
++
++static float sound_at(const struct transform *t, const BYTE *src, UINT32 frame, UINT32 channel)
++{
++    const UINT32 i = frame * t->channels + channel;
++    return t->pcm_float ? ((const float *)src)[i] : ((const short *)src)[i] / 32768.0f;
++}
++
++/* Returns the bytes taken from the decoder's buffer. */
++static size_t write_sound(struct transform *t, struct wg_sample *sample, const BYTE *src, size_t size)
++{
++    const size_t from = t->channels * (t->pcm_float ? 4 : 2), to = t->out_channels * t->out_bits / 8;
++    const UINT32 frames = min(size / from, sample->max_size / to);
++    BYTE *dst = (BYTE *)(ULONG_PTR)sample->data;
++    UINT32 i, c;
++
++    if (t->channels == t->out_channels && t->pcm_float == t->out_float) memcpy(dst, src, frames * to);
++    else for (i = 0; i < frames; ++i) for (c = 0; c < t->out_channels; ++c)
++    {
++        float v;
++        if (t->channels == 1) v = c < 2 ? sound_at(t, src, i, 0) : 0;
++        else if (t->out_channels == 1) v = (sound_at(t, src, i, 0) + sound_at(t, src, i, 1)) / 2;
++        else v = c < t->channels ? sound_at(t, src, i, c) : 0;
++        if (t->out_float) ((float *)dst)[i * t->out_channels + c] = v;
++        else ((short *)dst)[i * t->out_channels + c] = max(-32768.0f, min(32767.0f, v * 32768.0f));
++    }
++    sample->size = frames * to;
++    return frames * from;
++}
++
++static void write_time(struct transform *t, struct wg_sample *sample)
++{
++    UINT32 i;
++
++    sample->pts = t->info.presentationTimeUs * 10;
++    for (i = 0; i < TIMES; ++i)
++    {
++        if (!t->times[i].used || t->times[i].us != t->info.presentationTimeUs) continue;
++        sample->pts = t->times[i].pts;
++        sample->flags |= WG_SAMPLE_FLAG_HAS_PTS;
++        if (t->video)
++        {
++            sample->flags |= WG_SAMPLE_FLAG_PRESERVE_TIMESTAMPS;
++            if (t->times[i].duration >= 0) { sample->duration = t->times[i].duration; sample->flags |= WG_SAMPLE_FLAG_HAS_DURATION; }
++            if (t->times[i].sync) sample->flags |= WG_SAMPLE_FLAG_SYNC_POINT;
++            t->times[i].used = false;
++        }
++        break;
++    }
++    if (!t->video)
++    {
++        const UINT32 from = t->channels * (t->pcm_float ? 4 : 2), to = t->out_channels * t->out_bits / 8;
++        sample->flags |= WG_SAMPLE_FLAG_HAS_PTS | WG_SAMPLE_FLAG_HAS_DURATION | WG_SAMPLE_FLAG_SYNC_POINT;
++        sample->pts += (INT64)(t->offset / from) * 10000000 / max(1, t->rate);
++        sample->duration = (INT64)(sample->size / to) * 10000000 / max(1, t->rate);
++    }
++}
++
++static NTSTATUS wg_transform_read_data(void *args)
++{
++    struct wg_transform_read_data_params *params = args;
++    struct transform *t = get_transform(params->transform);
++    struct wg_sample *sample = params->sample;
++    NTSTATUS status;
++    size_t room = 0;
++    BYTE *src;
++
++    pthread_mutex_lock(&t->lock);
++    sample->size = 0;
++    if ((status = next_output(t)))
++    {
++        if (status == STATUS_PENDING) { params->result = MF_E_TRANSFORM_NEED_MORE_INPUT; status = STATUS_SUCCESS; }
++        goto done;
++    }
++
++    if (t->video && t->changed)
++    {
++        t->changed = false;
++        if (t->attrs.allow_format_change && (t->out_video.videoInfo.dwWidth != ((t->width + t->attrs.output_plane_align) & ~t->attrs.output_plane_align)
++                || t->out_video.videoInfo.dwHeight != ((t->height + t->attrs.output_plane_align) & ~t->attrs.output_plane_align)))
++        {
++            params->result = MF_E_TRANSFORM_STREAM_CHANGE;
++            goto done;
++        }
++    }
++
++    src = AMediaCodec_getOutputBuffer(t->codec, t->index, &room);
++    if (!src || t->info.offset < 0 || (size_t)t->info.offset + t->info.size > room || (t->video && t->need > (size_t)room - t->info.offset))
++    {
++        ERR("odd buffer: %d bytes at %d of %u, a picture takes %u\n", t->info.size, t->info.offset, (int)room, (int)t->need);
++        release_output(t);
++        params->result = MF_E_TRANSFORM_NEED_MORE_INPUT;
++        goto done;
++    }
++    src += t->info.offset;
++    if (t->video)
++    {
++        if ((status = write_picture(t, sample, src))) goto done;
++        write_time(t, sample);
++    }
++    else
++    {
++        const size_t took = write_sound(t, sample, src + t->offset, t->info.size - t->offset);
++        write_time(t, sample);
++        t->offset += took;
++        if (took && t->offset + t->channels * (t->pcm_float ? 4 : 2) <= t->info.size) sample->flags |= WG_SAMPLE_FLAG_INCOMPLETE;
++    }
++    params->result = S_OK;
++    if (!(sample->flags & WG_SAMPLE_FLAG_INCOMPLETE))
++    {
++        const bool last = t->info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM;
++        release_output(t);
++        if (last) restart(t);
++    }
++
++done:
++    pthread_mutex_unlock(&t->lock);
++    return status;
++}
++
++static NTSTATUS wg_transform_get_output_type(void *args)
++{
++    struct wg_transform_get_output_type_params *params = args;
++    struct transform *t = get_transform(params->transform);
++    const UINT32 room = params->media_type.format_size, align = t->attrs.output_plane_align;
++    MFVIDEOFORMAT f;
++
++    if (!t->video) return STATUS_NOT_SUPPORTED;
++    params->media_type.format_size = sizeof(f);
++    if (!params->media_type.u.format || room < sizeof(f)) return STATUS_BUFFER_TOO_SMALL;
++
++    pthread_mutex_lock(&t->lock);
++    f = t->out_video;
++    if (t->width)
++    {
++        const MFVideoArea none = {{0}};
++        f.videoInfo.dwWidth = (t->width + align) & ~align;
++        f.videoInfo.dwHeight = (t->height + align) & ~align;
++        f.videoInfo.MinimumDisplayAperture = none;
++        if (f.videoInfo.dwWidth != t->width || f.videoInfo.dwHeight != t->height)
++        {
++            f.videoInfo.MinimumDisplayAperture.Area.cx = t->width;
++            f.videoInfo.MinimumDisplayAperture.Area.cy = t->height;
++        }
++        f.videoInfo.GeometricAperture = f.videoInfo.PanScanAperture = f.videoInfo.MinimumDisplayAperture;
++    }
++    pthread_mutex_unlock(&t->lock);
++    params->media_type.major = (GUID){FCC('v','i','d','s'), 0x0000, 0x0010, {0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}};
++    *params->media_type.u.video = f;
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS wg_transform_set_output_type(void *args)
++{
++    struct wg_transform_set_output_type_params *params = args;
++    struct transform *t = get_transform(params->transform);
++    bool ok;
++
++    pthread_mutex_lock(&t->lock);
++    ok = set_output(t, &params->media_type);
++    pthread_mutex_unlock(&t->lock);
++    return ok ? STATUS_SUCCESS : STATUS_NOT_SUPPORTED;
++}
++
++static NTSTATUS wg_transform_get_status(void *args)
++{
++    struct wg_transform_get_status_params *params = args;
++    struct transform *t = get_transform(params->transform);
++
++    pthread_mutex_lock(&t->lock);
++    params->accepts_input = !t->draining && t->queued < t->attrs.input_queue_length + 1;
++    pthread_mutex_unlock(&t->lock);
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS wg_transform_drain(void *args)
++{
++    struct transform *t = get_transform(*(wg_transform_t *)args);
++
++    pthread_mutex_lock(&t->lock);
++    if (t->queued || t->in_flight || t->held) t->draining = true;
++    pthread_mutex_unlock(&t->lock);
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS wg_transform_flush(void *args)
++{
++    struct transform *t = get_transform(*(wg_transform_t *)args);
++
++    pthread_mutex_lock(&t->lock);
++    drop_inputs(t);
++    restart(t);
++    pthread_mutex_unlock(&t->lock);
++    return STATUS_SUCCESS;
++}
++
++static NTSTATUS wg_transform_notify_qos(void *args) { return STATUS_SUCCESS; }
++
++#define NOT(name) [unix_ ## name] = not_supported
++#define NOTHING_ELSE \
++    NOT(wg_parser_create), NOT(wg_parser_destroy), NOT(wg_parser_connect), NOT(wg_parser_disconnect), NOT(wg_parser_get_next_read_offset), \
++    NOT(wg_parser_push_data), NOT(wg_parser_get_stream_count), NOT(wg_parser_get_stream), NOT(wg_parser_stream_get_current_format), \
++    NOT(wg_parser_stream_get_codec_format), NOT(wg_parser_stream_enable), NOT(wg_parser_stream_disable), NOT(wg_parser_stream_get_buffer), \
++    NOT(wg_parser_stream_copy_buffer), NOT(wg_parser_stream_release_buffer), NOT(wg_parser_stream_notify_qos), NOT(wg_parser_stream_get_duration), \
++    NOT(wg_parser_stream_get_tag), NOT(wg_parser_stream_seek), NOT(wg_muxer_create), NOT(wg_muxer_destroy), NOT(wg_muxer_add_stream), \
++    NOT(wg_muxer_start), NOT(wg_muxer_push_sample), NOT(wg_muxer_read_data), NOT(wg_muxer_finalize)
++#define X(name) [unix_ ## name] = name
++
++const unixlib_entry_t __wine_unix_call_funcs[] =
++{
++    X(wg_init_gstreamer),
++    X(wg_transform_create), X(wg_transform_destroy), X(wg_transform_get_output_type), X(wg_transform_set_output_type), X(wg_transform_push_data),
++    X(wg_transform_read_data), X(wg_transform_get_status), X(wg_transform_drain), X(wg_transform_flush), X(wg_transform_notify_qos),
++    NOTHING_ELSE,
++};
++C_ASSERT(ARRAYSIZE(__wine_unix_call_funcs) == unix_wg_funcs_count);
++
++typedef ULONG PTR32;
++struct wg_media_type32 { GUID major; UINT32 format_size; PTR32 format; };
++
++static struct wg_media_type from32(const struct wg_media_type32 *t)
++{
++    return (struct wg_media_type){.major = t->major, .format_size = t->format_size, .u.format = ULongToPtr(t->format)};
++}
++
++static NTSTATUS wow64_wg_transform_create(void *args)
++{
++    struct { wg_transform_t transform; struct wg_media_type32 input_type, output_type; struct wg_transform_attrs attrs; } *params32 = args;
++    struct wg_transform_create_params params = {.input_type = from32(&params32->input_type), .output_type = from32(&params32->output_type), .attrs = params32->attrs};
++    NTSTATUS ret = wg_transform_create(&params);
++    params32->transform = params.transform;
++    return ret;
++}
++
++static NTSTATUS wow64_wg_transform_get_output_type(void *args)
++{
++    struct { wg_transform_t transform; struct wg_media_type32 media_type; } *params32 = args;
++    struct wg_transform_get_output_type_params params = {.transform = params32->transform, .media_type = from32(&params32->media_type)};
++    NTSTATUS ret = wg_transform_get_output_type(&params);
++    params32->media_type.major = params.media_type.major;
++    params32->media_type.format_size = params.media_type.format_size;
++    return ret;
++}
++
++static NTSTATUS wow64_wg_transform_set_output_type(void *args)
++{
++    struct { wg_transform_t transform; struct wg_media_type32 media_type; } *params32 = args;
++    struct wg_transform_set_output_type_params params = {.transform = params32->transform, .media_type = from32(&params32->media_type)};
++    return wg_transform_set_output_type(&params);
++}
++
++static NTSTATUS wow64_wg_transform_push_data(void *args)
++{
++    struct { wg_transform_t transform; PTR32 sample; HRESULT result; } *params32 = args;
++    struct wg_transform_push_data_params params = {.transform = params32->transform, .sample = ULongToPtr(params32->sample)};
++    NTSTATUS ret = wg_transform_push_data(&params);
++    params32->result = params.result;
++    return ret;
++}
++
++static NTSTATUS wow64_wg_transform_read_data(void *args)
++{
++    struct { wg_transform_t transform; PTR32 sample; HRESULT result; } *params32 = args;
++    struct wg_transform_read_data_params params = {.transform = params32->transform, .sample = ULongToPtr(params32->sample)};
++    NTSTATUS ret = wg_transform_read_data(&params);
++    params32->result = params.result;
++    return ret;
++}
++
++#define X64(name) [unix_ ## name] = wow64_ ## name
++const unixlib_entry_t __wine_unix_call_wow64_funcs[] =
++{
++    X(wg_init_gstreamer),
++    X64(wg_transform_create), X(wg_transform_destroy), X64(wg_transform_get_output_type), X64(wg_transform_set_output_type), X64(wg_transform_push_data),
++    X64(wg_transform_read_data), X(wg_transform_get_status), X(wg_transform_drain), X(wg_transform_flush), X(wg_transform_notify_qos),
++    NOTHING_ELSE,
++};
++C_ASSERT(ARRAYSIZE(__wine_unix_call_wow64_funcs) == unix_wg_funcs_count);
+diff --git a/include/Makefile.in b/include/Makefile.in
+index 0f4d267..441b739 100644
+--- a/include/Makefile.in
++++ b/include/Makefile.in
+@@ -1134,6 +1134,7 @@ SOURCES = \
+ 	wine/irpcss.idl \
+ 	wine/itss.idl \
+ 	wine/list.h \
++	wine/medium_sync.h \
+ 	wine/lsass.idl \
+ 	wine/mfinternal.idl \
+ 	wine/mmsystem16.h \
