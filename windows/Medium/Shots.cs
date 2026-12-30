@@ -282,6 +282,15 @@ public static class Shots
         string next = Text.L("Weiter", "Continue"), not = Text.L("Jetzt nicht", "Not Now");
         Settings.Now.Taste = new();
 
+        // The two answers about reports: kept at once, and the page goes on. Looked dead once, in the introduction seen again.
+        foreach (var all in new[] { true, false, true, false })
+        {
+            await Fresh(); Intro().At("Reports"); await Task.Delay(700); var here = Intro().Page;
+            var b = Where(all ? Text.L("Alles erlauben", "Allow All") : Text.L("Nicht erlauben", "Don’t Allow")); Click(b, 1);
+            var kept = Settings.Now.ReportsAnswered && Settings.Now.ReportMore == all && Settings.Now is var o && (o.CrashReports == true) == all && o.ReportProblems == all && o.ReportSpeed == all && o.ReportNames == all && o.ReportNumbered == all;
+            await Task.Delay(1000); Say($"{(all ? "Allow All" : "Don't Allow")} is kept and goes on", kept && Intro().Page == here + 1);
+        }
+
         await Fresh(); var p = Where(next); Click(p, 1); Click(p, 2); await Task.Delay(700); Say("a double click turns one page", Intro().Page == 1);
         Click(Where(not), 1); await Task.Delay(300); Click(p, 1); await Task.Delay(500); Say("a second click too soon does nothing", Intro().Page == 2);
         await Task.Delay(500); Click(p, 2); await Task.Delay(300); Say("a click that began elsewhere does nothing", Intro().Page == 2);

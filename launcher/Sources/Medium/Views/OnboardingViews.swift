@@ -111,6 +111,8 @@ struct WelcomeView: View {
     @State private var searching = false
     @State private var settingUpJunior = false
     @State private var reports = Set(ReportKind.allCases.filter(\.isOn))
+    /// Something on the page about reports was pressed. Passed over, an older yes does not grow.
+    @State private var answeredReports = false
     /// The answer the trackpad preset was last matched to.
     @State private var input: Taste.Input?
     @FocusState private var typing: Bool
@@ -288,7 +290,7 @@ struct WelcomeView: View {
         // One page leaves at a time.
         guard let next = Step(rawValue: step.rawValue + by), ready.shownAt != nil else { return }
         if step == .input { matchTrackpad() }
-        if step == .reports, by > 0 { CrashReports.choose(reports) }   // passed over is a no
+        if step == .reports, by > 0 { CrashReports.choose(reports, answered: answeredReports || ReportKind.saysMore) }   // passed over: what was on before goes on, new people have nothing on
         if step == .steam { Task { await store.refreshPicks() } }   // ready when the last page shows
         Haptics.snap()
         ready.shows(at: nil); settled = false; typing = false
@@ -309,6 +311,17 @@ struct WelcomeView: View {
         Task {
             try? await Task.sleep(for: .milliseconds(320))
             if step == here { go(1) }
+        }
+    }
+
+    /// "Allow All" and "Don't Allow": kept at once, then on to the next page. Every press counts, also one right after the page came.
+    private func answer(_ kinds: Set<ReportKind>) {
+        reports = kinds; answeredReports = true
+        CrashReports.choose(kinds)
+        Task {
+            try? await Task.sleep(for: .milliseconds(320))
+            for _ in 0..<100 where step == .reports && ready.shownAt == nil { try? await Task.sleep(for: .milliseconds(20)) }
+            if step == .reports { go(1) }
         }
     }
 
@@ -399,13 +412,14 @@ struct WelcomeView: View {
             ScrollView {
                 Question(title: ReportFact.title, text: ReportFact.sentry, linked: true) {
                     VStack(alignment: .leading, spacing: 22) {
-                        ReportPage(chosen: $reports) { reports = $0 }
+                        ReportPage(chosen: $reports, answer: answer)
                     }
                     .frame(maxWidth: 560)
                 }
                 .padding(.horizontal, 14).padding(.bottom, 24)
             }
             .scrollIndicators(.never).scrollBounceBehavior(.basedOnSize).fadesAtEnds(24).padding(.horizontal, -14)
+            .onChange(of: reports) { answeredReports = true }
         case .picks: picks
         }
     }

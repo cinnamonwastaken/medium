@@ -495,7 +495,7 @@ final class CoverStageView: NSView {
     /// Loads what is on screen and what will be where the covers come to rest; drops the rest.
     private func load(around first: Int, _ last: Int) {
         guard window != nil, !entries.isEmpty else { return }
-        let half = (last - first) / 2 + 3
+        let half = (last - first) / 2 + 1
         let end = held ? Int(position.rounded()) : target
         var wanted: Set<String> = [], loads = false
         var shown: Set<String> = []
@@ -731,8 +731,8 @@ final class CoverPictures {
     /// different sizes emptied each other's shelf and drew without end.
     private var needed: [ObjectIdentifier: Set<String>] = [:]
     private var clock = 0
-    /// A few more, for the way back.
-    private static let spare = 8
+    /// A few more, for the way back; about 4 MB each.
+    private static let spare = 3
     /// Pictures that could not be made, and when to try again: asked for at once, they kept the Mac busy for nothing.
     private var failed: [String: ContinuousClock.Instant] = [:]
     /// How many were drawn so far (tests).

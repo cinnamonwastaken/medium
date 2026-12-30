@@ -15,7 +15,7 @@ public sealed class Backdrop : Panel
     private int side;
     private string shown = "";
     private double sceneNow;
-    private static readonly Recently<Made> made = new(48 << 20);
+    private static readonly Recently<Made> made = new(16 << 20);
     private sealed record Made(Bitmap Soft, Bitmap Wide, Color? Tint, bool Bare = false);
     /// <summary>The game's own colour, for pop-ups.</summary>
     public Color Tint { get; private set; } = Color.FromRgb(38, 36, 52);

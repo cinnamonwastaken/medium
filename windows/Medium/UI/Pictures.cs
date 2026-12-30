@@ -47,7 +47,7 @@ public sealed class Recently<T>(long limit) where T : class
 /// <summary>Pictures from the net or the disk, decoded away from the window's thread and no larger than needed.</summary>
 public static class Pictures
 {
-    private static readonly Recently<Bitmap> shown = new(96 << 20);
+    private static readonly Recently<Bitmap> shown = new(24 << 20);
     private static readonly ConcurrentDictionary<string, Task<byte[]?>> loading = new();
     /// <summary>Until when an address is not asked again.</summary>
     private static readonly ConcurrentDictionary<string, DateTime> gone = new();

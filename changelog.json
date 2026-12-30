@@ -1,6 +1,50 @@
 {
  "versions": [
   {
+   "version": "1.17.3",
+   "date": "2026-12-30",
+   "items": [
+    {
+     "icon": "gearshape",
+     "en": [
+      "The question about reports works again",
+      "Seeing the introduction again, “Allow All” and “Don't Allow” did nothing. Now both keep your answer at once and lead on."
+     ],
+     "de": [
+      "Die Frage nach Berichten geht wieder",
+      "Beim erneuten Ansehen der Einführung taten „Alles erlauben“ und „Nicht erlauben“ nichts. Jetzt gilt deine Antwort sofort und es geht weiter."
+     ],
+     "phone": false
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "Less memory",
+      "In the same walk through Medium it now ends at 198 MB instead of 345. Pictures are held once instead of twice, and letters that turn no longer pile up."
+     ],
+     "de": [
+      "Weniger Speicher",
+      "Auf demselben Weg durch Medium sind es am Ende 198 MB statt 345. Bilder liegen nur noch einmal im Speicher statt zweimal, und sich drehende Buchstaben sammeln sich nicht mehr an."
+     ],
+     "phone": false,
+     "only": "mac"
+    },
+    {
+     "icon": "sparkles",
+     "en": [
+      "Less memory",
+      "With 120 games it was 537 MB instead of 804 in our test. Only pictures near what you see are kept, and minimized Medium lets go of the large ones."
+     ],
+     "de": [
+      "Weniger Speicher",
+      "Mit 120 Spielen waren es in unserem Test 537 MB statt 804. Behalten werden nur Bilder in der Nähe dessen, was du siehst, und minimiert gibt Medium die großen frei."
+     ],
+     "phone": false,
+     "only": "windows"
+    }
+   ]
+  },
+  {
    "version": "1.17.2",
    "date": "2026-12-30",
    "items": [

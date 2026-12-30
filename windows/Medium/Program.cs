@@ -63,7 +63,7 @@ public static partial class Program
             RenderingMode = Environment.GetEnvironmentVariable("MEDIUM_SOFTWARE")?.Trim() == "1" ? [Win32RenderingMode.Software] : [Win32RenderingMode.AngleEgl, Win32RenderingMode.Software]
         })
         // Avalonia keeps 28 MB of pictures on the graphics chip. The covers of a large window need more: they were sent anew for every frame.
-        .With(new SkiaOptions { MaxGpuResourceSizeBytes = 384L << 20 })
+        .With(new SkiaOptions { MaxGpuResourceSizeBytes = 160L << 20 })
         .With(new MacOSPlatformOptions { ShowInDock = false, DisableDefaultApplicationMenuItems = true })
         .With(new FontManagerOptions { DefaultFamilyName = "avares://Medium/Assets/Fonts#Medium Text" });
 

@@ -20,7 +20,7 @@ final class ArtworkCache {
     struct Look { var backdrop: NSImage?; var tint: Color? }
 
     private let images = NSCache<NSString, NSImage>()
-    /// The large key art, about 9 MB each: only the last few pages'.
+    /// The large key art, about 5 to 9 MB each: only the last few pages'.
     private let large = NSCache<NSString, NSImage>()
     private func shelf(_ s: Size) -> NSCache<NSString, NSImage> { s == .hero ? large : images }
     private let looks = NSCache<NSURL, Box>()
@@ -32,9 +32,9 @@ final class ArtworkCache {
     private final class Box { let look: Look; init(_ l: Look) { look = l } }
 
     private init() {
-        // Bytes of decoded pixels. What is on screen takes them twice: Core Animation keeps a copy of its own.
-        images.totalCostLimit = 110 << 20
-        large.countLimit = 4
+        // Bytes of decoded pixels. What is on screen stays with its view anyway; this is for the way back.
+        images.totalCostLimit = 48 << 20
+        large.countLimit = 3
         looks.countLimit = 400
     }
 
@@ -119,6 +119,17 @@ final class ArtworkCache {
         return look
     }
 
+    /// Out of sight for a while, Medium makes room as well. What the window shows stays with it.
+    func restWhenAway() {
+        for n in [NSWindow.didMiniaturizeNotification, NSApplication.didHideNotification] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(20))
+                    if NSApp.isHidden || !NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain }) { Self.shared.makeRoom() }
+                }
+            }
+        }
+    }
     /// A game needs the memory more: pictures nobody shows go, and come back from the disk when they are needed.
     func makeRoom() { images.removeAllObjects(); large.removeAllObjects(); CoverPictures.shared.makeRoom(); DiscPrints.shared.makeRoom() }
 
@@ -159,11 +170,11 @@ final class ArtworkCache {
         guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
               var cg = CGImageSourceCreateThumbnailAtIndex(src, 0, options as CFDictionary) else { return nil }
         if maxPixels == Size.logo.rawValue { cg = withoutMargin(cg) }
-        if maxPixels == Size.hero.rawValue { cg = SharedPixels.moved(cg) }
+        if cg.width * cg.height > 20_000 { cg = SharedPixels.moved(cg) }   // tiny ones are not worth a piece of shared memory each
         return DecodedImage(cg: cg)
     }
 
-    private nonisolated static let context = CIContext()
+    private nonisolated static let context = CIContext(options: [.cacheIntermediates: false])
 
     private nonisolated static func blurred(_ cg: CGImage) -> CGImage? {
         let source = CIImage(cgImage: cg)

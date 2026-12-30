@@ -13,13 +13,13 @@ public static class Cases
     // hides the reflections behind it: they get cut, the shadow does not. Between the two nothing, or one would bleed into the other's edge.
     public const float Margin = 0.1f, Reflection = 0.2f, Gap = 0.006f, Below = 2 * Margin + 1 + 0.03f;
     public const float Width = 2f / 3 + 2 * Margin, Height = Below + Reflection;
-    public const int Pixels = 600, Small = 150;
+    public const int Pixels = 600, Small = 120;
 
-    private static readonly Recently<SKImage> large = new(80 << 20);
+    private static readonly Recently<SKImage> large = new(48 << 20);
     /// <summary>As many previews as are drawn ahead, and no more.</summary>
     public const int Previews = 500;
-    private static readonly Recently<SKImage> small = new(56 << 20);
-    private static readonly Recently<SKImage> discs = new(24 << 20);
+    private static readonly Recently<SKImage> small = new(36 << 20);
+    private static readonly Recently<SKImage> discs = new(12 << 20);
     private static readonly ConcurrentDictionary<string, SKColor?> tints = new();
     private static readonly ConcurrentDictionary<string, Task> busy = new();
     private static SKImage? empty;

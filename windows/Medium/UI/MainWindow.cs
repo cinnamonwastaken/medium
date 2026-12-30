@@ -114,7 +114,7 @@ public sealed class MainWindow : Window
         hints.VerticalAlignment = VerticalAlignment.Bottom;
         stage.Children.Add(pages); stage.Children.Add(bar); stage.Children.Add(ghosts); stage.Children.Add(over); stage.Children.Add(hints); stage.Children.Add(caption);
         zoom.Child = stage;
-        whole.Children.Add(backdrop); whole.Children.Add(zoom); whole.Children.Add(shield);
+        whole.Children.Add(backdrop); whole.Children.Add(zoom); whole.Children.Add(shield); whole.Children.Add(sweeper);
         Content = whole;
 
         DragDrop.SetAllowDrop(this, true);
@@ -164,7 +164,7 @@ public sealed class MainWindow : Window
         global::Medium.Launcher.Now.Changed += GameChanged;
         Settings.Changed += Rebuild;
         Activated += (_, _) => { Clock.AskWindows(); Pad.Front(true); page?.WindowActive(true); if (Library.Now.Loaded) _ = Library.Now.Refresh(); };
-        Deactivated += (_, _) => { down.Clear(); Pad.Front(false); page?.WindowActive(false); };
+        Deactivated += (_, _) => { Sweep(15000); down.Clear(); Pad.Front(false); page?.WindowActive(false); };
         // A download is only seen by looking.
         var look = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         look.Tick += (_, _) => { if (IsActive && Library.Now.Games.Any(g => g is { Installed: false, Progress: not null })) _ = Library.Now.Refresh(); };
@@ -282,7 +282,7 @@ public sealed class MainWindow : Window
         if (c.Property == WindowStateProperty && !BigPicture && WindowState is WindowState.Normal or WindowState.Maximized) settled = WindowState;
         // Coming back from the taskbar, Windows makes a normal window of it.
         if (c.Property == WindowStateProperty && BigPicture && !KeepWindow && WindowState is WindowState.Normal or WindowState.Maximized) Dispatcher.UIThread.Post(() => { if (BigPicture && !KeepWindow && WindowState is WindowState.Normal or WindowState.Maximized) WindowState = BigPicture ? WindowState.FullScreen : WindowState; });
-        if (c.Property == WindowStateProperty) { PaintBar(); if (WindowState == WindowState.Minimized) page?.WindowActive(false); }
+        if (c.Property == WindowStateProperty) { PaintBar(); if (WindowState == WindowState.Minimized) { page?.WindowActive(false); LieDown(); } else if (lies) { lies = false; _ = Prepare(2500); } }
         if (c.Property == ClientSizeProperty)
         {
             if (BigPicture) Zoom();
@@ -397,6 +397,26 @@ public sealed class MainWindow : Window
     }
     private bool warm;
     /// <summary>Waits until nothing moves: what comes from the net must not get in the way of the pictures of a movement.</summary>
+    /// <summary>Minimized for a while, Medium holds no large pictures. The previews stay, so no case is empty when it comes back.</summary>
+    private async void LieDown()
+    {
+        await Task.Delay(20_000);
+        if (WindowState != WindowState.Minimized || lies) return;
+        lies = true; Drop(); Pictures.MakeRoom(); Backdrop.Forget(); Sweep(0);
+    }
+    private bool lies;
+    private int sweeps;
+    private readonly Sweeper sweeper = new();
+    /// <summary>Pictures nobody shows any more are given back in a quiet moment: by itself .NET waits until the memory runs short, and Medium only seemed to grow.</summary>
+    private async void Sweep(int after)
+    {
+        var mine = ++sweeps;
+        await Task.Delay(after); await Calm();
+        if (mine != sweeps) return;
+        await Task.Run(() => { GC.Collect(2, GCCollectionMode.Forced, false); GC.WaitForPendingFinalizers(); GC.Collect(2, GCCollectionMode.Forced, false); });
+        if (mine != sweeps) return;
+        whole.InvalidateVisual(); sweeper.Sweep();   // everything in sight is drawn once more just before, so none of it is taken away
+    }
     public async Task Calm() { for (var n = 0; n < 150 && Clock.Moves && (swap is not null || page == home && home.Flow.Moving); n++) await Task.Delay(30); }
     /// <summary>Measures a waiting page and draws it once, too faint to see and behind the others: nothing is left to do when it opens.</summary>
     public async void Settle(Page p)
@@ -460,6 +480,7 @@ public sealed class MainWindow : Window
         else { if (old is not null) Away(old); next.Opacity = 1; next.RenderTransform = null; }
         PaintBar(); PaintHints(); Behind();
         if (old is not null) Timing.Turned(from, next);
+        Sweep(5000);
     }
     private void Away(Page old)
     {

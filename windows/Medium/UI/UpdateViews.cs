@@ -233,22 +233,21 @@ public sealed class ReportChoice
         page.Children.Add(last);
         return page;
     }
-    /// <summary>For the introduction and the pop-up. Without `answer` the two buttons only turn the switches.</summary>
-    public Control Choice(Action<bool>? answer = null, Action? changed = null)
+    /// <summary>For the introduction and the pop-up. Whoever shows it has to do something about the two answers, or the buttons look dead.</summary>
+    public Control Choice(Action<bool> answer, Action? changed = null)
     {
         var rows = new Panel(); var example = new Panel();
         void Turn() { changed?.Invoke(); if (example.Children.Count > 0) Example(); }
-        void Fill() { rows.Children.Clear(); rows.Children.Add(Rows(Turn)); }
         void Example()
         {
             example.Children.Clear();
             example.Children.Add(new Border { Background = new SolidColorBrush(Color.FromArgb(71, 0, 0, 0)), CornerRadius = new(Panels.Corner - Panels.Gap), Margin = new(0, 0, 0, 4), Child = new ScrollViewer { MaxHeight = 230, Content = Lines(Medium.Reports.Example(Crashes, Problems, Names, Number, Speed)).Margin(16, 14, 16, 14) } });
         }
         // Yes is the white one (owner's wish); no is as large, beside it, and just as quick.
-        Tap Both(string name, bool all) { var b = Kit.Button(name, null, all ? Look.White : Look.Soft, () => { if (answer is not null) answer(all); else { Set(all); Fill(); Turn(); } }, 14); b.Height = 44; b.HorizontalAlignment = HorizontalAlignment.Stretch; return b; }
+        Tap Both(string name, bool all) { var b = Kit.Button(name, null, all ? Look.White : Look.Soft, () => answer(all), 14); b.Height = 44; b.HorizontalAlignment = HorizontalAlignment.Stretch; return b; }
         var yes = Both(L("Alles erlauben", "Allow All"), true); var no = Both(L("Nicht erlauben", "Don’t Allow"), false); Grid.SetColumn(no, 2);
         TextBlock Quiet(string t) => Kit.T(t, 13.5, FontWeight.Normal, 0.72, true);
-        Fill();
+        rows.Children.Add(Rows(Turn));
         return Kit.Col(18,
             Panels.Card(null, [.. Facts.Select(f => (Control)Kit.Row(14, new Icon(f.Icon, 19), Kit.T(f.Text, 14.5)).With(r => { r.Height = 38; r.Margin = new(Panels.Inset, 0); }))]),
             new Grid { ColumnDefinitions = new("*,12,*"), Children = { yes, no } },

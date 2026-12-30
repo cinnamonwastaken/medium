@@ -70,6 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var mayQuit = false
 
     func applicationWillFinishLaunching(_ n: Notification) {
+        ArtworkCache.shared.restWhenAway()
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
     }
 

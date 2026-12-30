@@ -8,7 +8,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>Medium</AssemblyName>
     <RootNamespace>Medium</RootNamespace>
-    <Version>1.17.2</Version>
+    <Version>1.17.3</Version>
     <AllowedReferenceRelatedFileExtensions>.pdb</AllowedReferenceRelatedFileExtensions>   <!-- no .xml beside the one file -->
     <Product>Medium</Product>
     <Company>Medium</Company>

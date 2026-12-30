@@ -2,6 +2,12 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.17.3 (2026-12-30)
+
+- **The question about reports works again**: Seeing the introduction again, “Allow All” and “Don't Allow” did nothing. Now both keep your answer at once and lead on.
+- **Less memory** (Mac): In the same walk through Medium it now ends at 198 MB instead of 345. Pictures are held once instead of twice, and letters that turn no longer pile up.
+- **Less memory** (Windows): With 120 games it was 537 MB instead of 804 in our test. Only pictures near what you see are kept, and minimized Medium lets go of the large ones.
+
 ## 1.17.2 (2026-12-30)
 
 - **Pages arrive complete** (Mac): Library, Shop and the other places stand there with their title, buttons and pictures at once. Before, those came in about a quarter of a second after the rest.

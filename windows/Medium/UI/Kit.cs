@@ -135,7 +135,7 @@ public static class Kit
         RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
         var name = T(g.Name, 14, FontWeight.Bold, 0.8, true, 5).With(t => { t.TextAlignment = TextAlignment.Center; t.Margin = new(12); });
         var box = new Border { Width = width, Height = height, CornerRadius = new(corner), ClipToBounds = true, Background = White(0.08), Child = new Panel { Children = { name, image } } };
-        Show(image, name, $"{(wide ? "w" : "p")} {width} {g.SteamId} {g.Cover} {g.Poster} {g.Wide}", () => wide ? Pictures.Wide(g) : Both(), (int)(width * 2));
+        Show(image, name, $"{(wide ? "w" : "p")} {width} {g.SteamId} {g.Cover} {g.Poster} {g.Wide}", () => wide ? Pictures.Wide(g) : Both(), (int)Math.Ceiling(width * Fine));
         return box;
         // Games without a portrait picture show the wide one.
         async Task<string[]> Both() => [.. await Pictures.Portrait(g).ConfigureAwait(false), .. await Pictures.Wide(g).ConfigureAwait(false)];
@@ -144,15 +144,58 @@ public static class Kit
     {
         var image = new Image { Stretch = Stretch.UniformToFill, Opacity = 0, IsHitTestVisible = false };
         RenderOptions.SetBitmapInterpolationMode(image, BitmapInterpolationMode.HighQuality);
-        if (address is not null) Show(image, null, $"a {width} {address}", () => Task.FromResult(new[] { address }), (int)(width * 2));
+        if (address is not null) Show(image, null, $"a {width} {address}", () => Task.FromResult(new[] { address }), (int)Math.Ceiling(width * Fine));
         return new Border { Width = width, Height = height, CornerRadius = new(corner), ClipToBounds = true, Background = White(0.08), Child = image };
     }
-    private static async void Show(Image image, Control? name, string key, Func<Task<string[]>> addresses, int width)
+    private static void Show(Image image, Control? name, string key, Func<Task<string[]>> addresses, int width) => _ = new Held(image, name, $"{width} {key}", addresses, width);
+    /// <summary>How many pixels a picture needs for each point: as many as the finest screen has. Twice as many on every screen was four times the memory.</summary>
+    private static double Fine => Math.Clamp(MainWindow.Now is { } w && w.Screens.All is { Count: > 0 } all ? all.Max(s => s.Scaling) : 2, 1.1, 2);
+
+    /// <summary>A picture in a page: there while it is near what can be seen, given back when it is far. The shop alone has some two hundred.</summary>
+    private sealed class Held
     {
-        if (Pictures.Ready(key) is { } hit) { image.Source = hit; image.Opacity = 1; if (name is not null) name.IsVisible = false; return; }
-        if (await Pictures.Load(key, addresses, width) is not { } b) return;
-        image.Source = b;
-        Clock.Glide(0.25, t => image.Opacity = t, () => { if (name is not null) name.IsVisible = false; });
+        private readonly Image image; private readonly Control? name; private readonly string key; private readonly Func<Task<string[]>> addresses; private readonly int width;
+        private Scroller? page, shelf;
+        private bool wanted, here;
+        public Held(Image image, Control? name, string key, Func<Task<string[]>> addresses, int width)
+        {
+            (this.image, this.name, this.key, this.addresses, this.width) = (image, name, key, addresses, width);
+            if (Pictures.Ready(key) is { } hit) { wanted = true; Put(hit, false); }
+            image.AttachedToVisualTree += (_, _) => { Leave(); foreach (var s in image.GetVisualAncestors().OfType<Scroller>()) if (s.Sideways) shelf ??= s; else page ??= s; if (page is not null) page.Moved += Look; if (shelf is not null) shelf.Moved += Look; Soon(); };
+            image.DetachedFromVisualTree += (_, _) => Leave();
+        }
+        private void Leave() { if (page is not null) page.Moved -= Look; if (shelf is not null) shelf.Moved -= Look; page = shelf = null; }
+        /// <summary>Where it stands is only known once everything around it has its place.</summary>
+        private void Soon() => Avalonia.Threading.Dispatcher.UIThread.Post(Look, Avalonia.Threading.DispatcherPriority.Loaded);
+        private void Look()
+        {
+            if (image.Parent is not Visual box) return;
+            double far = 0;   // in screens
+            foreach (var s in new[] { page, shelf })
+            {
+                if (s is null) continue;
+                var room = s.Sideways ? s.Bounds.Width : s.Bounds.Height;
+                if (room < 10 || box.TranslatePoint(default, s) is not { } at) continue;
+                var (from, size) = s.Sideways ? (at.X, box.Bounds.Width) : (at.Y, box.Bounds.Height);
+                far = Math.Max(far, Math.Max(-(from + size), from - room) / room);
+            }
+            if (far < 1) { if (!wanted) { wanted = true; Load(); } }
+            else if (far > 1.8 && wanted) { wanted = here = false; image.Source = null; image.Opacity = 0; if (name is not null) name.IsVisible = true; }
+        }
+        private async void Load()
+        {
+            if (Pictures.Ready(key) is { } hit) { Put(hit, false); return; }
+            var b = await Pictures.Load(key, addresses, width);
+            if (!wanted || here) return;
+            if (b is null) { wanted = false; return; }
+            Put(b, true);
+        }
+        private void Put(Bitmap b, bool fades)
+        {
+            here = true; image.Source = b;
+            if (!fades) { image.Opacity = 1; if (name is not null) name.IsVisible = false; return; }
+            Clock.Glide(0.25, t => { if (here) image.Opacity = t; }, () => { if (here && name is not null) name.IsVisible = false; });
+        }
     }
 
     /// <summary>A button whose words can turn over into others.</summary>
@@ -564,6 +607,9 @@ public sealed class Scroller : ScrollViewer
 {
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
     public bool Sideways { get; }
+    /// <summary>It went on by some way, or has another size: pictures come and go by it.</summary>
+    public event Action? Moved;
+    private double noticed;
     /// <summary>Where it is going.</summary>
     public double Aim { get; private set; }
     private bool gliding;
@@ -576,7 +622,8 @@ public sealed class Scroller : ScrollViewer
         HorizontalScrollBarVisibility = sideways ? ScrollBarVisibility.Hidden : ScrollBarVisibility.Disabled;
         VerticalScrollBarVisibility = sideways ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Hidden;
         AddHandler(PointerWheelChangedEvent, Wheel, RoutingStrategies.Tunnel);
-        ScrollChanged += (_, _) => { if (!gliding) Aim = Here; Melt(); };
+        ScrollChanged += (_, _) => { if (!gliding) Aim = Here; Melt(); if (Math.Abs(Here - noticed) > 120) { noticed = Here; Moved?.Invoke(); } };
+        SizeChanged += (_, _) => Moved?.Invoke();
         if (!sideways) SizeChanged += (_, _) => Melt();
     }
     /// <summary>In a pop-up there is no bar to stay clear of: it fades at an end only while something goes on there, and the first and the last line stand clear.</summary>

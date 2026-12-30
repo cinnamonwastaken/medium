@@ -94,7 +94,7 @@ enum SteamWebAPI {
     static let session: URLSession = {
         let c = URLSessionConfiguration.default
         c.timeoutIntervalForRequest = 20
-        c.urlCache = URLCache(memoryCapacity: 16 << 20, diskCapacity: 256 << 20)
+        c.urlCache = URLCache(memoryCapacity: 1 << 20, diskCapacity: 256 << 20)   // the disk is enough: what is shown is kept decoded anyway
         return URLSession(configuration: c)
     }()
 

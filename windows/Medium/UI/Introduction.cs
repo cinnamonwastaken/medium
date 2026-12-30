@@ -92,7 +92,7 @@ public sealed class Introduction : Dialog
     {
         if ((int)step + by >= count) { Finish(); return; }
         if (step + by < 0) return;
-        if (step == Step.Reports && by > 0) reports.Save();   // passed over is a no
+        if (step == Step.Reports && by > 0) reports.Save(answered || Settings.Now is { ReportsAnswered: true, ReportMore: true });   // passed over: what was on before goes on, new people have nothing on
         Settings.Save(false);
         step += by; Show(by > 0, true);
     }
@@ -262,9 +262,19 @@ public sealed class Introduction : Dialog
     }
 
     private readonly ReportChoice reports = new();
+    /// <summary>Something on the page about reports was pressed. Passed over, an older yes does not grow.</summary>
+    private bool answered;
     private Control Reports()
     {
-        var page = reports.Choice(null, Foot); page.MaxWidth = 560; page.HorizontalAlignment = HorizontalAlignment.Left; page.MinWidth = 420;
+        var here = visit;
+        // Kept at once, then on to the next page. Every press counts, also one right after the page came.
+        void Answer(bool all)
+        {
+            if (visit != here || over) return;
+            if (all) reports.All(); else reports.Nothing();
+            answered = true; reports.Save(); Foot(); After(here);
+        }
+        var page = reports.Choice(Answer, () => { answered = true; Foot(); }); page.MaxWidth = 560; page.HorizontalAlignment = HorizontalAlignment.Left; page.MinWidth = 420;
         return Question(ReportChoice.Name, ReportChoice.Sentry, page, true);
     }
 

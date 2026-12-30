@@ -333,6 +333,8 @@ struct PassingTitle: View {
 
 /// Each letter turns around its upright axis, as the covers do; the one that leads goes first.
 struct LetterTurn: TextRenderer {
+    /// How far a letter is turned.
+    static func tilt(_ came: Double, _ gone: Double) -> Double { (((1 - came) - gone * gone) * 10).rounded() / 10 * 1.45 }
     static let come = 0.34, go = 0.17, spread = 0.15, pause = 0.06
     /// Seconds since the text began to come, and to leave (0: it does not).
     var coming: Double
@@ -386,7 +388,8 @@ struct LetterTurn: TextRenderer {
         let gone = leaving <= 0 ? 0 : Self.part(leaving, i, n, way, spread: Self.spread * 0.6, takes: Self.go)
         let seen = smooth(came * 1.25) * (1 - smooth(gone))
         guard seen > 0.01 else { return }
-        let angle = ((1 - came) * 1.45 - gone * gone * 1.45) * way
+        // In steps nobody sees at this speed: macOS keeps a drawing of every letter at every tilt it ever had, 4 MB more with each new game.
+        let angle = Self.tilt(came, gone) * way
         var c = context
         c.opacity = seen
         c.concatenate(CGAffineTransform(a: cos(angle), b: sin(angle) * 0.1, c: 0, d: 1,
