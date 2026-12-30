@@ -9,6 +9,7 @@ patch notes its upstream MR/PR link or why it can't go upstream yet.
 | `wine/0003-android-fast-waits-and-fences.patch` | Wine 12.0-rc3 in the Android app, on top of 0002 | display fences travel with the frames (on); waiting between threads without the wineserver (off unless `MEDIUM_SYNC=1`) |
 | `vkd3d-proton/0001-optional-stream-output-and-texel-alignment.patch` | vkd3d-proton 3.2 in the Android app | go on without transform feedback and single-texel alignment (not for upstream) |
 | `vkd3d-proton/build-arm64ec.txt`, `vkd3d-proton/build-i686.txt` | vkd3d-proton 3.2 in the Android app | build settings, not patches |
-| `dxvk/build-arm64ec.txt`, `dxvk/build-i686.txt` | DXVK 3.2.1 in the Android app | build settings, not patches |
+| `dxvk/build-arm64ec.txt`, `dxvk/build-i686.txt` | DXVK 3.2.1 and 2.6.2 in the Android app | build settings, not patches |
+| `dxvk-2.6.2/0001-build-with-a-newer-libcxx.patch` | DXVK 2.6.2 in the Android app, for drivers without `maintenance5` | lets it build with our compiler (not for upstream) |
 
 Patches for Wine under Rosetta lie in `rosetta/winemac/`.

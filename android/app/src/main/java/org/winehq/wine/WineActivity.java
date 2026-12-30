@@ -372,9 +372,14 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             desktopWidth = Math.round( (float)desktopHeight * wide / high / 8 ) * 8;
             String[] more = getIntent().getStringArrayExtra( EXTRA_ENVIRONMENT );
             if (more != null) for (String e : more) { int i = e.indexOf( '=' ); if (i > 0) env.put( e.substring( 0, i ), e.substring( i + 1 )); }
+            // The same start on the same driver already failed because the driver lacks something: say so at once, without starting and without another report.
+            String known = app.medium.companion.Graphics.INSTANCE.known( this, start( env ));
+            if (known != null) { glass.setTrouble( known ); return; }
             app.medium.companion.Here.INSTANCE.check( this, getIntent().getStringExtra( EXTRA_PROGRAM ));
             app.medium.companion.Step.Companion.note( app.medium.companion.Step.Prepares );
             app.medium.companion.Windows.INSTANCE.prepare( this, env, text -> { glass.setWaiting( text ); return kotlin.Unit.INSTANCE; } );
+            // Two DXVK versions travel along; the driver decides which one this phone gets. MEDIUM_DXVK only exists in test copies (see environment).
+            app.medium.companion.Windows.INSTANCE.direct3D( this, app.medium.companion.Graphics.INSTANCE.pick( env.get( "MEDIUM_DXVK" )));
             glass.setWaiting( app.medium.companion.ShelfKt.t( "Starting the game", "Das Spiel startet" ));
             openFrames( env );
             app.medium.companion.Windows.INSTANCE.forget12( this );
@@ -412,7 +417,7 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             if (ending) return;
             long seconds = (System.currentTimeMillis() - began) / 1000;
             String missing = frames.getLong( 8 ) > 3 ? null : app.medium.companion.Windows.INSTANCE.missing( this );
-            if (missing != null) { glass.setTrouble( missing ); glass.failed( "The graphics driver lacks something a game needs", code, null, missing, seconds, true ); }
+            if (missing != null) { app.medium.companion.Graphics.INSTANCE.remember( this, start( env ), missing ); glass.setTrouble( app.medium.companion.Graphics.INSTANCE.told( missing )); glass.failed( "The graphics driver lacks something a game needs", code, null, missing, seconds, true ); }
             // A crash, early or late: the player is told, and can send a report. (The window of Wine's debugger counts as shown.)
             else if (glass.crashed())
             {
@@ -438,6 +443,15 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             glass.setTrouble( e instanceof app.medium.companion.Here.Trouble ? e.getMessage()
                 : app.medium.companion.ShelfKt.t( "Windows did not start. Try it once more.", "Windows ist nicht gestartet. Versuch es noch einmal." ));
         }
+    }
+
+    /** What was started and how. Other arguments (-dx11 for example), an update of the game or the other DXVK make it a new start, worth trying. */
+    private String start( Map<String,String> env )
+    {
+        String[] args = getIntent().getStringArrayExtra( EXTRA_ARGUMENTS ), more = getIntent().getStringArrayExtra( EXTRA_ENVIRONMENT );
+        String program = getIntent().getStringExtra( EXTRA_PROGRAM );
+        File file = program == null ? null : new File( folder( program ), program.substring( program.lastIndexOf( '\\' ) + 1 ));
+        return program + "\n" + (file == null ? 0 : file.lastModified()) + "\n" + app.medium.companion.Graphics.INSTANCE.pick( env.get( "MEDIUM_DXVK" )).getVersion() + "\n" + java.util.Arrays.toString( args ) + "\n" + java.util.Arrays.toString( more );
     }
 
     /** The folder a program lies in; games look for their files where they are started. */

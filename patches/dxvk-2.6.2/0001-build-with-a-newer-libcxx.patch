@@ -1,0 +1,26 @@
+DXVK 2.6.2 with the compiler we use (llvm-mingw 20261215): its library is stricter than the one DXVK 2.6.2 was written for. Two lines, no change in what DXVK does:
+a missing #include <algorithm>, and the default key written out where an empty tuple stood for it.
+Not for upstream: newer DXVK versions do not need it.
+
+diff --git a/src/dxvk/dxvk_pipemanager.cpp b/src/dxvk/dxvk_pipemanager.cpp
+index 84a07c1..5a31620 100644
+--- a/src/dxvk/dxvk_pipemanager.cpp
++++ b/src/dxvk/dxvk_pipemanager.cpp
+@@ -443,7 +443,7 @@ namespace dxvk {
+ 
+     auto iter = m_shaderLibraries.emplace(
+       std::piecewise_construct,
+-      std::tuple(),
++      std::tuple(DxvkShaderPipelineLibraryKey()),
+       std::tuple(m_device, this, key, layout));
+     return &iter.first->second;
+   }
+diff --git a/src/util/config/config.cpp b/src/util/config/config.cpp
+index 6736001..2c3d9fa 100644
+--- a/src/util/config/config.cpp
++++ b/src/util/config/config.cpp
+@@ -1,3 +1,4 @@
++#include <algorithm>
+ #include <array>
+ #include <fstream>
+ #include <sstream>

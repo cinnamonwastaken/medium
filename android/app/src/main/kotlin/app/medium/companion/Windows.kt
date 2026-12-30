@@ -72,7 +72,7 @@ object Windows {
         go(env.getValue("WINESERVER"), "-w").waitFor(60, java.util.concurrent.TimeUnit.SECONDS)
     }
 
-    /** Windows' own files are links to the engine: they would take up another gigabyte. DXVK, vkd3d-proton and Zink go in front of Wine's Direct3D and OpenGL. */
+    /** Windows' own files are links to the engine: they would take up another gigabyte. DXVK, vkd3d-proton and Zink go in front of Wine's Direct3D and OpenGL; which DXVK it is, `direct3D` decides before each start. */
     private fun link(c: Context, foreign: Set<String>) {
         val lib = File(engine(c), "arm64-v8a/lib/wine"); val windows = File(home(c), "drive_c/windows")
         fun put(from: File, to: File) { to.delete(); Os.symlink(from.path, to.path) }
@@ -80,6 +80,22 @@ object Windows {
             val dir = File(windows, to); if (!dir.isDirectory) continue
             for (f in File(lib, from).listFiles().orEmpty()) { val old = File(dir, f.name); if (old.isFile && old.path !in foreign) put(f, old) }
             for (f in File(lib, "dxvk/$dx").listFiles().orEmpty()) if (f.name.endsWith(".dll")) put(f, File(dir, f.name))
+        }
+    }
+
+    /**
+     * Puts one of the two DXVK versions in front of Wine's Direct3D, before every start. Only links change, so it takes no time and no space.
+     * A real file stays: a game's own installer put it there. An engine without the second version keeps the one it has.
+     */
+    fun direct3D(c: Context, d: Dxvk) {
+        val lib = File(engine(c), "arm64-v8a/lib/wine"); val windows = File(home(c), "drive_c/windows")
+        for ((to, dx) in listOf("system32" to "x64", "syswow64" to "x86")) for (name in Dxvk.files) {
+            val from = File(lib, "${d.folder}/$dx/$name"); val at = File(windows, "$to/$name")
+            if (!from.isFile || !at.parentFile!!.isDirectory) continue
+            val now = runCatching { Os.readlink(at.path) }.getOrNull()   // null: a real file, or nothing
+            if (now == from.path || now == null && at.exists()) continue
+            // First the new link beside the old one, then the swap in one step: there is never a moment without the file.
+            val fresh = File(at.path + ".new"); fresh.delete(); Os.symlink(from.path, fresh.path); Os.rename(fresh.path, at.path)
         }
     }
 
