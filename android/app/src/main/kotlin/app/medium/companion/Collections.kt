@@ -17,6 +17,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.core.Animatable
@@ -117,14 +119,14 @@ object Collections {
 @Composable fun TastePage() = Page2(t("Your taste", "Dein Geschmack"), { Nav.tasting = false }) {
     val s = Nav.taste
     fun set(n: Taste) { Nav.taste = n; Keep.taste(n) }
-    Words(t("Medium picks games for the shop with this. Your answers stay on this phone.", "Damit sucht Medium Spiele für den Shop aus. Deine Antworten bleiben auf diesem Handy."), 15.sp, color = Quiet, modifier = Modifier.padding(horizontal = 18.dp))
-    @Composable fun <T> Many(all: List<Pair<T, String>>, chosen: List<T>, flip: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+    Words(t("Medium picks games for the shop with this. Your answers stay on this phone.", "Damit sucht Medium Spiele für den Shop aus. Deine Antworten bleiben auf diesem Handy."), 15.sp, color = Quiet, modifier = Modifier.padding(horizontal = 20.dp))
+    @Composable fun <T> Many(all: List<Pair<T, String>>, chosen: List<T>, flip: (T) -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for ((v, name) in all) { val on = v in chosen
-            Box(Modifier.tap(name) { flip(v) }.height(40.dp).clip(CircleShape).background(Color.White.copy(if (on) 0.28f else 0.08f)).padding(horizontal = 16.dp), Alignment.Center) { Words(name, 14.5.sp, if (on) 600 else 500, if (on) Color.White else Quiet, lines = 1) } }
+            Box(Modifier.tap(name) { flip(v) }.semantics { selected = on }.height(48.dp).padding(vertical = 4.dp).clip(CircleShape).background(Color.White.copy(if (on) 0.28f else 0.08f)).padding(horizontal = 16.dp), Alignment.Center) { Words(name, 14.5.sp, if (on) 600 else 500, if (on) Color.White else Quiet, lines = 1) } }
     }
     Panel(t("What do you like to play?", "Was spielst du gern?")) { Inside { Many(Genre.entries.map { it to TasteWords.title(it) }, s.genres) { set(s.copy(genres = if (it in s.genres) s.genres - it else s.genres + it)) } } }
-    Panel(t("With whom?", "Mit wem?")) { Inside { Choice(listOf(Company.Both to t("Either", "Egal"), Company.Alone to t("Alone", "Allein"), Company.Friends to t("With friends", "Mit Freunden")), s.company, size = 16.sp) { set(s.copy(company = it)) } } }
-    Panel(t("How long?", "Wie lange?")) { Inside { Choice(listOf(Pace.Any to t("Any", "Egal"), Pace.Short to t("Short rounds", "Kurze Runden"), Pace.Long to t("Long evenings", "Lange Abende")), s.pace, size = 16.sp) { set(s.copy(pace = it)) } } }
-    Panel(t("In what mood?", "In welcher Stimmung?")) { Inside { Choice(listOf(Mood.Any to t("Any", "Egal"), Mood.Relaxed to t("Calm", "Ruhig"), Mood.Story to t("Story", "Geschichte"), Mood.Challenge to t("Hard", "Fordernd")), s.mood, size = 16.sp) { set(s.copy(mood = it)) } } }
+    Panel(t("With whom?", "Mit wem?")) { Pick(listOf(Company.Both to t("Either", "Egal"), Company.Alone to t("Alone", "Allein"), Company.Friends to t("With friends", "Mit Freunden")), s.company, beside(3)) { set(s.copy(company = it)) } }
+    Panel(t("How long?", "Wie lange?")) { Pick(listOf(Pace.Any to t("Any", "Egal"), Pace.Short to t("Short rounds", "Kurze Runden"), Pace.Long to t("Long evenings", "Lange Abende")), s.pace, beside(3)) { set(s.copy(pace = it)) } }
+    Panel(t("In what mood?", "In welcher Stimmung?")) { Pick(listOf(Mood.Any to t("Any", "Egal"), Mood.Relaxed to t("Calm", "Ruhig"), Mood.Story to t("Story", "Geschichte"), Mood.Challenge to t("Hard", "Fordernd")), s.mood, beside(4)) { set(s.copy(mood = it)) } }
     for ((title, tags) in TasteWords.groups) { Panel(title) { Inside { Many(tags, s.tags) { set(s.copy(tags = if (it in s.tags) s.tags - it else s.tags + it)) } } } }
 }

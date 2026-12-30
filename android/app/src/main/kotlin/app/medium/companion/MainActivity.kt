@@ -83,7 +83,7 @@ object Nav {
     var tasting by mutableStateOf(false)
     var taste by mutableStateOf(Keep.taste())
     var settings by mutableStateOf(false)
-    /** A page below the settings ("storage", "numbers"), and what is about to be left ("steam", "home"). */
+    /** A page below the settings ("storage", "numbers", "look", "about"), and what is about to be left ("steam", "home"). */
     var sub by mutableStateOf<String?>(null)
     var leaving by mutableStateOf<String?>(null)
     /** Choices the pages have to hear of at once; kept in `Keep`. */
@@ -93,6 +93,8 @@ object Nav {
     var sales by mutableStateOf(Keep.tellSales)
     var order by mutableIntStateOf(Keep.order)
     var ordering by mutableStateOf(false)
+    /** The game on this phone whose settings are open. */
+    var tuning by mutableStateOf<Own?>(null)
     /** Whether Medium is in front, and whether the blank disc is out. */
     var resumed by mutableStateOf(false)
     var disc by mutableStateOf(false)
@@ -165,7 +167,7 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         Over("friend", Nav.friend) { FriendPage(it) }
         Over("activity", if (Nav.activity) true else null) { ActivityPage() }
         Over("settings", if (Nav.settings) true else null) { SettingsPage() }
-        Over("sub", Nav.sub) { if (it == "storage") StoragePage() else NumbersPage() }
+        Over("sub", Nav.sub) { when (it) { "storage" -> StoragePage(); "numbers" -> NumbersPage(); "look" -> LookPage(); else -> AboutPage() } }
         Over("taste", if (Nav.tasting) true else null) { TastePage() }
         Over("licences", if (Nav.licences) true else null) { LicencePage() }
         BackHandler(Nav.tab != Tab.Home || Nav.layers.isNotEmpty()) {
@@ -181,6 +183,7 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         Nav.sorting?.let { s -> CollectionSheet(s) { if (Nav.collection == s) Nav.collection = it } }
         if (Nav.tonight) TonightSheet()
         if (Nav.ordering) OrderSheet()
+        Nav.tuning?.let { GameSheet(it) }
         Nav.leaving?.let { LeaveSheet(it) }
         MainActivity.asked?.let { PairQuestion(it) }
         // Medium's own update waits until no other sheet is up.
@@ -330,7 +333,7 @@ fun loading(d: Loading?) = if (d == null) "" else d.title + (if (d.part >= 0) " 
     Words(t("Connect to ${o.home.name}?", "Mit ${o.home.name} verbinden?"), 23.sp, 700)
     Words(if (Link.home == null) t("This phone can then see your games there, start them and be a controller.", "Dieses Handy sieht dann deine Spiele dort, startet sie und dient als Controller.")
           else t("It replaces ${Link.home?.name}.", "Das ersetzt ${Link.home?.name}."), 15.sp, color = Quiet)
-    Answers(t("Cancel", "Abbrechen"), t("Connect", "Verbinden"), { MainActivity.asked = null }) { Link.pair(o); MainActivity.asked = null; Nav.tab = Tab.Home; Nav.page = null; Nav.settings = false }
+    Answers(t("Cancel", "Abbrechen"), t("Connect", "Verbinden"), { MainActivity.asked = null }) { Link.pair(o); MainActivity.asked = null; Nav.tab = Tab.Home; Nav.page = null; Nav.sub = null; Nav.settings = false }
 }
 
 /** A sheet from below, in the colours of the window. It goes with a tap beside it, with Back, or pulled down by its upper edge. `hidden`: covered as a whole in a recording. */

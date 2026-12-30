@@ -80,14 +80,15 @@ object Here {
         r.seek(at); r.read() in listOf('P'.code, 'N'.code) && r.read() == 'E'.code
     } }.getOrDefault(true)
     fun play(o: Own) {
-        val c = App.now; if (!isPlaying(o.id)) runCatching { now.writeText(o.id) }; set { l -> l.map { if (it.id == o.id) it.copy(last = System.currentTimeMillis() / 1000) else it } }
-        c.startActivity(Intent(c, WineActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WineActivity.EXTRA_PROGRAM, "g:\\${o.id}\\${o.exe.replace('/', '\\')}").putExtra(WineActivity.EXTRA_ARGUMENTS, words(o.args).toTypedArray())
-            .putExtra(WineActivity.EXTRA_NAME, o.name).putExtra(WineActivity.EXTRA_APP, o.app ?: 0).putExtra(WineActivity.EXTRA_ID, o.id))
+        val c = App.now; val tune = Tunes.of(o.id); if (!isPlaying(o.id)) runCatching { now.writeText(o.id) }; set { l -> l.map { if (it.id == o.id) it.copy(last = System.currentTimeMillis() / 1000) else it } }
+        c.startActivity(Intent(c, WineActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra(WineActivity.EXTRA_PROGRAM, "g:\\${o.id}\\${o.exe.replace('/', '\\')}").putExtra(WineActivity.EXTRA_ARGUMENTS, words(tune.args ?: o.args).toTypedArray())
+            .putExtra(WineActivity.EXTRA_NAME, o.name).putExtra(WineActivity.EXTRA_APP, o.app ?: 0).putExtra(WineActivity.EXTRA_ID, o.id)
+            .putExtra(WineActivity.EXTRA_LINES, tune.lines).putExtra(WineActivity.EXTRA_ENVIRONMENT, tune.environment().toTypedArray()))
     }
     fun choose(o: Own, exe: String) = set { l -> l.map { if (it.id == o.id) it.copy(exe = exe) else it } }
     fun remove(o: Own) {
         if (isPlaying(o.id)) { Shelf.note = t("End the game first.", "Beende erst das Spiel."); return }
-        set { l -> l.filter { it.id != o.id } }; throwAway(o.id)
+        set { l -> l.filter { it.id != o.id } }; Tunes.drop(o.id); throwAway(o.id)
     }
     /** Renamed at once, so that a new copy of the same game never meets the old one's files; the rest takes its time. */
     private fun throwAway(id: String) { val f = File(Windows.games(App.now), id); File(f.path + ".list").delete(); File(f.path + ".have").delete(); File(f.path + ".files").delete(); val t = File(f.parentFile, ".trash-$id-${System.nanoTime()}"); if (f.renameTo(t)) Thread { t.deleteRecursively() }.start() }

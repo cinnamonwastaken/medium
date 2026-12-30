@@ -144,10 +144,10 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
 /** Where a game lies: here, on the computer, or on its way. */
 @Composable private fun Place(g: Game) {
     val own = Here.of(g); val copy = Here.copying?.takeIf { it.of == g.id }; val computer = Shelf.games.firstOrNull { it.id == g.id }; val near = Link.state == Link.State.Connected
-    var asking by remember(g.id) { mutableStateOf(false) }; var choosing by remember(g.id) { mutableStateOf<List<String>?>(null) }
+    var asking by remember(g.id) { mutableStateOf(false) }
     LaunchedEffect(asking) { if (asking) { delay(4000); asking = false } }
     if (g.locked) return
-    val scope = rememberCoroutineScope(); var gone by remember(g.id) { mutableStateOf(false) }; val half = remember(g.id, copy, own, gone) { !gone && Here.half(g) }
+    var gone by remember(g.id) { mutableStateOf(false) }; val half = remember(g.id, copy, own, gone) { !gone && Here.half(g) }
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (copy != null) {
             Spacer(Modifier.height(12.dp)); Words(if (copy.total > 0) t("${Here.size(copy.done)} of ${Here.size(copy.total)} on this phone", "${Here.size(copy.done)} von ${Here.size(copy.total)} auf diesem Handy") else t("Looking at the files …", "Schaue nach den Dateien …"), 14.sp, color = Quiet)
@@ -158,12 +158,9 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (near && computer?.installed == true) Second(t("Play on ${Link.home?.name}", "Auf ${Link.home?.name}").take(26), "display") { Link.say("play") { put("id", g.id) } }
                 if (own.fromSteam) Round("arrow.clockwise", t("Look for an update", "Nach einem Update suchen")) { Here.steam(g) }
-                Round("slider.horizontal.3", t("Choose the program", "Programm wählen")) { if (choosing != null) choosing = null else scope.launch { choosing = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Here.programs(own) } } }
+                Round("slider.horizontal.3", t("Game settings", "Spieleinstellungen")) { Nav.tuning = own }
                 Round("trash", t("Remove from this phone", "Vom Handy löschen")) { asking = true }
             }
-            choosing?.let { all -> Spacer(Modifier.height(12.dp)); Words(t("Which program is the game?", "Welches Programm ist das Spiel?"), 13.sp, color = Quiet)
-                for (e in all) Row(Modifier.tap(e) { Here.choose(own, e); choosing = null }.padding(horizontal = 24.dp, vertical = 9.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) { if (e == own.exe) Icon("checkmark", 15.dp); Words(e, 14.sp, if (e == own.exe) 600 else 400, lines = 1) }
-                if (own.fromSteam) { Spacer(Modifier.height(8.dp)); Second(t("Check the files", "Dateien prüfen"), "checkmark.shield") { choosing = null; Here.steam(g, true) } } }
             if (own.steam) { Spacer(Modifier.height(12.dp)); Words(t("This game talks to Steam. If it insists on Steam running beside it, it does not start on the phone.", "Dieses Spiel spricht mit Steam. Verlangt es ein laufendes Steam neben sich, startet es auf dem Handy nicht."), 13.sp, color = Quiet, modifier = Modifier.padding(horizontal = 32.dp), center = true) }
             if (asking) { Spacer(Modifier.height(12.dp)); Words(t("Delete it here, with saves that lie in its folder?", "Hier löschen, mit Spielständen in seinem Ordner?"), 14.sp, color = Quiet, center = true); Spacer(Modifier.height(8.dp)); Second(t("Delete", "Löschen"), "trash") { Here.remove(own); if (g.id.startsWith("here:")) Nav.page = null; asking = false } }
         } else if (near && computer?.installed == true) { Spacer(Modifier.height(10.dp)); Words(t("Runs on ${Link.home?.name}", "Läuft auf ${Link.home?.name}"), 13.sp, color = Quiet); Spacer(Modifier.height(12.dp)); Second(t("Put on this phone", "Aufs Handy holen"), "iphone.gen3.radiowaves.left.and.right") { Here.fetch(computer) } }
@@ -248,10 +245,11 @@ fun pasteCode() {
 @Composable fun Head(text: String, below: @Composable () -> Unit = {}, end: @Composable RowScope.() -> Unit = {}) = Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 16.dp, bottom = 10.dp).heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Words(text, 31.sp, 700, lines = 1); below() }; end() }
 @Composable fun Empty(text: String) = Words(text, 15.sp, color = Quiet, modifier = Modifier.padding(horizontal = 20.dp, vertical = 22.dp))
 
-@Composable fun Field(value: String, hint: String, modifier: Modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp), change: (String) -> Unit) = Row(modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(Soft).padding(horizontal = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+@Composable fun Field(value: String, hint: String, modifier: Modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp), change: (String) -> Unit) = Row(modifier.fillMaxWidth().height(48.dp).clip(CircleShape).background(Soft).padding(start = 18.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    val keys = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Icon("magnifyingglass", 18.dp, Quiet)
-    BasicTextField(value, change, Modifier.weight(1f), textStyle = type(16.sp), singleLine = true, cursorBrush = SolidColor(Color.White), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), decorationBox = { f -> Box { if (value.isEmpty()) Words(hint, 16.sp, color = Quiet, lines = 1); f() } })
-    if (value.isNotEmpty()) Icon("xmark", 16.dp, modifier = Modifier.tap(t("Clear", "Leeren")) { change("") })
+    BasicTextField(value, change, Modifier.weight(1f), textStyle = type(16.sp), singleLine = true, cursorBrush = SolidColor(Color.White), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { keys?.hide() }), decorationBox = { f -> Box { if (value.isEmpty()) Words(hint, 16.sp, color = Quiet, lines = 1); f() } })
+    if (value.isNotEmpty()) Box(Modifier.tap(t("Clear", "Leeren")) { change("") }.size(48.dp), Alignment.Center) { Icon("xmark", 16.dp) } else Spacer(Modifier.width(6.dp))
 }
 
 /** Without a bar below only the top fades, so that nothing slides under the clock. */
@@ -532,15 +530,15 @@ private fun thanks() = listOf(
 /** Everything inside the app belongs to somebody; here it says to whom. */
 @Composable fun LicencePage() {
     val parts = remember { App.now.assets.open("Licenses.txt").use { String(it.readBytes()) }.split("\n\n") }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) { Top(t("Special thanks", "Besonderer Dank")) { Nav.licences = false }
+    Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) { Column(Modifier.widthIn(max = Widest)) { Top(t("Special thanks", "Besonderer Dank")) { Nav.licences = false }
     LazyColumn(Modifier.fillMaxSize().soft(), contentPadding = PaddingValues(16.dp, 14.dp, 16.dp, 60.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Words(t("Medium stands on the work of people who give theirs away. Without them, no game would start here.", "Medium steht auf der Arbeit von Menschen, die ihre verschenken. Ohne sie würde hier kein Spiel starten."), 15.sp, color = Quiet, modifier = Modifier.padding(horizontal = 18.dp), even = true) }
+        item { Words(t("Medium stands on the work of people who give theirs away. Without them, no game would start here.", "Medium steht auf der Arbeit von Menschen, die ihre verschenken. Ohne sie würde hier kein Spiel starten."), 15.sp, color = Quiet, modifier = Modifier.padding(horizontal = 20.dp), even = true) }
         item { Panel(modifier = Modifier.padding(top = 10.dp)) { Column(Modifier.padding(14.dp, 12.dp), Arrangement.spacedBy(16.dp)) { for ((what, who) in thanks()) Column(verticalArrangement = Arrangement.spacedBy(2.dp)) { Words(what, 13.sp, color = Quiet); Words(who, 15.sp) } } } }
-        item { Words(t("And everyone who worked on these projects with them.", "Und alle, die mit ihnen an diesen Projekten gearbeitet haben."), 14.sp, color = Quiet, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp), even = true) }
-        item { Words(t("Licences", "Lizenzen"), 21.sp, 700, modifier = Modifier.padding(start = 18.dp, top = 24.dp).semanticsHeading()) }
-        item { Words(t("Medium is not affiliated with Valve, Epic Games or GOG. Prices, texts and pictures come from Steam and CheapShark; names and pictures of games belong to their makers.", "Medium gehört nicht zu Valve, Epic Games oder GOG. Preise, Texte und Bilder kommen von Steam und CheapShark; Namen und Bilder der Spiele gehören ihren Herstellern."), 14.sp, modifier = Modifier.padding(horizontal = 18.dp)) }
-        items(parts) { Words(it.trim('\n'), 12.sp, color = Quiet, modifier = Modifier.padding(horizontal = 18.dp)) }
-    } }
+        item { Words(t("And everyone who worked on these projects with them.", "Und alle, die mit ihnen an diesen Projekten gearbeitet haben."), 14.sp, color = Quiet, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp), even = true) }
+        item { Words(t("Licences", "Lizenzen"), 21.sp, 700, modifier = Modifier.padding(start = 20.dp, top = 24.dp).semanticsHeading()) }
+        item { Words(t("Medium is not affiliated with Valve, Epic Games or GOG. Prices, texts and pictures come from Steam and CheapShark; names and pictures of games belong to their makers.", "Medium gehört nicht zu Valve, Epic Games oder GOG. Preise, Texte und Bilder kommen von Steam und CheapShark; Namen und Bilder der Spiele gehören ihren Herstellern."), 14.sp, modifier = Modifier.padding(horizontal = 20.dp)) }
+        items(parts) { Words(it.trim('\n'), 12.sp, color = Quiet, modifier = Modifier.padding(horizontal = 20.dp)) }
+    } } }
 }
 
 // MARK: What runs and loads

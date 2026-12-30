@@ -1,0 +1,190 @@
+DirectX 12 on drivers without VK_KHR_maintenance5 and 6, first seen on an Adreno 810 (driver 800.77). Of the two only little is used: the 64-bit flags for pipelines
+and buffers, which are put into the old fields, index buffers with a size, and drawing without an index buffer, which is left out. With a driver that has both, nothing
+changes. Not for upstream.
+
+diff --git a/libs/vkd3d/command.c b/libs/vkd3d/command.c
+--- a/libs/vkd3d/command.c
++++ b/libs/vkd3d/command.c
+@@ -9199,6 +9199,11 @@
+             VK_CALL(vkCmdBindIndexBuffer2KHR(list->cmd.vk_command_buffer, list->index_buffer.buffer,
+                     list->index_buffer.offset, list->index_buffer.size, list->index_buffer.vk_type));
+         }
++        else if (!list->device->device_info.maintenance_6_features.maintenance6)
++        {
++            /* Medium: only maintenance6 allows drawing without an index buffer. Every index would be 0, so nothing is lost. */
++            return false;
++        }
+         else
+         {
+             VK_CALL(vkCmdBindIndexBuffer2KHR(list->cmd.vk_command_buffer, VK_NULL_HANDLE, 0, 0, VK_INDEX_TYPE_UINT16));
+diff --git a/libs/vkd3d/device.c b/libs/vkd3d/device.c
+--- a/libs/vkd3d/device.c
++++ b/libs/vkd3d/device.c
+@@ -2538,8 +2538,146 @@
+     }
+ 
+     return true;
++}
++
++/* Medium: drivers without VK_KHR_maintenance5 do not know the 64-bit flags for pipelines and buffers.
++ * The calls that carry them are translated: the lower 32 bits mean the same in the old field. The
++ * chain is put back afterwards, as callers use their structures again. The driver's own functions
++ * are the same for every device of the process. */
++static struct
++{
++    PFN_vkCreateGraphicsPipelines graphics;
++    PFN_vkCreateComputePipelines compute;
++    PFN_vkCreateBuffer buffer;
++    PFN_vkCreateBufferView view;
++    PFN_vkGetDeviceBufferMemoryRequirements requirements;
++    PFN_vkCmdBindIndexBuffer index;
++} medium_driver;
++
++/* Takes the structure out of the chain. Returns the link that pointed to it, for putting it back. */
++static VkBaseOutStructure **medium_unlink(const void **head, VkStructureType type, VkBaseOutStructure **found)
++{
++    VkBaseOutStructure **link = (VkBaseOutStructure **)head;
++
++    for (*found = NULL; *link; link = &(*link)->pNext)
++    {
++        if ((*link)->sType == type)
++        {
++            *found = *link;
++            *link = (*found)->pNext;
++            return link;
++        }
++    }
++    return NULL;
++}
++
++static VKAPI_ATTR VkResult VKAPI_CALL medium_create_graphics(VkDevice device, VkPipelineCache cache, uint32_t count,
++        const VkGraphicsPipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *pipelines)
++{
++    VkResult vr = VK_SUCCESS, one;
++    uint32_t i;
++
++    for (i = 0; i < count; i++)
++    {
++        VkGraphicsPipelineCreateInfo info = infos[i];
++        VkBaseOutStructure *flags, **link = medium_unlink(&info.pNext, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, &flags);
++        if (link)
++            info.flags = (VkPipelineCreateFlags)((VkPipelineCreateFlags2CreateInfo *)flags)->flags;
++        if ((one = medium_driver.graphics(device, cache, 1, &info, allocator, &pipelines[i])))
++            vr = one;
++        if (link)
++            *link = flags;
++    }
++    return vr;
+ }
+ 
++static VKAPI_ATTR VkResult VKAPI_CALL medium_create_compute(VkDevice device, VkPipelineCache cache, uint32_t count,
++        const VkComputePipelineCreateInfo *infos, const VkAllocationCallbacks *allocator, VkPipeline *pipelines)
++{
++    VkResult vr = VK_SUCCESS, one;
++    uint32_t i;
++
++    for (i = 0; i < count; i++)
++    {
++        VkComputePipelineCreateInfo info = infos[i];
++        VkBaseOutStructure *flags, **link = medium_unlink(&info.pNext, VK_STRUCTURE_TYPE_PIPELINE_CREATE_FLAGS_2_CREATE_INFO, &flags);
++        if (link)
++            info.flags = (VkPipelineCreateFlags)((VkPipelineCreateFlags2CreateInfo *)flags)->flags;
++        if ((one = medium_driver.compute(device, cache, 1, &info, allocator, &pipelines[i])))
++            vr = one;
++        if (link)
++            *link = flags;
++    }
++    return vr;
++}
++
++static VKAPI_ATTR VkResult VKAPI_CALL medium_create_buffer(VkDevice device, const VkBufferCreateInfo *create_info,
++        const VkAllocationCallbacks *allocator, VkBuffer *buffer)
++{
++    VkBufferCreateInfo info = *create_info;
++    VkBaseOutStructure *usage, **link = medium_unlink(&info.pNext, VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO, &usage);
++    VkResult vr;
++
++    if (link)
++        info.usage = (VkBufferUsageFlags)((VkBufferUsageFlags2CreateInfo *)usage)->usage;
++    vr = medium_driver.buffer(device, &info, allocator, buffer);
++    if (link)
++        *link = usage;
++    return vr;
++}
++
++/* A view without a usage of its own takes the buffer's. */
++static VKAPI_ATTR VkResult VKAPI_CALL medium_create_view(VkDevice device, const VkBufferViewCreateInfo *create_info,
++        const VkAllocationCallbacks *allocator, VkBufferView *view)
++{
++    VkBufferViewCreateInfo info = *create_info;
++    VkBaseOutStructure *usage, **link = medium_unlink(&info.pNext, VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO, &usage);
++    VkResult vr = medium_driver.view(device, &info, allocator, view);
++
++    if (link)
++        *link = usage;
++    return vr;
++}
++
++static VKAPI_ATTR void VKAPI_CALL medium_buffer_requirements(VkDevice device, const VkDeviceBufferMemoryRequirements *asked,
++        VkMemoryRequirements2 *requirements)
++{
++    VkBufferCreateInfo info = *asked->pCreateInfo;
++    VkDeviceBufferMemoryRequirements ask = *asked;
++    VkBaseOutStructure *usage, **link = medium_unlink(&info.pNext, VK_STRUCTURE_TYPE_BUFFER_USAGE_FLAGS_2_CREATE_INFO, &usage);
++
++    if (link)
++        info.usage = (VkBufferUsageFlags)((VkBufferUsageFlags2CreateInfo *)usage)->usage;
++    ask.pCreateInfo = &info;
++    medium_driver.requirements(device, &ask, requirements);
++    if (link)
++        *link = usage;
++}
++
++/* The old call has no size: reads past the view, but inside the buffer, are not cut off. */
++static VKAPI_ATTR void VKAPI_CALL medium_bind_index(VkCommandBuffer commands, VkBuffer buffer, VkDeviceSize offset,
++        VkDeviceSize size, VkIndexType type)
++{
++    (void)size;
++    medium_driver.index(commands, buffer, offset, type);
++}
++
++static void medium_translate_maintenance5(struct vkd3d_vk_device_procs *procs)
++{
++    medium_driver.graphics = procs->vkCreateGraphicsPipelines;
++    medium_driver.compute = procs->vkCreateComputePipelines;
++    medium_driver.buffer = procs->vkCreateBuffer;
++    medium_driver.view = procs->vkCreateBufferView;
++    medium_driver.requirements = procs->vkGetDeviceBufferMemoryRequirements;
++    medium_driver.index = procs->vkCmdBindIndexBuffer;
++    procs->vkCreateGraphicsPipelines = medium_create_graphics;
++    procs->vkCreateComputePipelines = medium_create_compute;
++    procs->vkCreateBuffer = medium_create_buffer;
++    procs->vkCreateBufferView = medium_create_view;
++    procs->vkGetDeviceBufferMemoryRequirements = medium_buffer_requirements;
++    procs->vkCmdBindIndexBuffer2KHR = medium_bind_index;
++}
++
+ static HRESULT vkd3d_init_device_caps(struct d3d12_device *device,
+         const struct vkd3d_device_create_info *create_info,
+         struct vkd3d_physical_device_info *physical_device_info)
+@@ -2748,8 +2886,8 @@
+     if (!physical_device_info->maintenance_5_features.maintenance5 ||
+             !physical_device_info->maintenance_6_features.maintenance6)
+     {
+-        ERR("maintenance5 and/or maintenance6 not supported by this implementation. This is required for correct operation.\n");
+-        return E_INVALIDARG;
++        /* Medium: older drivers have neither. See medium_translate_maintenance5(). */
++        WARN("maintenance5 and/or maintenance6 not supported, using the older calls.\n");
+     }
+ 
+     if (physical_device_info->cooperative_matrix_features.cooperativeMatrix)
+@@ -3380,6 +3518,9 @@
+         return hr;
+     }
+ 
++    if (!device->device_info.maintenance_5_features.maintenance5)
++        medium_translate_maintenance5(&device->vk_procs);
++
+     device->vk_device = vk_device;
+ 
+     if (FAILED(hr = d3d12_device_create_vkd3d_queues(device, &device_queue_info)))

@@ -53,10 +53,11 @@ object Graphics {
     /** The message of a start that failed because of the driver, with the one thing the player wants to know: that pressing Play again is no use. */
     fun told(missing: String) = missing + "\n" + t("Trying again won't help. An update of the phone or of Medium may.", "Nochmal versuchen hilft nicht. Ein Update des Handys oder von Medium vielleicht.")
 
-    // Starts that cannot work are remembered: one file, one line per start. An update of the phone (its driver comes with it) or of the engine makes all of them void.
+    // Starts that cannot work are remembered: one file, one line per start. An update of the phone (its driver comes with it), of the engine or of Medium makes all of them void.
 
     private fun file(c: Context) = File(c.filesDir, "cannot")
-    private fun stamp(c: Context) = Build.FINGERPRINT + " " + (Windows.packed(c) ?: "dev")
+    /** Medium's own number too: a new version may choose differently with the same engine, and the message promises that an update may help. */
+    private fun stamp(c: Context) = Build.FINGERPRINT + " " + (Windows.packed(c) ?: "dev") + " " + c.packageManager.getPackageInfo(c.packageName, 0).longVersionCode
     /** Why this start failed last time, if nothing has changed since; null when it is worth trying. */
     fun known(c: Context, start: String): String? = runCatching { known(file(c).readText(), stamp(c), start) }.getOrNull()?.let { told(it) }
     /**
@@ -67,6 +68,10 @@ object Graphics {
         if (Windows.missing12(c) != null) return
         val f = file(c); f.writeText(noted(if (f.exists()) f.readText() else "", stamp(c), start, missing))
     } }
+
+    /** The player wants to try all the same: this start counts as never tried. */
+    fun forget(c: Context, start: String) { runCatching { file(c).let { f -> f.writeText(without(f.readText(), start)) } } }
+    internal fun without(notes: String, start: String) = notes.lines().filterIndexed { i, l -> i == 0 || l.substringBefore(' ') != key(start) }.joinToString("\n")
 
     internal fun known(notes: String, stamp: String, start: String): String? {
         val l = notes.lines(); if (l.first() != stamp) return null

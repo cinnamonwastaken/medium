@@ -372,9 +372,17 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
             desktopWidth = Math.round( (float)desktopHeight * wide / high / 8 ) * 8;
             String[] more = getIntent().getStringArrayExtra( EXTRA_ENVIRONMENT );
             if (more != null) for (String e : more) { int i = e.indexOf( '=' ); if (i > 0) env.put( e.substring( 0, i ), e.substring( i + 1 )); }
+            // Set for this game: without DirectX 12 a game that also knows 11 takes that.
+            if (env.remove( "MEDIUM_NO12" ) != null) env.put( "WINEDLLOVERRIDES", env.get( "WINEDLLOVERRIDES" ).replace( "d3d12,d3d12core,", "" ) + ";d3d12,d3d12core=d" );
             // The same start on the same driver already failed because the driver lacks something: say so at once, without starting and without another report.
             String known = app.medium.companion.Graphics.INSTANCE.known( this, start( env ));
-            if (known != null) { glass.setTrouble( known ); return; }
+            if (known != null)
+            {
+                app.medium.companion.Timing.INSTANCE.forget();
+                glass.setInsist( () -> { app.medium.companion.Graphics.INSTANCE.forget( this, start( env )); new Thread( this::startWine ).start(); } );
+                glass.setTrouble( known );
+                return;
+            }
             app.medium.companion.Here.INSTANCE.check( this, getIntent().getStringExtra( EXTRA_PROGRAM ));
             app.medium.companion.Step.Companion.note( app.medium.companion.Step.Prepares );
             app.medium.companion.Windows.INSTANCE.prepare( this, env, text -> { glass.setWaiting( text ); return kotlin.Unit.INSTANCE; } );
@@ -432,7 +440,12 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
                 glass.failed( "A Windows game ended without drawing anything", code, null, null, seconds, true );
                 glass.setTrouble( app.medium.companion.ShelfKt.t( "The game has ended. If it showed an error, a report helps.", "Das Spiel ist zu Ende. Falls es einen Fehler gezeigt hat, hilft ein Bericht." ));
             }
-            else if (shown) runOnUiThread( this::end );
+            else if (shown)
+            {
+                // It drew, but not for long: nobody is asked, the window just closes. The report goes only if the player allowed reports.
+                if (seconds < 30) { glass.failed( "A Windows game ended soon after it started", code, null, null, seconds, false ); app.medium.companion.Reports.INSTANCE.settle(); }
+                runOnUiThread( this::end );
+            }
             else { glass.failed( "A Windows game ended right after it started", code, null, null, seconds, true ); glass.setTrouble( app.medium.companion.ShelfKt.t( "The game ended right after it started.", "Das Spiel ist gleich nach dem Start wieder ausgegangen." )); }
         }
         catch ( Throwable e )

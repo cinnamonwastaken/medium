@@ -56,4 +56,8 @@ class HereTest {
             assertThrows(IOException::class.java) { Tar.unpack(ByteArrayInputStream(tar("../evil", ByteArray(1))), to) }
         } finally { to.deleteRecursively() }
     }
+    @Test fun findsRegistryFilesThatLostTheirContent() {
+        val d = java.nio.file.Files.createTempDirectory("reg").toFile(); assertTrue(Windows.torn(d).isEmpty())
+        java.io.File(d, "system.reg").writeText("WINE REGISTRY Version 2"); java.io.File(d, "user.reg").writeText(""); assertEquals(listOf("user.reg"), Windows.torn(d).map { it.name }); d.deleteRecursively()
+    }
 }

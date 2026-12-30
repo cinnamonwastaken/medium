@@ -1,0 +1,133 @@
+Android: 32-bit programs get at the graphics memory (LGPL-2.1-or-later, as Wine). Qualcomm's driver maps it above 4 GB and has neither VK_EXT_map_memory_placed
+nor VK_EXT_external_memory_host, so Wine refused every mapping, and no 32-bit DirectX game could start. The pages are moved below 4 GB with mremap, and back before
+the driver unmaps them. Coherent memory only. Not for upstream: it relies on the driver not looking at its own mapping meanwhile.
+
+diff --git a/dlls/win32u/vulkan.c b/dlls/win32u/vulkan.c
+--- a/dlls/win32u/vulkan.c
++++ b/dlls/win32u/vulkan.c
+@@ -25,7 +25,9 @@
+ #include "config.h"
+ 
+ #include <dlfcn.h>
++#include <errno.h>
+ #include <pthread.h>
++#include <sys/mman.h>
+ #include <unistd.h>
+ 
+ #include "ntstatus.h"
+@@ -120,6 +122,8 @@
+     struct vulkan_device_memory obj;
+     VkDeviceSize size;
+     void *vm_map;
++    void *host_map;      /* where the driver put the mapping that was moved to vm_map */
++    BOOL  coherent;
+ 
+     D3DKMT_HANDLE local;
+     D3DKMT_HANDLE global;
+@@ -1062,6 +1066,7 @@
+     vulkan_object_init( &memory->obj.obj, host_device_memory );
+     memory->size = alloc_info->allocationSize;
+     memory->vm_map = mapping;
++    memory->coherent = !!(mem_flags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+     instance->p_insert_object( instance, &memory->obj.obj );
+ 
+     *ret = memory->obj.client.device_memory;
+@@ -1076,7 +1081,58 @@
+     d3dkmt_destroy_sync( memory->sync );
+     free( memory );
+     return VK_ERROR_OUT_OF_HOST_MEMORY;
++}
++
++/* Drivers without VK_EXT_map_memory_placed and VK_EXT_external_memory_host (Qualcomm's on Android) map
++ * memory above 4 GB, where 32-bit programs cannot reach it. Linux can move the pages of a mapping to
++ * another address: they are moved below 4 GB, and back before the driver unmaps them. The driver's
++ * range stays reserved meanwhile, so that nothing else ends up there. Only for coherent memory, as
++ * the driver would flush caches at its own address. */
++#if defined(__linux__) && defined(MREMAP_FIXED)
++static SIZE_T moved_size( struct device_memory *memory )
++{
++    SIZE_T mask = sysconf( _SC_PAGESIZE ) - 1;
++    return ROUND_SIZE( memory->size, mask );
++}
++
++static BOOL move_mapping_low( struct device_memory *memory, void *host )
++{
++    SIZE_T size = moved_size( memory ), alloc_size = size;
++    void *low = NULL;
++
++    if (!memory->coherent || ((UINT_PTR)host & (sysconf( _SC_PAGESIZE ) - 1))) return FALSE;
++    if (NtAllocateVirtualMemory( GetCurrentProcess(), &low, zero_bits, &alloc_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE )) return FALSE;
++    if (mremap( host, size, size, MREMAP_MAYMOVE | MREMAP_FIXED, low ) == MAP_FAILED)
++    {
++        WARN( "cannot move mapping %p, size %#lx, errno %d\n", host, (long)size, errno );
++        /* the kernel may have cleared the target already */
++        mmap( low, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0 );
++        alloc_size = 0;
++        NtFreeVirtualMemory( GetCurrentProcess(), &low, &alloc_size, MEM_RELEASE );
++        return FALSE;
++    }
++    /* A plain hint, never over something that another thread mapped here in between. */
++    if (mmap( host, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0 ) != host)
++        ERR( "address %p of the driver is taken\n", host );
++    memory->vm_map = low;
++    memory->host_map = host;
++    return TRUE;
+ }
++
++static void move_mapping_back( struct device_memory *memory )
++{
++    SIZE_T size = moved_size( memory ), alloc_size = 0;
++
++    if (mremap( memory->vm_map, size, size, MREMAP_MAYMOVE | MREMAP_FIXED, memory->host_map ) == MAP_FAILED)
++        ERR( "cannot move mapping %p back to %p, errno %d\n", memory->vm_map, memory->host_map, errno );
++    mmap( memory->vm_map, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0 );
++    NtFreeVirtualMemory( GetCurrentProcess(), &memory->vm_map, &alloc_size, MEM_RELEASE );
++    memory->vm_map = memory->host_map = NULL;
++}
++#else
++static BOOL move_mapping_low( struct device_memory *memory, void *host ) { return FALSE; }
++static void move_mapping_back( struct device_memory *memory ) { }
++#endif
+ 
+ static void win32u_vkFreeMemory( VkDevice client_device, VkDeviceMemory client_memory, const VkAllocationCallbacks *allocator )
+ {
+@@ -1088,6 +1144,8 @@
+     if (!client_memory) return;
+     memory = device_memory_from_handle( client_memory );
+ 
++    if (memory->host_map) move_mapping_back( memory );  /* freeing the memory unmaps it */
++
+     if (memory->vm_map && !physical_device->external_memory_align)
+     {
+         const VkMemoryUnmapInfoKHR info =
+@@ -1227,8 +1285,21 @@
+ #ifdef _WIN64
+     if (NtCurrentTeb()->WowTebOffset && res == VK_SUCCESS && (UINT_PTR)*data >> 32)
+     {
+-        FIXME( "returned mapping %p does not fit 32-bit pointer\n", *data );
++        void *host;
++
++        /* Whole pages have to move, so the driver maps all of the memory. */
+         device->p_vkUnmapMemory( device->host.device, memory->obj.host.device_memory );
++        if (!map_info->pNext && !device->p_vkMapMemory( device->host.device, memory->obj.host.device_memory, 0, VK_WHOLE_SIZE, 0, &host ))
++        {
++            if (move_mapping_low( memory, host ))
++            {
++                *data = (char *)memory->vm_map + map_info->offset;
++                TRACE( "moved mapping %p to %p\n", host, memory->vm_map );
++                return VK_SUCCESS;
++            }
++            device->p_vkUnmapMemory( device->host.device, memory->obj.host.device_memory );
++        }
++        FIXME( "returned mapping %p does not fit 32-bit pointer\n", *data );
+         *data = NULL;
+         res = VK_ERROR_OUT_OF_HOST_MEMORY;
+     }
+@@ -1261,6 +1332,7 @@
+     VkResult res;
+ 
+     if (memory->vm_map && physical_device->external_memory_align) return VK_SUCCESS;
++    if (memory->host_map) move_mapping_back( memory );
+ 
+     if (!device->p_vkUnmapMemory2KHR)
+     {

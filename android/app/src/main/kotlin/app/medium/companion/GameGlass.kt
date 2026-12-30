@@ -58,6 +58,8 @@ class GameGlass(private val host: GameHost, private val name: String, private va
     /** What the wait says; null once the game draws. */
     var waiting by mutableStateOf<String?>(t("Starting Windows", "Windows startet"))
     var trouble by mutableStateOf<String?>(null)
+    /** Set when Medium did not even try, because the same start failed before: the player may insist. */
+    var insist by mutableStateOf<Runnable?>(null)
     /** What went wrong, for the developer. Sent with a yes given before; without one a button beside the message shows it first. */
     private var draft by mutableStateOf<Draft?>(null); private var reads by mutableStateOf(false); private var telling by mutableStateOf(false)
     private fun errors() = Reports.errors(Reports.tail(java.io.File(activity.filesDir, "wine.log")) + "\n" + Windows.errors12(activity))
@@ -107,10 +109,11 @@ class GameGlass(private val host: GameHost, private val name: String, private va
             Words(name, 34.sp, 700, lines = 1, center = true)
             Spacer(Modifier.height(10.dp))
             var last by remember { mutableStateOf("") }; (trouble ?: waiting)?.let { last = it }
-            Words(last, 15.sp, color = Quiet, center = true, lines = 3)
+            Words(last, 15.sp, color = Quiet, center = true, lines = 5)   // a refused driver: what, a list that may need two lines, and that trying again is no use
             Spacer(Modifier.height(26.dp))
             if (trouble != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Second(t("Back to Medium", "Zurück zu Medium"), "chevron.left") { host.end() }
+                insist?.let { go -> Second(t("Try anyway", "Trotzdem versuchen")) { insist = null; trouble = null; waiting = t("Starting Windows", "Windows startet"); go.run() } }
                 if (draft != null) Second(t("Send a report …", "Bericht senden …")) { reads = true }
             }
             else { if (touch.fresh) { How(); Spacer(Modifier.height(30.dp)) }; if (!still) {

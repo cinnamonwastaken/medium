@@ -7,6 +7,11 @@ Written by `ci/changelog.py` from `changelog.json`. The Android app counts its v
 - **The question about reports works again**: Seeing the introduction again, “Allow All” and “Don't Allow” did nothing. Now both keep your answer at once and lead on.
 - **Less memory** (Mac): In the same walk through Medium it now ends at 198 MB instead of 345. Pictures are held once instead of twice, and letters that turn no longer pile up.
 - **Less memory** (Windows): With 120 games it was 537 MB instead of 804 in our test. Only pictures near what you see are kept, and minimized Medium lets go of the large ones.
+- **32-bit games start on more phones** (Android): Phones with a Qualcomm chip could not run 32-bit DirectX games at all. Now they can.
+- **DirectX on older drivers** (Android): Medium brings a second translation for phones whose graphics driver is too old for the first, such as the Adreno 810. DirectX 9 games that stayed black are drawn again.
+- **Settings for each game** (Android): Resolution, frame limit, processor, DirectX and start options, set for one game at a time.
+- **Settings on one screen** (Android): Accounts, space and hours played at a glance. The search finds every option.
+- **Windows repairs itself** (Android): If the phone lost its power at a bad moment, Windows never started again. Now Medium repairs it and your saves stay.
 
 ## 1.17.2 (2026-12-30)
 

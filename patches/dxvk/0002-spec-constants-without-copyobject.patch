@@ -1,0 +1,23 @@
+Qualcomm's compiler (Adreno 825, driver 800.78) refuses pipelines in which a specialization constant is copied with OpCopyObject: error -13, or a crash. Every shader
+of the fixed-function pipeline has one, so DirectX 9 games drew nothing. "x | x" is the same value and compiles. Not for upstream.
+
+diff --git a/src/dxvk/dxvk_shader_spirv.cpp b/src/dxvk/dxvk_shader_spirv.cpp
+index 3033b33..c2f3eaa 100644
+--- a/src/dxvk/dxvk_shader_spirv.cpp
++++ b/src/dxvk/dxvk_shader_spirv.cpp
+@@ -863,10 +863,14 @@ namespace dxvk {
+             code.beginInsertion(ins.offset());
+             code.erase(ins.length());
+ 
+-            code.putIns(spv::OpCopyObject, 4);
++            // Not OpCopyObject: Qualcomm's compiler (seen with 0800.78) refuses the
++            // pipeline or crashes on a copy of a spec constant. All members are
++            // integers, and x | x is x.
++            code.putIns(spv::OpBitwiseOr, 5);
+             code.putWord(type);
+             code.putWord(id);
+             code.putWord(specMembers.at(entry->second).second);
++            code.putWord(specMembers.at(entry->second).second);
+ 
+             iter = SpirvInstructionIterator(code.data(), code.endInsertion(), code.dwords());
+             continue;

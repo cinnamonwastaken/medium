@@ -33,56 +33,100 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** One row of the settings, and other words somebody may look for it with. */
+/** One row of the settings, and other words somebody may look for it with: both languages, for people who know the other name. */
 private class Point(val icon: String, val title: String, val text: String = "", val value: String = "", val on: Boolean? = null, val end: String? = "chevron.right", val also: String = "", val act: () -> Unit)
+@Composable private fun Rows(all: List<Point>, before: (Point) -> Unit = {}) = Panel { for (e in all) key(e.icon) { Setting(e.icon, e.title, e.text, e.value, e.on, e.end) { before(e); e.act() } } }
 
+/** Whether a row answers what was typed: every word of it, somewhere, with or without its accents. */
+internal fun answers(typed: String, vararg row: String): Boolean {
+    fun plain(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").replace("ß", "ss")
+    val all = plain(row.joinToString(" ")); return plain(typed).split(" ").filter { it.isNotEmpty() }.all { it in all }
+}
+
+private fun account() = if (!Me.signedIn) Point("person", t("Sign in with Steam", "Mit Steam anmelden"), t("Your library, friends and downloads", "Deine Bibliothek, Freunde und Downloads"), also = "account konto login sign in anmelden") { Nav.signing = true }
+    else Point("person", Me.name ?: "Steam", if (Me.ended) t("Steam ended the sign-in", "Steam hat die Anmeldung beendet") else t("Signed in to Steam · ${Me.games.size} games", "Bei Steam angemeldet · ${Me.games.size} Spiele"), also = "steam account konto sign out abmelden") { if (Me.ended) Nav.signing = true else Nav.leaving = "steam" }
+private fun computer() = Link.home.let { home ->
+    if (home == null) Point("display", t("Connect a computer", "Computer verbinden"), t("Start its games from here, or bring them over", "Seine Spiele starten oder herüberholen"), also = "mac pc windows pair koppeln code connect verbinden") { Nav.connecting = true }
+    else Point(if (home.platform == "windows") "display" else "macwindow", home.name, if (Link.state == Link.State.Connected) t("Connected", "Verbunden") else t("Not reachable right now", "Gerade nicht erreichbar"), also = "computer mac pc disconnect trennen") { Nav.leaving = "home" }
+}
+private fun taste() = Point("heart", t("Your taste", "Dein Geschmack"), Nav.taste.genres.map { TasteWords.title(it) }.take(3).joinToString(", "), also = "genre taste geschmack for you für dich recommendations empfehlungen shop") { Nav.tasting = true }
+private fun looks() = listOf(
+    Point("arrow.clockwise", t("Discs turn", "Discs drehen sich"), on = Nav.discs, also = "animation bewegung motion battery akku disc") { Nav.discs = !Nav.discs; Keep.discs = Nav.discs },
+    Point("dice", t("Shake to pick a game", "Schütteln wählt ein Spiel"), t("On Home, instead of the dice", "Auf Home, statt des Würfels"), on = Nav.shakes, also = "random zufall shake schütteln") { Nav.shakes = !Nav.shakes; Keep.shakes = Nav.shakes },
+    Point("gamecontroller", t("Controller buttons tick", "Controller-Tasten ticken"), on = Nav.buzz, also = "vibration haptic haptik") { Nav.buzz = !Nav.buzz; Keep.buzz = Nav.buzz })
+private fun updates() = listOf(
+    if (Update.found == null) Point("arrow.down.circle", t("Look for an update", "Nach Updates suchen"), Update.say ?: "", if (Update.looking) t("Looking …", "Suche …") else "", end = null, also = "version update aktualisieren") { Update.ask(true) }
+    else Point("arrow.down.circle", t("Update to ${Update.found?.version}", "Auf ${Update.found?.version} aktualisieren"), t("Ready to install", "Bereit zum Installieren"), also = "version update") { Update.open() },
+    Point("info.circle", t("Tell me about updates", "Bei Updates Bescheid sagen"), t("You decide whether to install", "Ob du installierst, entscheidest du"), on = Update.on, also = "notification mitteilung automatic automatisch") { Update.looks(!Update.on) })
+private fun about() = listOf(
+    Point("person.2", t("Medium on Discord", "Medium auf Discord"), end = "arrow.up.forward", also = "chat community help hilfe") { web("https://discord.gg/5yNquwsZMH") },
+    Point("sparkles", t("How Medium is made", "Wie Medium entsteht"), also = "ai ki claude letter brief") { Nav.letter = true },
+    Point("doc.text", t("Thanks and licences", "Dank und Lizenzen"), also = "open source credits licenses thanks") { Nav.licences = true })
+private fun write() = Point("flag", t("Write to the developer", "Dem Entwickler schreiben"), also = "feedback report melden bug fehler idea idee praise lob problem help hilfe") { Nav.telling = true }
+private fun reports() = Point("checkmark.shield", t("Error reports", "Fehlerberichte"), value = Reports.Group.entries.count { it.isOn(Reports.said.kinds) }.let { n -> if (n == 0) t("Off", "Aus") else if (n == Reports.Group.entries.size) t("On", "An") else t("Some", "Teilweise") }, also = "privacy datenschutz sentry data daten crash absturz recording aufnahme") { Nav.reports = true }
+
+/** The settings on one screen: who is connected, what lies here and was played, then the rest. What belongs together has a page of its own (`LookPage`, `AboutPage`); the search shows every row at once, wherever it stands. */
 @Composable fun SettingsPage() {
-    var word by remember { mutableStateOf("") }; val flip = saleAlerts(); val home = Link.home
+    var word by remember { mutableStateOf("") }; val flip = saleAlerts(); val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val games = remember(Shelf.games, Here.games, Me.games) { Here.all() }
-    val groups = listOf(
-        "" to listOf(
-            if (!Me.signedIn) Point("person", t("Sign in with Steam", "Mit Steam anmelden"), t("Your library, friends and downloads", "Deine Bibliothek, Freunde und Downloads"), also = "account konto login") { Nav.signing = true }
-            else Point("person", Me.name ?: "Steam", if (Me.ended) t("Steam ended the sign-in", "Steam hat die Anmeldung beendet") else t("Signed in to Steam · ${Me.games.size} games", "Bei Steam angemeldet · ${Me.games.size} Spiele"), also = "steam account konto sign out abmelden") { if (Me.ended) Nav.signing = true else Nav.leaving = "steam" },
-            if (home == null) Point("display", t("Connect a computer", "Computer verbinden"), t("Start its games from here, or bring them over", "Seine Spiele von hier starten oder herüberholen"), also = "mac pc windows pair koppeln code") { Nav.connecting = true }
-            else Point(if (home.platform == "windows") "display" else "macwindow", home.name, if (Link.state == Link.State.Connected) t("Connected", "Verbunden") else t("Not reachable right now", "Gerade nicht erreichbar"), also = "computer mac pc disconnect trennen") { Nav.leaving = "home" }),
-        t("Games", "Spiele") to listOfNotNull(
-            Point("iphone.gen3.radiowaves.left.and.right", t("On this phone", "Auf diesem Handy"), value = if (Here.games.isEmpty()) t("No games yet", "Noch keine") else Here.size(Here.games.sumOf { it.bytes }), also = "storage speicher space platz folder ordner") { Nav.sub = "storage" },
-            if (games.any { it.min > 0 }) Point("clock", t("Your games in numbers", "Deine Spiele in Zahlen"), also = "statistics statistik hours stunden") { Nav.sub = "numbers" } else null,
-            Point("dice", t("Shake to pick a game", "Schütteln wählt ein Spiel"), t("On Home, instead of the dice", "Auf Home, statt des Würfels"), on = Nav.shakes, also = "random zufall") { Nav.shakes = !Nav.shakes; Keep.shakes = Nav.shakes }),
-        "Shop" to listOf(
-            Point("heart", t("Your taste", "Dein Geschmack"), if (Nav.taste.empty) t("For games picked for you", "Für Spiele, die zu dir passen") else Nav.taste.genres.map { TasteWords.title(it) }.take(3).joinToString(", "), also = "genre for you für dich") { Nav.tasting = true },
-            Point("tag", t("Sale alerts", "Angebote melden"), t("When a game you wish for gets cheaper", "Wenn ein Wunsch günstiger wird"), on = Nav.sales, also = "wishlist wunschliste notification mitteilung price preis") { flip() }),
-        t("Look and feel", "Aussehen und Gefühl") to listOf(
-            Point("arrow.clockwise", t("Discs turn", "Discs drehen sich"), on = Nav.discs, also = "animation bewegung motion battery akku") { Nav.discs = !Nav.discs; Keep.discs = Nav.discs },
-            Point("gamecontroller", t("Controller buttons tick", "Controller-Tasten ticken"), on = Nav.buzz, also = "vibration haptic haptik") { Nav.buzz = !Nav.buzz; Keep.buzz = Nav.buzz }),
-        "Medium" to listOf(
-            if (Update.found == null) Point("arrow.down.circle", t("Look for an update", "Nach Updates suchen"), Update.say ?: "", if (Update.looking) t("Looking …", "Suche …") else Update.version, end = null, also = "version aktualisieren") { Update.ask(true) }
-            else Point("arrow.down.circle", t("Update to ${Update.found?.version}", "Auf ${Update.found?.version} aktualisieren"), t("Ready to install", "Bereit zum Installieren"), also = "version") { Update.open() },
-            Point("info.circle", t("Tell me about updates", "Bei Updates Bescheid sagen"), t("You decide whether to install", "Ob du installierst, entscheidest du"), on = Update.on) { Update.looks(!Update.on) }),
-        t("Help and privacy", "Hilfe und Datenschutz") to listOf(
-            Point("flag", t("Write to the developer", "Dem Entwickler schreiben"), t("Ideas, praise and problems", "Ideen, Lob und Probleme"), also = "feedback report melden bug fehler") { Nav.telling = true },
-            Point("person.2", t("Medium on Discord", "Medium auf Discord"), end = "arrow.up.forward", also = "chat community") { web("https://discord.gg/5yNquwsZMH") },
-            Point("checkmark.shield", t("Error reports", "Fehlerberichte"), value = Reports.Group.entries.count { it.isOn(Reports.said.kinds) }.let { n -> if (n == 0) t("Off", "Aus") else if (n == Reports.Group.entries.size) t("On", "An") else t("Some", "Teilweise") }, also = "privacy datenschutz sentry data daten") { Nav.reports = true },
-            Point("sparkles", t("How Medium is made", "Wie Medium entsteht"), also = "ai ki letter brief") { Nav.letter = true },
-            Point("doc.text", t("Thanks and licences", "Dank und Lizenzen"), also = "open source credits") { Nav.licences = true }))
-    val parts = word.trim().lowercase().split(" ").filter { it.isNotEmpty() }
-    val shown = groups.map { (name, all) -> name to if (parts.isEmpty()) all else all.filter { e -> parts.all { "$name ${e.title} ${e.text} ${e.also}".lowercase().contains(it) } } }.filter { it.second.isNotEmpty() }
-    Page2(t("Settings", "Einstellungen"), { Nav.settings = false }) {
+    val hours = games.sumOf { it.min } / 60; val size = Here.games.sumOf { it.bytes }
+    val sales = Point("tag", t("Sale alerts", "Angebote melden"), t("When a game you wish for gets cheaper", "Wenn ein Wunsch günstiger wird"), on = Nav.sales, also = "wishlist wunschliste notification mitteilung price preis shop sale") { flip() }
+    // Back empties the search first. What lies above this page has its own way back.
+    androidx.activity.compose.BackHandler(word.isNotEmpty() && Nav.sub == null && !Nav.tasting && !Nav.licences && Nav.page == null) { word = "" }
+    Page2(t("Settings", "Einstellungen"), { Nav.settings = false }, 14.dp) {
         Field(word, t("Search settings", "Einstellungen durchsuchen"), Modifier) { word = it }
-        for ((name, all) in shown) key(name) { Panel(name.ifEmpty { null }) { for (e in all) Setting(e.icon, e.title, e.text, e.value, e.on, e.end, e.act) } }
-        if (shown.isEmpty()) Words(t("Nothing found.", "Nichts gefunden."), 15.sp, color = Quiet, center = true, modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp))
-        val taps = remember { Taps() }
-        if (parts.isEmpty()) Words("Medium ${Update.version}", 13.sp, color = Quiet, center = true, modifier = Modifier.fillMaxWidth().pointerInput(Unit) { detectTapGestures { if (taps.tap(android.os.SystemClock.uptimeMillis())) Nav.disc = true } }.padding(vertical = 8.dp))
+        if (word.isBlank()) {
+            Rows(listOf(account(), computer()))
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), Arrangement.spacedBy(14.dp)) {
+                Tile("iphone.gen3.radiowaves.left.and.right", if (size == 0L) t("Empty", "Leer") else Here.size(size), t("On this phone", "Auf diesem Handy"), Here.games.maxByOrNull { it.bytes }?.app) { Nav.sub = "storage" }
+                if (hours > 0) Tile("clock", "%,d".format(hours), t("Hours played", "Stunden gespielt"), games.maxByOrNull { it.min }?.app) { Nav.sub = "numbers" }
+            }
+            Rows(listOf(Point("slider.horizontal.3", t("Look and feel", "Aussehen und Gefühl")) { Nav.sub = "look" }, taste(), sales))
+            Rows(listOf(write(), reports(), Point("info.circle", t("About Medium", "Über Medium"), if (Update.found != null) t("Update to ${Update.found?.version}", "Auf ${Update.found?.version} aktualisieren") else "", if (Update.found != null) "" else Update.version) { Nav.sub = "about" }))
+        } else {
+            val found = listOf(
+                t("Accounts", "Konten") to listOf(account(), computer()),
+                t("Games", "Spiele") to listOfNotNull(
+                    Point("iphone.gen3.radiowaves.left.and.right", t("On this phone", "Auf diesem Handy"), value = if (size == 0L) t("Empty", "Leer") else Here.size(size), also = "storage speicher space platz") { Nav.sub = "storage" },
+                    if (hours > 0) Point("clock", t("Your games in numbers", "Deine Spiele in Zahlen"), also = "statistics statistik hours stunden played gespielt") { Nav.sub = "numbers" } else null,
+                    Point("folder.badge.plus", t("Add a game's folder", "Ordner eines Spiels hinzufügen"), also = "folder import importieren storage speicher") { Nav.sub = "storage" }),
+                "Shop" to listOf(taste(), sales), t("Look and feel", "Aussehen und Gefühl") to looks(), t("Help and privacy", "Hilfe und Datenschutz") to listOf(write(), reports()), t("About Medium", "Über Medium") to updates() + about()
+            ).map { (name, all) -> name to all.filter { answers(word, name, it.title, it.text, it.also) } }.filter { it.second.isNotEmpty() }
+            for ((name, all) in found) key(name) { Column(Modifier.padding(top = 8.dp)) { Title(name); Rows(all) { if (it.on == null) focus.clearFocus() } } }
+            if (found.isEmpty()) Words(t("Nothing found.", "Nichts gefunden."), 15.sp, color = Quiet, center = true, modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp))
+        }
     }
 }
 
-/** A page that lies over the places: back, its name, and panels below each other. The bar stays while the rest goes by below it. */
-@Composable fun Page2(title: String, back: () -> Unit, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().statusBarsPadding()) {
-    Top(title, back)
-    Column(Modifier.fillMaxSize().soft().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 30.dp), Arrangement.spacedBy(24.dp), content = content)
+/** How Medium moves and feels. The disc shows at once what the first switch does. */
+@Composable fun LookPage() = Page2(t("Look and feel", "Aussehen und Gefühl"), { Nav.sub = null }) {
+    Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), Alignment.Center) { Disc(Nav.art, 208.dp, Nav.discs) }
+    Rows(looks())
 }
 
-@Composable fun Top(title: String, back: () -> Unit) = Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Round("chevron.left", t("Back", "Zurück"), act = back); Words(title, 25.sp, 700, lines = 1) }
+/** Medium itself: which version, what is new, how it is made and whom it stands on. */
+@Composable fun AboutPage() = Page2(t("About Medium", "Über Medium"), { Nav.sub = null }) {
+    val taps = remember { Taps() }
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 4.dp), Arrangement.spacedBy(6.dp), Alignment.CenterHorizontally) {
+        Icon("mark.medium", 76.dp)
+        Words("Medium ${Update.version}", 17.sp, 600, center = true, modifier = Modifier.pointerInput(Unit) { detectTapGestures { if (taps.tap(android.os.SystemClock.uptimeMillis())) Nav.disc = true } }.padding(horizontal = 24.dp, vertical = 12.dp))
+    }
+    Rows(updates())
+    Rows(about())
+}
+
+/** Pages stay readable on a wide screen: no line goes from one edge to the other. */
+val Widest = 640.dp
+
+/** A page that lies over the places: back, its name, and panels below each other. The bar stays while the rest goes by below it. */
+@Composable fun Page2(title: String, back: () -> Unit, gap: androidx.compose.ui.unit.Dp = 24.dp, content: @Composable ColumnScope.() -> Unit) = Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box(Modifier.widthIn(max = Widest)) { Top(title, back) }
+    Column(Modifier.fillMaxSize().soft().verticalScroll(rememberScrollState()).imePadding().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.widthIn(max = Widest).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 30.dp), Arrangement.spacedBy(gap), content = content)
+    }
+}
+
+@Composable fun Top(title: String, back: () -> Unit) = Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 12.dp, bottom = 6.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) { Round("chevron.left", t("Back", "Zurück"), 48.dp, act = back); Words(title, 25.sp, 700, lines = 1) }
 
 /** What lies on this phone, and how much room it takes. */
 @Composable fun StoragePage() = Page2(t("On this phone", "Auf diesem Handy"), { Nav.sub = null }) {

@@ -37,13 +37,16 @@ object Windows {
         }
         games(c).mkdirs()
         val ready = File(home(c), ".medium"); val version = "1 ${want ?: "dev"}"
+        // A phone that lost its power in the middle of writing leaves empty registry files, and Windows never started again with them.
+        // Only the empty ones go; Windows writes them anew, and everything in its folders, saves above all, stays.
+        val torn = torn(home(c)); if (torn.isNotEmpty()) { for (f in torn) f.delete(); ready.delete() }
         if (runCatching { ready.readText() }.getOrNull() == version) return
         say(t("Setting up Windows, only once", "Windows wird eingerichtet, nur einmal"))
         val stamp = File(home(c), ".update-timestamp"); val booted = File(home(c), ".booted")
         val dirs = listOf("system32", "syswow64").map { File(home(c), "drive_c/windows/$it") }
         // Files a game's own installer put there: real ones, not links to the engine.
         var foreign = emptySet<String>()
-        if (!booted.exists() && !ready.exists()) {
+        if (!booted.exists() && !ready.exists() && torn.isEmpty()) {
             // A first setup that was cut short looks complete but is not. Nothing has been played there yet.
             home(c).deleteRecursively(); home(c).mkdirs()
             run(c, env, "wineboot.exe", "--init"); booted.writeText("1")
@@ -60,6 +63,8 @@ object Windows {
         val reg = File(home(c), "user.reg"); if (!reg.readText().contains("[Software\\\\Wine\\\\WineDbg]")) reg.appendText("\n[Software\\\\Wine\\\\WineDbg]\n\"ShowCrashDialog\"=dword:00000000\n")
         ready.writeText(version)
     }
+
+    internal fun torn(home: File) = listOf("system.reg", "user.reg", "userdef.reg").map { File(home, it) }.filter { it.isFile && it.length() == 0L }
 
     /** Runs a Windows program without a window and waits until Windows has settled. */
     private fun run(c: Context, env: Map<String, String>, vararg what: String) {

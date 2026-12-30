@@ -176,13 +176,16 @@ object Reports {
     /** The user has read it and pressed Send: it goes out also when everything else is off. */
     fun send(d: Draft, hand: Boolean = false) {
         if (trial) return
-        Thread { synchronized(this) {
+        last = Thread { synchronized(this) {
             val off = !Sentry.isEnabled(); if (off) { if (!hand) return@Thread; begin(emptySet()) }
             byHand = hand
             Sentry.captureEvent(event(d)); if (off || hand) Sentry.flush(8000)
             byHand = false; if (off) Sentry.close()
-        } }.start()
+        } }.apply { start() }
     }
+    @Volatile private var last: Thread? = null
+    /** Before Medium ends its own process: a report that was just written gets two seconds to leave. What is not gone by then lies on the phone and goes the next time. */
+    fun settle() { runCatching { last?.join(1000); if (Sentry.isEnabled()) Sentry.flush(1000) } }
     internal fun event(d: Draft) = SentryEvent().apply {
         message = Message().apply { message = d.what }; level = SentryLevel.ERROR; fingerprints = d.group
         d.tags.forEach { (k, v) -> setTag(k, v) }; contexts.put("medium", d.more)

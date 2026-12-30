@@ -41,6 +41,66 @@
      ],
      "phone": false,
      "only": "windows"
+    },
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "32-bit games start on more phones",
+      "Phones with a Qualcomm chip could not run 32-bit DirectX games at all. Now they can."
+     ],
+     "de": [
+      "32-Bit-Spiele starten auf mehr Handys",
+      "Auf Handys mit Qualcomm-Chip lief kein einziges 32-Bit-Spiel mit DirectX. Jetzt geht es."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "cube",
+     "en": [
+      "DirectX on older drivers",
+      "Medium brings a second translation for phones whose graphics driver is too old for the first, such as the Adreno 810. DirectX 9 games that stayed black are drawn again."
+     ],
+     "de": [
+      "DirectX auf älteren Treibern",
+      "Für Handys, deren Grafiktreiber für die erste Übersetzung zu alt ist, etwa Adreno 810, bringt Medium eine zweite mit. DirectX-9-Spiele, die schwarz blieben, haben wieder ein Bild."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "slider.horizontal.3",
+     "en": [
+      "Settings for each game",
+      "Resolution, frame limit, processor, DirectX and start options, set for one game at a time."
+     ],
+     "de": [
+      "Einstellungen für jedes Spiel",
+      "Auflösung, Bildrate, Prozessor, DirectX und Startoptionen, für jedes Spiel einzeln."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "gearshape",
+     "en": [
+      "Settings on one screen",
+      "Accounts, space and hours played at a glance. The search finds every option."
+     ],
+     "de": [
+      "Einstellungen auf einen Blick",
+      "Konten, Speicherplatz und gespielte Stunden auf einer Seite. Die Suche findet jede Option."
+     ],
+     "only": "android"
+    },
+    {
+     "icon": "wand.and.stars",
+     "en": [
+      "Windows repairs itself",
+      "If the phone lost its power at a bad moment, Windows never started again. Now Medium repairs it and your saves stay."
+     ],
+     "de": [
+      "Windows repariert sich selbst",
+      "Ging das Handy im falschen Moment aus, startete Windows nie wieder. Jetzt repariert Medium es, und deine Spielstände bleiben."
+     ],
+     "only": "android"
     }
    ]
   },

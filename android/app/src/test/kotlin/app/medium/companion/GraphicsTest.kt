@@ -31,5 +31,7 @@ class GraphicsTest {
         val two = Graphics.noted(Graphics.noted(n, "phone1 engine1", "b", "B"), "phone1 engine1", "g:\\1\\Game.exe []", "New")
         assertEquals(3, two.lines().size); assertEquals("New", Graphics.known(two, "phone1 engine1", "g:\\1\\Game.exe []")); assertEquals("B", Graphics.known(two, "phone1 engine1", "b"))
         assertEquals(2, Graphics.noted(two, "phone1 engine2", "c", "C").lines().size)
+        // "Try anyway" forgets this one start and leaves the others.
+        val less = Graphics.without(two, "g:\\1\\Game.exe []"); assertNull(Graphics.known(less, "phone1 engine1", "g:\\1\\Game.exe []")); assertEquals("B", Graphics.known(less, "phone1 engine1", "b"))
     }
 }
