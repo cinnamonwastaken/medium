@@ -26,7 +26,8 @@ Medium has no server, no account of its own, no statistics, and sends [reports t
   The link leads to a small page on GitHub. The gift stands behind the `#`, a part browsers do not send: GitHub sees that somebody opens the page, not what is in it. The page has no cookies, loads nothing from elsewhere and hands the link on to Medium.
 - Your own pictures for stickers stay on this computer, as small copies made anew (without the place or time a photo carries). They do not go along with gifts.
 - The look for updates can be switched off: Settings → General.
-- Play time, taste answers, collections and the settings of Medium Mini stay on the Mac, in `~/Library/Application Support/Medium`.
+- Play time, taste answers, collections, your marks (Playing, Finished, Later) and the settings of Medium Mini stay on the Mac, in `~/Library/Application Support/Medium`.
+- Pictures you take of a game lie in your Pictures folder, under `Medium`. Only the game is in them, and they go nowhere.
 - Signing out of Steam also removes the list of your games and a saved Web API key.
 - Wine, DXMT and the Linux VM are downloaded from their makers' pages when you install them.
 - Steam's data is shown as it comes, without any warranty. Nothing is passed on or sold.
@@ -83,7 +84,7 @@ The app talks to four places: your own Medium in the local network, Steam, Cheap
 - **Windows games on the phone** lie in the app's own folder, where other apps cannot read them. With "Put on this phone" the phone asks your computer for that
   one game's folder, encrypted like everything else; Medium hands out nothing outside of it. A game itself may use the internet, as on any computer. Deleting the
   app deletes the games and their saves.
-- **Your taste and your collections** (from 0.8.0 on) stay on the phone. For "For you" the app asks Steam for popular games with the kinds you like, such as "Puzzle"; Steam sees these words and your IP address, not that they are your answers.
+- **Your taste, your collections** (from 0.8.0 on) **and your marks** (from 0.17.0 on) stay on the phone. For "For you" the app asks Steam for popular games with the kinds you like, such as "Puzzle"; Steam sees these words and your IP address, not that they are your answers.
 - **Controllers** are read by the app itself; nothing about them leaves the phone.
 - The pairing key lies in Android's Keystore; on the Mac in a file only your user can read, on Windows encrypted by Windows. "Disconnect" on the phone and
   "Remove" in Medium delete it.

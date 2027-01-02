@@ -17,7 +17,7 @@ PHONE = {   # the Android app has a number of its own: which came with which rel
     '1.0.3': ('0.3.0', [('The first Medium for Android', 'Start games on your computer from the sofa, use the phone as a controller, look at library, shop, wishlist and friends, and play Windows games on the phone itself.')]),
     '1.0.4': ('0.5.1', [('Your own games on the phone', 'Sign in to Steam and download your games onto it. Games that need a running Steam do not start there.'), ('Updates inside Medium', 'Medium looks for new versions itself and installs them when you say so.')]),
     '1.2.0': ('0.6.0', [('DirectX 12', 'Built in through vkd3d-proton.')]),
-    '1.4.0': ('0.7.0', None), '1.9.0': ('0.8.0', ('Report a problem', 'A clearer question', 'On the phone:')), '1.11.0': ('0.9.0', None), '1.12.0': ('0.10.0', None), '1.14.0': ('0.11.0', None), '1.15.1': ('0.13.0', ('Choose how you play', 'Reports say more', 'Screen recordings')), '1.17.1': ('0.14.0', None), '1.17.3': ('0.16.0', ('Videos in games', 'Controllers in more games', 'A mouse you can see', 'Black windows'))}
+    '1.4.0': ('0.7.0', None), '1.9.0': ('0.8.0', ('Report a problem', 'A clearer question', 'On the phone:')), '1.11.0': ('0.9.0', None), '1.12.0': ('0.10.0', None), '1.14.0': ('0.11.0', None), '1.15.1': ('0.13.0', ('Choose how you play', 'Reports say more', 'Screen recordings')), '1.17.1': ('0.14.0', None), '1.17.3': ('0.16.0', ('Videos in games', 'Controllers in more games', 'A mouse you can see', 'Black windows')), '1.18.0': ('0.17.0', None)}
 
 def items(v, where):
     out = [i for i in v['items'] if i.get('only', where) == where]

@@ -1,6 +1,6 @@
 # Status: tested, untested, missing
 
-← [Medium for Windows](../README.md) · as of 2026-12-30, version 1.17.3
+← [Medium for Windows](../README.md) · as of 2027-01-02, version 1.18.0
 
 > [!CAUTION]
 > **One real Windows PC so far** (Windows 11, GeForce RTX 3060 Ti, 1920 x 1080 at 74 Hz, 100 % scaling). The rest of
@@ -11,7 +11,7 @@
 ```mermaid
 flowchart TB
     subgraph OK["Tested"]
-        A["276 automatic tests"]
+        A["323 automatic tests"]
         B["every page as a picture,<br/>3 sizes, 2 languages"]
         C["exe starts in Wine,<br/>drawn by the processor"]
         D["finding Steam and GOG,<br/>encryption, starting<br/>and noticing a program"]
@@ -27,7 +27,7 @@ flowchart TB
 
 | What | How | Result |
 |---|---|---|
-| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection, updates, case designs | automatic tests with made-up files | 180 of 180 pass on the Mac (2026-12-26). On Windows only an earlier, smaller set of 104 ran |
+| Store files, joining the library, addresses, Steam's answers, controller presses, texts, suggestions, lowest price, age ratings, the phone's connection, updates, case designs | automatic tests with made-up files | 323 of 323 pass on the Mac (2027-01-02). On Windows only an earlier, smaller set of 104 ran |
 | Pairing a phone, its library, steering Medium with it | the Android app in an emulator, the Windows edition run on a Mac | works |
 | Every page, dialogs, Big Picture | pictures on the PC above at 760 × 560, 1280 × 800 and 1920 × 1080, German and English; each looked at | fine after fixes |
 | Every change of pages and the disc | slow motion, picture by picture | nothing blinks or jumps |
@@ -62,7 +62,7 @@ flowchart TB
 - [ ] Everything changed in 1.0.3 (below): seen in pictures and tests on a Mac only
 - [ ] Everything new in 1.0.4 (below): tests and pictures on a Mac only
 - [ ] Everything new in 1.1.0 (below): tests and pictures on a Mac only
-- [ ] Everything new in 1.2.0 to 1.17.3 (below): tests and pictures on a Mac only
+- [ ] Everything new in 1.2.0 to 1.18.0 (below): tests and pictures on a Mac only
 - [ ] `Medium-Setup.exe` on real Windows, and removing Medium through Windows' list of apps
 - [ ] Minecraft (from the Store and the old launcher) and HoYoPlay's games with the real launchers
 - [ ] The launchers new in 1.8.0 with the real programs: Riot, Battle.net, Ubisoft Connect, EA app, Rockstar, Xbox, Amazon, Roblox, Wargaming
@@ -135,6 +135,9 @@ and the first disc moved; now that happens while the opening's finished word sta
 | Own programs: a hidden one added again, the same one with other arguments, removing (1.17.2) | tests |
 | "Allow All" and "Don't Allow" when the introduction is watched again (1.17.3) | pressed in the running app on a Mac |
 | Less memory: pictures only near what is seen, 804 → 537 MB at rest with 120 games (1.17.3) | measured on a Mac, one scripted walk each; **not on a real Windows PC** |
+| Marks, card after playing, series, add-ons and demos, refund time, "fits your life", Almost Done, Second Chance (1.18.0) | tests with made-up answers; **not with a real account or on a real Windows PC** |
+| The library's bar with one menu for sorting and filtering (1.18.0) | pictures on a Mac |
+| Two errors from reports (1.18.0) | tests and code only, **not confirmed on a real Windows PC** |
 | Settings as calm panels, the shorter question about reports, the welcome (1.16.0) | tests, pictures on a Mac |
 | The installer's own window (1.16.0) | pictures on a Mac; **not on a real Windows PC** |
 | "Don't Allow" turns off every kind of report (1.16.0; speed stayed on before) | tests |
