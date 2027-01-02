@@ -27,6 +27,10 @@ public sealed class Library
         public List<Group> Collections { get; set; } = [];
         /// <summary>Programs that Windows starts only with administrator rights. Windows asks for them each time; Medium itself never has them.</summary>
         public List<string> Raised { get; set; } = [];
+        /// <summary>Where games stand for their player, by their id as the favourites have it. A word a newer Medium wrote stays.</summary>
+        public Dictionary<string, string> Stages { get; set; } = [];
+        /// <summary>"Never again" for the second chance.</summary>
+        public List<string> Unwanted { get; set; } = [];
     }
 
     public static Library Now { get; } = new();
@@ -87,6 +91,7 @@ public sealed class Library
         {
             taken = mine;
             owned = fresh;
+            RefundClock.Now.Saw(who ?? "", [.. fresh.Where(g => g.SteamId is not null).Select(g => g.SteamId!.Value)], DateTime.Now);
             Paths.Save(Paths.File("steam-owned.json"), owned);
             Rebuild();
         }
@@ -156,6 +161,17 @@ public sealed class Library
     public bool Has(int id) => had.Contains($"steam:{id}");
     internal static bool Below(string path, string folder) => path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
     public bool IsFavorite(Game g) => Mine.Favorites.Contains(g.Id);
+    /// <summary>null also for a word this Medium does not know.</summary>
+    public Stage? StageOf(Game g) => Mine.Stages.GetValueOrDefault(g.Id) is { } word ? Stages.Of(word) : null;
+    public void SetStage(Game g, Stage? s)
+    {
+        if (s is { } stage) { if (Mine.Stages.GetValueOrDefault(g.Id) == stage.Word()) return; Mine.Stages[g.Id] = stage.Word(); }
+        else if (!Mine.Stages.Remove(g.Id)) return;
+        SaveNotes(); Changed?.Invoke();
+    }
+    public void Unwant(Game g) { if (!Mine.Unwanted.Contains(g.Id)) { Mine.Unwanted.Add(g.Id); SaveNotes(); } }
+    /// <summary>The games of one stage, the ones played last first.</summary>
+    public List<Game> Staged(Stage s) => [.. Games.Where(g => StageOf(g) == s).OrderByDescending(g => g.LastPlayed ?? DateTime.MinValue).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
     public void Keep(string friend, bool on) { Mine.Friends.Remove(friend); if (on) Mine.Friends.Insert(0, friend); SaveNotes(); Changed?.Invoke(); }
     public bool IsWished(int id) => Mine.Wishes.Contains(id);
     public void Favorite(Game g) { if (!Mine.Favorites.Remove(g.Id)) Mine.Favorites.Insert(0, g.Id); SaveNotes(); Changed?.Invoke(); }
@@ -202,7 +218,7 @@ public sealed class Library
     public static void Forget(Notes n, string id)
     {
         n.Own.RemoveAll(o => o.Id == id);
-        n.Raised.Remove(id); n.Favorites.Remove(id); n.Hidden.Remove(id); n.Covers.Remove(id); n.Twins.Remove(id);   // play time stays: it was played
+        n.Raised.Remove(id); n.Stages.Remove(id); n.Unwanted.Remove(id); n.Favorites.Remove(id); n.Hidden.Remove(id); n.Covers.Remove(id); n.Twins.Remove(id);   // play time stays: it was played
         foreach (var c in n.Collections) c.Games.Remove(id);
     }
     public bool IsRaised(Game g) => Mine.Raised.Contains(g.Id);
@@ -276,6 +292,16 @@ public sealed class Library
     }
 }
 
+/// <summary>Where a game stands for its player. Nothing sets it by itself.</summary>
+public enum Stage { Playing, Finished, Later }
+public static class Stages
+{
+    public static string Word(this Stage s) => s.ToString().ToLowerInvariant();
+    public static Stage? Of(string word) => Enum.GetValues<Stage>().Where(s => s.Word() == word).Select(s => (Stage?)s).FirstOrDefault();
+    public static string Title(this Stage s) => s switch { Stage.Playing => Text.L("Spiele ich gerade", "Playing"), Stage.Finished => Text.L("Durchgespielt", "Finished"), _ => Text.L("Für später", "Later") };
+    public static string Icon(this Stage s) => s switch { Stage.Playing => "gamecontroller", Stage.Finished => "checkmark", _ => "clock" };
+}
+
 /// <summary>Starts games and notices when they end.</summary>
 public sealed partial class Launcher
 {
@@ -284,6 +310,8 @@ public sealed partial class Launcher
     /// <summary>Started, but not seen yet: the store's program may still be opening.</summary>
     public bool Starting { get; private set; }
     public event Action? Changed;
+    /// <summary>A game that was seen running has ended: when it was started, how long it ran, and its exit code where Windows tells one.</summary>
+    public event Action<Game, DateTime, TimeSpan, int?>? Ended;
     private Process? process;
     private DateTime launched;            // by the clock on the wall: only compared with when programs started
     private long began, looked, saved;    // milliseconds that no change of the clock moves
@@ -429,10 +457,12 @@ public sealed partial class Launcher
         Trail.Add(Starting ? Trail.Step.DidNotStart : Trail.Step.GameEnds);
         if (Starting) Reports.Problem(g.Store == Store.Own ? "A game did not start" : "The store did not start the game", g, null, code);
         else if (ran < 20_000 && code is { } c && c != 0) Reports.Problem("A game ended right away", g, null, c);
+        var seen_ = !Starting; var began_ = launched;
         process?.Dispose(); process = null;
         Running = null; Starting = false;
         Boost.End();
         Changed?.Invoke();
+        if (seen_) Ended?.Invoke(g, began_, TimeSpan.FromMilliseconds(ran), code);
         if (g.Store == Store.Steam) { await Task.Delay(4000, CancellationToken.None); await Library.Now.Refresh(); }   // Steam writes the time a little later
     }
 
@@ -526,10 +556,16 @@ public sealed partial class Launcher
     /// <summary>The launcher and the game it starts, which runs on a Java of its own in .minecraft or in the launcher's folder for Store programs.</summary>
     private static void Crafts(List<int> found, string? folder)
     {
-        var own = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), ".minecraft") + "\\";
-        const string kept = @"\Packages\Microsoft.4297127D64EC6_";
         foreach (var p in Process.GetProcesses())
-            using (p) if (Program(p.Id) is { } path && (folder is { Length: > 3 } && Library.Below(path, folder) || path.StartsWith(own, StringComparison.OrdinalIgnoreCase) || path.Contains(kept, StringComparison.OrdinalIgnoreCase))) found.Add(p.Id);
+            using (p) if (Program(p.Id) is { } path && Craft(path, folder)) found.Add(p.Id);
+    }
+    /// <summary>The Store shows its programs below WindowsApps and runs them from a folder for games on a drive of the user's choice, so their own names count too.</summary>
+    internal static bool Craft(string path, string? folder)
+    {
+        bool In(string part) => path.Contains(part, StringComparison.OrdinalIgnoreCase);
+        if (folder is { Length: > 3 } && Library.Below(path, folder) || In(@"\.minecraft\") || In(@"\Packages\Microsoft.4297127D64EC6_")) return true;
+        if (In(@"\Minecraft Launcher\") || In(@"\Minecraft for Windows\") || In(@"\Microsoft.4297127D64EC6_") || In(@"\Microsoft.MinecraftUWP_")) return true;
+        return path[(path.LastIndexOf('\\') + 1)..].ToLowerInvariant() is "minecraftlauncher.exe" or "minecraft.exe" or "minecraft.windows.exe";
     }
 
     private bool Fresh(Process p) { try { return p.StartTime >= launched; } catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; } }

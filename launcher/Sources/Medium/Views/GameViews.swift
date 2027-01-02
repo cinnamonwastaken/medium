@@ -66,6 +66,7 @@ private struct GamePage: View {
             HStack(spacing: 10) {   // one group: they never part when the window is small
             ArtCircleButton(title: game.favorite ? L("Aus Favoriten entfernen") : L("Zu Favoriten hinzufügen"),
                             systemImage: game.favorite ? "star.fill" : "star") { game.favorite.toggle() }
+            StageButton(entry: store.entry(game))
             CustomizeButton(entry: store.entry(game))
             if !store.family.isOn { ShareButton(entry: store.entry(game)) }
             if store.family.isOn {   // the age stands beside Play and needs the room
@@ -80,9 +81,15 @@ private struct GamePage: View {
             }
         } content: {
             status
+            if let id = steamID { RefundLine(appID: id) }
             if game.art.isEmpty, !store.family.isOn { CoverOffer(entry: store.entry(game)) }
             if let d = store.download(for: steamID) { DownloadCard(download: d, named: false).frame(maxWidth: 640) }
             AboutGame(appID: steamID, game: game, text: details?.shortDescription, facts: infoItems)
+            if let id = steamID {
+                ComfortPart(appID: id)
+                SeriesPart(appID: id)
+                AddOnsPart(appID: id, dlc: details?.dlc)
+            }
             if !game.isMacProgram { SmoothnessCard(game: game, sessions: store.sessions[game.id] ?? []) }
             if steamID == nil { SteamTwinPart(name: game.name, game: game) }
             if let media = details?.media { MediaGallery(media: media) }

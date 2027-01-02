@@ -238,11 +238,14 @@ struct LibrarySnapshot: Codable {
     var collections: [GameCollection] = []
     /// Favourites without an entry of their own (Marks.swift).
     var starred: Set<String>?
+    /// "playing", "finished", "later" by play key (Marks.swift). Words of a newer Medium stay as they are.
+    var stages: [String: String]?
     var skipped = 0
 
-    enum CodingKeys: String, CodingKey { case games, bottles, collections, starred }
+    enum CodingKeys: String, CodingKey { case games, bottles, collections, starred, stages }
 
-    init(games: [Game], bottles: [Bottle], collections: [GameCollection] = [], starred: Set<String> = []) {
+    init(games: [Game], bottles: [Bottle], collections: [GameCollection] = [], starred: Set<String> = [], stages: [String: String] = [:]) {
+        self.stages = stages.isEmpty ? nil : stages
         self.starred = starred.isEmpty ? nil : starred
         self.games = games
         self.bottles = bottles
@@ -259,6 +262,7 @@ struct LibrarySnapshot: Codable {
         bottles = b.compactMap(\.value)
         var lost = 0
         do { starred = try c.decodeIfPresent(Set<String>.self, forKey: .starred) } catch { starred = nil; lost = 1 }
+        do { stages = try c.decodeIfPresent([String: String].self, forKey: .stages) } catch { stages = nil; lost += 1 }
         skipped = lost + (g.count - games.count) + (b.count - bottles.count) + (k.count - collections.count)
     }
 }

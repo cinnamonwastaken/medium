@@ -21,7 +21,6 @@ struct TopBar: View {
             Spacer(minLength: 0)
             if away {
                 TopBarButton(title: L("Zurück"), symbol: "chevron.left", word: worded) { nav.back() }.transition(.opacity)
-                TopBarButton(title: L("Übersicht"), symbol: "house") { nav.home() }.transition(.opacity)
             }
             TopBarButton(title: L("Suchen"), symbol: "magnifyingglass") { nav.searching ? nav.closeSearch() : nav.search() }
             TopBarDownloads()

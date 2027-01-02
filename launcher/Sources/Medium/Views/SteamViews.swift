@@ -36,6 +36,7 @@ struct SteamDetailView: View {
             }
             HStack(spacing: 10) {   // one group: they never part when the window is small
                 FavoriteButton(entry: store.entry(app))
+                StageButton(entry: store.entry(app))
                 CustomizeButton(entry: store.entry(app))
                 if !store.family.isOn { ShareButton(entry: store.entry(app)); SteamLinksMenu(appID: app.appID) }
                 if installed != nil {
@@ -46,7 +47,11 @@ struct SteamDetailView: View {
             if let download { DownloadCard(download: download, named: false).frame(maxWidth: 640) }
             if store.usesVM, store.vm.phase.isBusy { VMStatusView(showActions: false) }
             if let note { PageText(note) }
+            RefundLine(appID: app.appID)
             AboutGame(appID: app.appID, text: details?.shortDescription, facts: facts)
+            ComfortPart(appID: app.appID)
+            SeriesPart(appID: app.appID)
+            AddOnsPart(appID: app.appID, dlc: details?.dlc)
             if let media = details?.media { MediaGallery(media: media) }
             NewsPart(appID: app.appID, lastPlayed: app.lastPlayed)
             if details?.hasWorkshop == true, !store.family.isOn { WorkshopPart(appID: app.appID, name: app.name) }
@@ -152,6 +157,7 @@ struct SteamSuggestionView: View {
                 if let p = item?.price, p.discount > 0 {
                     PriceText(tag: ShopTag(price: "", before: p.before, discount: p.discount, level: .unsure), size: 15)
                 }
+                if let demo = item?.facts.demos?.first, !store.family.isOn { DemoButton(demo: demo) }
                 BesidePlay(entry: entry)
                 WishButton(appID: id)
                 if !store.family.isOn { SteamLinksMenu(appID: id, dislike: { store.dislike(id); nav.back() }) }
@@ -162,6 +168,11 @@ struct SteamSuggestionView: View {
             }
             if let id = entry.appID, let p = item?.price { PricePart(appID: id, price: p) }
             AboutGame(appID: entry.appID, text: details?.shortDescription ?? item?.summary, facts: details?.facts ?? [])
+            if let id = entry.appID {
+                ComfortPart(appID: id)
+                SeriesPart(appID: id)
+                AddOnsPart(appID: id, dlc: details?.dlc)
+            }
             if let media = details?.media { MediaGallery(media: media) }
             if let id = entry.appID {
                 NewsPart(appID: id)

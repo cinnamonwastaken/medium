@@ -59,7 +59,7 @@ public static class SteamAccount
         Secrets.Write("steam-refresh", null);
         Secrets.Write("steam-access", null);
         Settings.Now.SteamId = Settings.Now.SteamAccount = "";
-        DropOwned(); WishPage.Forget(); FriendsPage.Forget(); ShopWeb.Forget();
+        DropOwned(); RefundClock.Now.Forget(); AlmostStore.Now.Forget(); WishPage.Forget(); FriendsPage.Forget(); ShopWeb.Forget();
         Settings.Save();
     }
 
@@ -199,7 +199,7 @@ public static class SteamAccount
     {
         if (User is not { } id) return null;
         return ParseOwned(await Asked("IPlayerService/GetOwnedGames", ("steamid", id),
-            ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json")).ConfigureAwait(false));
+            ("include_appinfo", "1"), ("include_played_free_games", "1"), ("skip_unvetted_apps", "0"), ("format", "json")).ConfigureAwait(false));
     }
     public static List<Game>? ParseOwned(JsonNode? root) => root.At("response", "games") is not JsonArray list ? null
         : [.. list.List().Where(g => g.At("appid").Int() > 0 && g.At("name").Str() is { Length: > 0 }).Select(g => new Game
@@ -274,17 +274,17 @@ public static class SteamAccount
     {
         var who = User;
         var level = Asked("IPlayerService/GetSteamLevel", ("steamid", id));
-        var games = await Asked("IPlayerService/GetOwnedGames", ("steamid", id), ("include_appinfo", "1"), ("include_played_free_games", "1"), ("format", "json")).ConfigureAwait(false);
+        var games = await Asked("IPlayerService/GetOwnedGames", ("steamid", id), ("include_appinfo", "1"), ("include_played_free_games", "1"), ("skip_unvetted_apps", "0"), ("format", "json")).ConfigureAwait(false);
         var up = await level.ConfigureAwait(false);
         return games is null || !SignedIn || User != who ? null : new((int?)up.At("response", "player_level").Int(), ParseGames(games));
     }
     public static List<Played>? ParseGames(JsonNode? root) => root.At("response", "games") is not JsonArray list ? null
         : [.. list.List().Where(g => g.At("appid").Int() > 0).Select(g => new Played((int)g.At("appid").Int()!, g.At("name").Str() ?? $"App {g.At("appid").Int()}", (int)(g.At("playtime_forever").Int() ?? 0), (int)(g.At("playtime_2weeks").Int() ?? 0)))
             .OrderByDescending(g => g.Minutes).ThenBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase)];
-    /// <summary>Games both have, the ones both spent time on first.</summary>
+    /// <summary>Games both can play, lent ones too, the ones both spent time on first.</summary>
     public static List<SharedGame> Shared(IEnumerable<Game> mine, IEnumerable<Played> theirs)
     {
-        var own = mine.Where(g => g is { Store: Store.Steam, Owned: true, Shared: false, SteamId: not null }).GroupBy(g => g.SteamId!.Value).ToDictionary(g => g.Key, g => g.First());
+        var own = mine.Where(g => g is { Store: Store.Steam, Owned: true, SteamId: not null }).GroupBy(g => g.SteamId!.Value).ToDictionary(g => g.Key, g => g.First());
         return [.. theirs.Where(t => own.ContainsKey(t.Id)).Select(t => new SharedGame(own[t.Id], own[t.Id].Minutes, t.Minutes)).OrderByDescending(g => Math.Min(g.Mine, g.Theirs)).ThenByDescending(g => (long)g.Mine + g.Theirs).ThenBy(g => g.Game.Name, StringComparer.CurrentCultureIgnoreCase)];
     }
 

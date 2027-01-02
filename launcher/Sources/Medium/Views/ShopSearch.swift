@@ -62,6 +62,27 @@ struct ShopHead: View {
                     tick(L("Was auf deinem Mac läuft"), $nav.shopQuery.runs)
                 }
             }
+            line(L("Sprache")) {
+                ChoiceChips(selection: $nav.shopQuery.comfort.tongue, choices: [(.off, L("Egal")), (.any, L("In meiner Sprache")), (.voices, L("Mit Sprachausgabe"))])
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 18) {
+                Text(L("Passt zu mir")).font(.ui(13.5, .medium)).foregroundStyle(QuietStyle()).frame(width: 92, alignment: .leading)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 22) { features }
+                    VStack(alignment: .leading, spacing: 10) { features }
+                }
+            }
+            if nav.shopQuery.comfort.isOn {
+                Text("Nur Spiele, bei denen Steam das angibt. Spiele ohne Angaben fehlen.").font(.ui(13)).foregroundStyle(QuietStyle())
+                    .padding(.leading, 110).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+    private var features: some View {
+        ForEach(Comfort.main, id: \.self) { f in
+            tick(f.title, Binding { nav.shopQuery.comfort.features.contains(f) } set: { on in
+                if on { nav.shopQuery.comfort.features.insert(f) } else { nav.shopQuery.comfort.features.remove(f) }
+            })
         }
     }
     private func line<V: View>(_ name: String, @ViewBuilder _ what: () -> V) -> some View {

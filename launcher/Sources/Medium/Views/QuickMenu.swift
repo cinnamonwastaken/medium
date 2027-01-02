@@ -8,7 +8,16 @@ import SwiftUI
 final class QuickMenu {
     static let shared = QuickMenu()
     private(set) var isOpen = false
+    /// "End" was pressed once: the next press ends the game.
+    private(set) var ending = false
+    @ObservationIgnored private var game: Game.ID?
     @ObservationIgnored private var panel: NSPanel?
+    var window: NSWindow? { panel }
+    /// ⌘Q belongs to Medium only while the game itself is in front.
+    @ObservationIgnored private var quitKey: EventHotKeyRef?
+    /// The game that was in front when ⌘Q was taken, and its process.
+    @ObservationIgnored private var quits: (game: Game.ID, pid: pid_t)?
+    @ObservationIgnored private var front: NSObjectProtocol?
     @ObservationIgnored private weak var store: LibraryStore?
     @ObservationIgnored private var hotKey: EventHotKeyRef?
     @ObservationIgnored private var handler: EventHandlerRef?
@@ -20,8 +29,10 @@ final class QuickMenu {
         let on = store.anyGameRunning && store.usesRosetta && Preferences.quickMenu
         GCController.shouldMonitorBackgroundEvents = on || Couch.shared.on
         Couch.shared.played(store.anyGameRunning || !store.launching.isEmpty)
-        if on { listen() } else {
+        if on { listen(); followFront() } else {
             if let hotKey { UnregisterEventHotKey(hotKey); self.hotKey = nil }
+            if let front { NSWorkspace.shared.notificationCenter.removeObserver(front); self.front = nil }
+            takeQuit(nil)
             if !store.anyGameRunning { close(backToGame: false) }
         }
     }
@@ -30,12 +41,72 @@ final class QuickMenu {
         guard hotKey == nil else { return }
         if handler == nil {
             var kind = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-            InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-                MainActor.assumeIsolated { QuickMenu.shared.toggle() }
+            InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+                var id = EventHotKeyID()
+                GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+                let n = id.id
+                MainActor.assumeIsolated { if n == 2 { QuickMenu.shared.end() } else { QuickMenu.shared.toggle() } }
                 return noErr
             }, 1, &kind, nil, &handler)
         }
         RegisterEventHotKey(UInt32(kVK_ANSI_G), UInt32(cmdKey | optionKey), EventHotKeyID(signature: 0x4D44_4D51, id: 1), GetApplicationEventTarget(), 0, &hotKey)
+    }
+
+    private func followFront() {
+        if front == nil {
+            front = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { n in
+                // Named by the notification: `frontmostApplication` can still hold the one before.
+                let app = n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+                let pid = app?.processIdentifier
+                MainActor.assumeIsolated { QuickMenu.shared.lookAtFront(pid, switched: true) }
+            }
+        }
+        lookAtFront()
+    }
+
+    /// `switched`: another program came to the front just now.
+    private func lookAtFront(_ pid: pid_t? = nil, switched: Bool = false) {
+        let pid = pid ?? NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // Given back at once: looking for the game takes a moment, and another program's ⌘Q is its own.
+        if pid != quits?.pid { takeQuit(nil) }
+        guard let store, let pid, pid != ProcessInfo.processInfo.processIdentifier else { return }
+        // Back in the game with the question still open: one press alone must not end it.
+        if switched { ending = false }
+        Task {
+            guard let game = await store.runningGame(with: pid), hotKey != nil,
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return }
+            takeQuit((game, pid))
+        }
+    }
+
+    private func takeQuit(_ game: (game: Game.ID, pid: pid_t)?) {
+        quits = game
+        if game != nil, quitKey == nil {
+            RegisterEventHotKey(UInt32(kVK_ANSI_Q), UInt32(cmdKey), EventHotKeyID(signature: 0x4D44_4D51, id: 2), GetApplicationEventTarget(), 0, &quitKey)
+        } else if game == nil, let k = quitKey { UnregisterEventHotKey(k); quitKey = nil }
+    }
+
+    /// ⌘Q, or the button: asks once, then ends the game.
+    func end() {
+        guard isOpen else {
+            let front = quits?.game
+            open(store?.games.first { $0.id == front }, preview: false)
+            withAnimation(.smooth(duration: 0.2)) { ending = isOpen }
+            return
+        }
+        guard ending, let game, let store else { withAnimation(.smooth(duration: 0.2)) { ending = true }; return }
+        store.stop(game); close(backToGame: false)
+    }
+
+    /// Back to the game first, so the picture shows the game and not one that noticed the menu.
+    func picture() {
+        guard let store, let id = game, let g = store.games.first(where: { $0.id == id }) else { return }
+        close()
+        Task {
+            try? await Task.sleep(for: .milliseconds(900))
+            if let file = await store.picture(of: g) { GameToast.show(L("Bild gesichert"), picture: file) }
+            else if store.isRunning(id) { GameToast.show(L("Von diesem Spiel kann Medium kein Bild machen. ⇧⌘3 geht immer.")) }
+        }
     }
 
     /// Both small buttons of a controller, held for a moment.
@@ -47,35 +118,36 @@ final class QuickMenu {
 
     func toggle() { isOpen ? close() : open() }
 
-    func open(_ preview: Game? = nil) {
-        guard let store, !isOpen, let game = preview ?? store.games.first(where: { store.isRunning($0.id) }) else { return }
-        isOpen = true
+    func open(_ chosen: Game? = nil, preview: Bool? = nil) {
+        guard let store, !isOpen, let game = chosen ?? store.games.first(where: { store.isRunning($0.id) }) else { return }
+        // A game handed in without saying more is the one a test copy shows.
+        let preview = preview ?? (chosen != nil)
+        isOpen = true; ending = false; self.game = game.id
         let p = QuickPanel(contentRect: NSRect(x: 0, y: 0, width: 460, height: 400), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         p.isReleasedWhenClosed = false
         p.hidesOnDeactivate = false   // panels vanish by default when their app is not in front
-        p.level = preview == nil ? .screenSaver : .normal   // the game's own full screen lies at 26
+        p.level = preview ? .normal : .screenSaver   // the game's own full screen lies at 26
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         p.backgroundColor = .clear; p.isOpaque = false; p.hasShadow = true
         p.appearance = NSAppearance(named: .darkAqua)
         let host = NSHostingView(rootView: AccessibleRoot { QuickMenuView(id: game.id) }.environment(store).environment(self).font(.ui(.body)))
         host.sizingOptions = [.preferredContentSize]
         p.contentView = host
-        let size = host.fittingSize, screen = (NSScreen.main ?? NSScreen.screens[0]).frame
-        // In the middle, a little above it: clear of the camera and of the game's own bars at the bottom.
-        p.setFrame(NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2 + screen.height * 0.04, width: size.width, height: size.height), display: true)
+        let size = host.fittingSize
+        p.setContentSize(size)
+        p.settle()
         panel = p
         _ = PageKeys.of(p)
         p.alphaValue = 0
         // Medium in front makes the game let go of the mouse and of its place above everything.
-        if preview == nil { NSApp.activate(ignoringOtherApps: true) }
-        if preview == nil { p.makeKeyAndOrderFront(nil) } else { p.orderBack(nil) }
+        if preview { p.orderBack(nil) } else { NSApp.activate(ignoringOtherApps: true); p.makeKeyAndOrderFront(nil) }
         NSAnimationContext.runAnimationGroup { $0.duration = Accessible.lessMotion ? 0 : 0.18; p.animator().alphaValue = 1 }
     }
 
     /// `backToGame`: the game comes to the front again, and goes on if it was paused.
     func close(backToGame: Bool = true) {
         guard isOpen, let p = panel else { return }
-        isOpen = false; panel = nil
+        isOpen = false; panel = nil; game = nil
         NSAnimationContext.runAnimationGroup { $0.duration = Accessible.lessMotion ? 0 : 0.14; p.animator().alphaValue = 0 } completionHandler: { MainActor.assumeIsolated { p.orderOut(nil) } }
         guard backToGame, let store else { return }
         for g in store.games where store.isRunning(g.id) { store.resume(g.id); store.bringForward(g.id) }
@@ -83,8 +155,17 @@ final class QuickMenu {
 }
 
 /// Without a title bar a panel would not take the keys.
-private final class QuickPanel: NSPanel {
+private final class QuickPanel: NSPanel, NSWindowDelegate {
     override var canBecomeKey: Bool { true }
+    private lazy var place = (NSScreen.main ?? NSScreen.screens[0]).frame
+    /// In the middle, a little above it: clear of the camera and of the game's own bars at the bottom. Friends and volume
+    /// come a moment later and make it grow, so it finds its middle again each time.
+    func settle() {
+        if delegate == nil { delegate = self }
+        let y = place.midY - frame.height / 2 + place.height * 0.04
+        setFrameOrigin(NSPoint(x: place.midX - frame.width / 2, y: max(min(y, place.maxY - frame.height - 40), place.minY + 8)))
+    }
+    func windowDidResize(_ notification: Notification) { settle() }
     override func cancelOperation(_ sender: Any?) { QuickMenu.shared.close() }
 }
 
@@ -97,8 +178,8 @@ struct QuickMenuView: View {
     @Environment(LibraryStore.self) private var store
     @Environment(QuickMenu.self) private var menu
     var id: Game.ID
-    @State private var ending = false
     @State private var limit = 0
+    @State private var volume: Double?
     @State private var tint: Color?
 
     var body: some View {
@@ -117,13 +198,20 @@ struct QuickMenuView: View {
                 HStack(spacing: 10) {
                     Button(paused ? "Weiterspielen" : "Zurück ins Spiel", icon: "play.fill") { menu.close() }.buttonStyle(PrimaryCapsuleButtonStyle())
                     if !paused { Button("Anhalten", icon: "pause.fill") { store.pause(id) }.buttonStyle(SoftButtonStyle()).help("Friert das Spiel ein, bis du weiterspielst") }
-                    Button(ending ? "Wirklich beenden?" : "Beenden", icon: "stop.fill") {
-                        if ending { store.stop(id); menu.close(backToGame: false) } else { withAnimation(.smooth(duration: 0.2)) { ending = true } }
-                    }
-                    .buttonStyle(SoftButtonStyle())
+                    Button(menu.ending ? "Wirklich beenden?" : "Beenden", icon: "stop.fill") { menu.end() }.buttonStyle(SoftButtonStyle())
                 }
                 if !paused, store.playsOnline(game) { Text("Online-Spiele trennen dich, wenn sie länger angehalten sind.").font(.ui(13)).foregroundStyle(QuietStyle()) }
-                if RosettaRuntime.hasLiveLimit {
+                if let volume {
+                    row(L("Lautstärke")) {
+                        HStack(spacing: 12) {
+                            ArtCircleButton(title: L("Leiser"), systemImage: "minus") { change(volume - 0.1) }.disabled(volume <= 0)
+                            Slider(value: Binding { volume } set: { change($0) }, in: 0...1) { Text("Lautstärke") }.labelsHidden().tint(.white)
+                                .accessibilityValue(volume.formatted(.percent.precision(.fractionLength(0))))
+                            ArtCircleButton(title: L("Lauter"), systemImage: "plus") { change(volume + 0.1) }.disabled(volume >= 1)
+                        }
+                    }
+                }
+                if RosettaRuntime.hasLiveLimit, !game.isMacProgram {
                     row(L("Bildrate")) {
                         ChoiceChips(selection: Binding { limit } set: { limit = $0; store.care.userLimit($0, for: id) },
                                     choices: Preferences.fpsChoices().filter { game.profile.fpsLimit == 0 || $0 <= game.profile.fpsLimit }.map { ($0, "\($0)") })
@@ -137,16 +225,9 @@ struct QuickMenuView: View {
                 }
                 let goals = game.steamAppID.map { app in (store.achievementLists[app] ?? []).filter { game.goals.contains($0.id) && !$0.isUnlocked } } ?? []
                 if !goals.isEmpty { row(L("Deine Ziele")) { VStack(alignment: .leading, spacing: 12) { ForEach(goals) { AchievementRow(item: $0) } } } }
-                let friends = store.shop.friends.filter { $0.presence != .offline }
-                if !friends.isEmpty, !store.family.isOn {
-                    row(L("Freunde online")) {
-                        HStack(spacing: 14) {
-                            ForEach(friends.prefix(5)) { f in
-                                VStack(spacing: 5) { FriendPicture(friend: f, size: 40); Text(f.name).font(.ui(12)).lineLimit(1) }
-                                    .frame(width: 66).help(f.note).accessibilityElement(children: .combine)
-                            }
-                        }
-                    }
+                if !store.family.isOn, store.shop.friends.contains(where: { $0.presence != .offline }) { QuickFriends(game: game) }
+                if RosettaRuntime.hasShots, !game.isMacProgram {
+                    Button("Bildschirmfoto", icon: "photo") { menu.picture() }.buttonStyle(SoftButtonStyle())
                 }
             }
             .padding(28)
@@ -159,10 +240,13 @@ struct QuickMenuView: View {
             .task {
                 let on = store.care.limit(of: id)
                 limit = on == 0 ? Preferences.fpsChoices().last ?? 60 : on
+                volume = MacVolume.level
                 await store.shop.refreshFriends(store)
             }
         }
     }
+
+    private func change(_ v: Double) { let n = min(max(v, 0), 1); volume = n; MacVolume.set(n) }
 
     private var line: String {
         var parts = [L("\(playtimeText(max(store.minutesPlaying(id), 1))) gespielt"), Date.now.formatted(date: .omitted, time: .shortened)]
@@ -178,17 +262,32 @@ struct QuickMenuView: View {
 // MARK: - Pause
 
 extension LibraryStore {
-    private func programs(of id: Game.ID) async -> [WindowsProcess] {
+    func programs(of id: Game.ID) async -> [WindowsProcess] {
         guard let g = games.first(where: { $0.id == id }), let b = bottle(g.bottleID) else { return [] }
         let dir = g.steamAppID.flatMap { steamInstalled[$0]?.installDir } ?? URL(filePath: g.exePath).deletingLastPathComponent()
         let others = otherPrograms(than: g)
         return await Task.detached { WindowsProcess.belonging(to: dir, exe: g.exeName, others: others, in: WindowsProcess.all(in: b)) }.value
     }
 
+    func runningGame(with pid: pid_t) async -> Game.ID? {
+        for g in games where isRunning(g.id) && !g.isMacProgram { if await programs(of: g.id).contains(where: { $0.pid == pid }) { return g.id } }
+        return nil
+    }
+
+    /// Keeps it for the recap too.
+    func picture(of g: Game) async -> URL? {
+        guard usesRosetta, isRunning(g.id), let b = bottle(g.bottleID) else { return nil }
+        let exes = Set(await programs(of: g.id).map(\.exeName)).union([g.exeName])
+        guard let file = await GameShots.take(exes, in: b, name: g.name) else { return nil }
+        pictures[g.id, default: []].append(file)
+        return file
+    }
+
     /// Freezes the game's programs where they are: no work, no sound, no heat.
     func pause(_ id: Game.ID) {
         guard usesRosetta, isRunning(id), !paused.contains(id), games.first(where: { $0.id == id })?.isMacProgram != true else { return }
         withAnimation(.smooth(duration: 0.2)) { _ = paused.insert(id) }
+        pauses[id, default: Pauses()].begin()
         playLog.update(self)   // from here on it does not count as played
         Task {
             // The game first has to notice that it is no longer in front, or its window would stay above everything.
@@ -202,6 +301,7 @@ extension LibraryStore {
     func resume(_ id: Game.ID) {
         guard paused.contains(id) else { return }
         withAnimation(.smooth(duration: 0.2)) { _ = paused.remove(id) }
+        pauses[id]?.end()
         playLog.update(self)
         Task { await programs(of: id).forEach { kill($0.pid, SIGCONT) } }
     }

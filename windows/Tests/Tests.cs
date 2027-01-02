@@ -1229,7 +1229,17 @@ public class NewTogetherTests
         Game G(int id, int minutes) => new() { Id = $"steam:{id}", Name = $"G{id}", Store = Store.Steam, SteamId = id, Owned = true, Minutes = minutes };
         var both = SteamAccount.Shared([G(620, 5000), G(70, 10), G(1, 1)], games);
         Assert.Equal([620, 70], both.Select(g => g.Game.SteamId!.Value)); Assert.Equal((5000, 60), (both[0].Mine, both[0].Theirs));
+        Assert.Equal([620, 70], SteamAccount.Shared([G(620, 5), G(70, 0) with { Shared = true }], games).Select(g => g.Game.SteamId!.Value));   // lent by the family
     }
+    [Theory]
+    [InlineData(@"C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe", true)]
+    [InlineData(@"D:\XboxGames\Minecraft for Windows\Content\Minecraft.Windows.exe", true)]
+    [InlineData(@"C:\Users\a\AppData\Local\Packages\Microsoft.4297127D64EC6_8wekyb3d8bbwe\LocalCache\Local\runtime\java-runtime-delta\windows-x64\java-runtime-delta\bin\javaw.exe", true)]
+    [InlineData(@"C:\Program Files\WindowsApps\Microsoft.4297127D64EC6_1.1.1.0_x64__8wekyb3d8bbwe\Minecraft.exe", true)]
+    [InlineData(@"C:\Users\a\AppData\Roaming\.minecraft\runtime\jre\bin\javaw.exe", true)]
+    [InlineData(@"C:\Program Files\Java\bin\javaw.exe", false)]
+    [InlineData(@"C:\Games\NotMinecraft.exe", false)]
+    public void Minecraft_is_known_wherever_Windows_runs_it_from(string path, bool yes) => Assert.Equal(yes, Launcher.Craft(path, null));
     [Fact] public void Achievements_of_two_stand_side_by_side()
     {
         var all = J("{\"response\":{\"achievements\":[" + string.Join(',', Enumerable.Range(1, 4).Select(n => $"{{\"internal_key\":{n},\"localized_name\":\"A{n}\",\"localized_desc\":\"d\",\"hidden\":{(n == 2 ? "true" : "false")}}}")) + "]}}");

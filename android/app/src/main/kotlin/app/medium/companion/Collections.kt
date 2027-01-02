@@ -86,7 +86,7 @@ object Collections {
     val facts by produceState(emptyMap<Int, Item>()) { val apps = games.sortedByDescending { it.installed }.mapNotNull { it.app }.distinct().take(300); if (apps.isNotEmpty()) value = Steam.items(apps).orEmpty().associateBy { it.app } }
     // The first answer stays when Steam's words arrive, unless somebody asked for a mood or a time.
     val known = if (pace == Pace.Any && mood == Mood.Any) emptyMap() else facts
-    val list = remember(games, known, pace, mood, seed) { Picks.tonight(games, known, mood, pace, seed, System.currentTimeMillis() / 1000) }
+    val list = remember(games, known, pace, mood, seed, Marks.all) { Picks.tonight(games, known, mood, pace, seed, System.currentTimeMillis() / 1000, Marks::stage) }
     val tumble = remember { Animatable(0f) }; val rolls = seed * 31 + at; val first = remember { rolls }
     LaunchedEffect(rolls) { if (rolls != first) { tumble.snapTo(0f); tumble.animateTo(360f, tween(480, easing = FastOutSlowInEasing)) } }
     Words(t("What fits today?", "Was passt heute?"), 25.sp, 700)

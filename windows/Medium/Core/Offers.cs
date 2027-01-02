@@ -16,6 +16,20 @@ public static class Offers
     public static async Task<Found> Free()
     {
         if (kept is { } k && DateTime.UtcNow - k.At < Keep(k.Value) && !(k.Value.Dollars && Rates.PerDollar(PriceRegion.Currency) is not null)) return k.Value;
+        return await Unchanged(Ask, () => forgotten).ConfigureAwait(false);
+    }
+    /// <summary>Asks again while `version` moved during the asking: prices of another country are no answer.</summary>
+    internal static async Task<T> Unchanged<T>(Func<Task<T>> ask, Func<int> version)
+    {
+        while (true)
+        {
+            var asked = version();
+            var answer = await ask().ConfigureAwait(false);
+            if (asked == version()) return answer;
+        }
+    }
+    private static async Task<Found> Ask()
+    {
         var asked = forgotten;
         await Rates.Refresh().ConfigureAwait(false);
         var steam = Steam();

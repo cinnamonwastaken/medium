@@ -9,6 +9,7 @@ struct ContentView: View {
     /// The game that is starting, and where its case stood.
     @State private var asksForReports = false
     @State private var offered: ReportDraft?
+    @State private var recap: Recap?
     @State private var starting: Game?
     @State private var startedFrom: DiscHandover.Disc?
     @State private var backdrop = WindowBackdrop()
@@ -162,7 +163,7 @@ struct ContentView: View {
             Task { await store.collectSessions() }
         }
         .sheet(item: $nav.web) { SteamShopSheet($0) }
-        .dropDestination(for: URL.self) { urls, _ in didOnboard && !opening && nav.take(dropped: urls) }
+        .dropDestination(for: URL.self) { urls, _ in if didOnboard, !opening { _ = nav.take(dropped: urls) } }
         .sheet(isPresented: $nav.showAddGame) { AddGameSheet { nav.open(game: $0) } }
         .sheet(isPresented: $nav.showNewBottle) { NewBottleSheet { _ in nav.open(settings: .bottles) } }
         .sheet(isPresented: $updater.offering) { UpdateSheet() }
@@ -172,6 +173,8 @@ struct ContentView: View {
         .sheet(item: $offered) { ReportOfferSheet(draft: $0) }
         .task { await Reports.lookForCrash(sample: store.games.first { $0.steamAppID != nil }) }
         .task(id: ReportOffer.shared.pending?.id) { await offerReport() }
+        .sheet(item: $recap) { RecapSheet(recap: $0) }
+        .task(id: store.recap?.id) { await showRecap() }
         .sheet(item: $nav.sending) { SendSheet($0) }
         .sheet(item: $nav.gifting) { DesignSheet(gift: $0) }
         .sheet(isPresented: $nav.receiving, onDismiss: { nav.arrived = nil }) { ReceiveSheet(text: nav.arrived) }
@@ -209,6 +212,17 @@ struct ContentView: View {
             if ReportOffer.shared.isStale || store.family.isOn { ReportOffer.shared.drop(); return }
             guard CrashReports.wasAsked || ProcessInfo.processInfo.environment["MEDIUM_REPORTS"] == "offer", isFree, NSApp.isActive, !store.anyGameRunning, store.launching.isEmpty, let d = ReportOffer.shared.pending else { continue }
             offered = d; ReportOffer.shared.drop()
+        }
+    }
+
+    /// The card of the round that just ended: once, when the view is free, and after a report's question.
+    private func showRecap() async {
+        while let card = store.recap {
+            guard !card.isStale(), Preferences.recap, !store.family.isOn, store.games.contains(where: { $0.id == card.game }) else { store.recap = nil; return }
+            if isFree, NSApp.isActive, !asksForReports, offered == nil, ReportOffer.shared.pending == nil, !store.anyGameRunning, store.launching.isEmpty {
+                recap = card; store.recap = nil; return
+            }
+            guard (try? await Task.sleep(for: .seconds(NSApp.isActive ? 1 : 3), tolerance: .milliseconds(500))) != nil else { return }
         }
     }
 

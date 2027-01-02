@@ -45,6 +45,10 @@ public sealed class HomePage : Page
     public CoverFlow Flow { get; } = new();
     private readonly Tap covers;
     private readonly Panel hero = new();
+    private readonly StackPanel below = Kit.Col(30);
+    private readonly Scroller page;
+    private string rows = "";
+    private bool here;
     private Control? words;
     private readonly List<Tap> arrows = [];
     private readonly Turning name = new(42, FontWeight.Bold), line = new(14.5, FontWeight.Medium, 0.62);
@@ -89,13 +93,17 @@ public sealed class HomePage : Page
         hero.Background = Brushes.Transparent;
         hero.PointerMoved += (_, e) => { var p = e.GetPosition(Flow); Arrows(ArrowAt(p.X, p.Y, Flow.Bounds.Width, Flow.Top, Flow.CoverHeight)); }; hero.PointerExited += (_, _) => Arrows(0);
         hero.PointerWheelChanged += (_, e) => Flow.Wheel(e);
-        Children.Add(hero);
+        page = new Scroller(Kit.Col(0, hero, below));
+        // Over the covers the wheel moves the covers, as always; anywhere else it goes down to the rows.
+        page.Leaves = e => { if (below.Children.Count == 0) return true; var at = e.GetPosition(Flow); return page.Aim < 1 && at.Y >= Flow.Top && at.Y <= Flow.Top + Flow.CoverHeight; };
+        Children.Add(page);
+        SecondStore.Now.Changed += Rows; AlmostStore.Now.Changed += Rows;
         Library.Now.Changed += Fill;
         Launcher.Now.Changed += Words; Launcher.Now.Seen += Words; Ages.Changed += Words;
         Fill();
     }
     /// <summary>A setting made this page anew.</summary>
-    public void Retire() { Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Launcher.Now.Seen -= Words; Ages.Changed -= Words; Flow.Active = false; }
+    public void Retire() { SecondStore.Now.Changed -= Rows; AlmostStore.Now.Changed -= Rows; Library.Now.Changed -= Fill; Launcher.Now.Changed -= Words; Launcher.Now.Seen -= Words; Ages.Changed -= Words; Flow.Active = false; }
     /// <summary>Two seconds of an old joke.</summary>
     public void Lives()
     {
@@ -107,7 +115,19 @@ public sealed class HomePage : Page
     private void Enough() { joke = false; if (Flow.Current is { } g) name.Show(g.Name, 1); }
     public override bool Back() { if (!joke) return false; Enough(); return true; }
 
-    public override void Came() { Flow.Active = true; Flow.Again(); Words(); }
+    public override void Came() { here = true; Flow.Active = true; Flow.Again(); Words(); Rows(); Ask(); }
+    public override void Left() => here = false;
+    /// <summary>Steam is asked in the background; a row comes when it answers.</summary>
+    private void Ask() { if (!here || !Library.Now.Loaded) return; _ = SecondStore.Now.Look(); _ = AlmostStore.Now.Fetch(); }
+    private void Rows()
+    {
+        var mark = HomeRows.Mark();
+        if (mark == rows) return;
+        rows = mark; below.Children.Clear(); below.Children.AddRange(HomeRows.Build());
+        below.Margin = new(0, 8, 0, below.Children.Count > 0 ? 50 : 0);
+        if (below.Children.Count == 0) page.Jump(0);
+        InvalidateMeasure();
+    }
 
     public override void WindowActive(bool yes) { Flow.WindowActive = yes; if (yes) Flow.Again(); }
 
@@ -116,7 +136,10 @@ public sealed class HomePage : Page
     {
         // Name, line and button need 205; the reflection may run in behind them.
         // On big windows the covers stop growing: what is left over goes above them, between them and the name, and below the button.
-        double room = size.Height - 205 - 66, high = CoverRoom(size);
+        // With rows below, the first one's title looks in from the edge.
+        var first = below.Children.Count > 0 ? size.WithHeight(Math.Max(420, size.Height - 40)) : size;
+        if (!double.IsInfinity(first.Height) && !(Math.Abs(hero.Height - first.Height) <= 0.5)) hero.Height = first.Height;
+        double room = first.Height - 205 - 66, high = CoverRoom(first);
         var spare = Math.Max(0, room - high / 0.86);
         Flow.Fit(high, 82 + spare * 0.4);
         words!.Margin = new(40, 0, 40, 46 + Math.Floor(spare * 0.4));
@@ -128,7 +151,7 @@ public sealed class HomePage : Page
         var lib = Library.Now;
         var recent = lib.Recent();
         if (!recent.SequenceEqual(Flow.Games)) { Flow.Show(recent, recent.Any(g => g.Id == keep) ? keep : null); keep = null; Ages.Need(recent); }
-        Words(); MainWindow.Now.Behind();
+        Words(); MainWindow.Now.Behind(); Rows(); Ask();
     }
 
     private void Words()

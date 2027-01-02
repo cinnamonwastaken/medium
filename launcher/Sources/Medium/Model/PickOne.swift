@@ -16,13 +16,13 @@ struct PickOne: Equatable {
     }
 
     /// From best to last. Games that fit equally well come in a new order for every `seed`.
-    func ranked(_ list: [Choice], facts: [Int: GameFacts], seed: Int, now: Date = .now) -> [Choice] {
+    func ranked(_ list: [Choice], facts: [Int: GameFacts], seed: Int, stages: [Int: Stage] = [:], now: Date = .now) -> [Choice] {
         let pace: Taste.Pace = switch span { case .any: .any; case .short: .short; case .long: .long }
         return list.compactMap { c -> (Choice, Double)? in
-            guard let f = facts[c.appID], f.isGame, !f.isAdult, !f.vrOnly else { return nil }
+            guard let f = facts[c.appID], f.isGame, !f.isAdult, !f.vrOnly, stages[c.appID] != .finished else { return nil }
             // 1 multiplayer, 9 co-op, 36 and 49 against others, 38 co-op online.
             if let shared, !shared.contains(c.appID) || Set(f.players).isDisjoint(with: [1, 9, 36, 38, 49]) { return nil }
-            var s = PickEngine.fit(f, mood: mood, pace: pace)
+            var s = PickEngine.fit(f, mood: mood, pace: pace) + (stages[c.appID]?.bonus ?? 0)
             if c.installed { s += 0.45 }             // can start at once
             if c.minutes == 0 { s += 0.1 }           // a first time
             if let d = c.lastPlayed, now.timeIntervalSince(d) < 2 * 86_400 { s -= 0.35 }   // that one is no surprise

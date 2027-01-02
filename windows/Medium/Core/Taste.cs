@@ -74,7 +74,7 @@ public static class Picks
         return f.Weights.Length == f.Tags.Length && f.Weights[0] > 0 ? f.Weights[i] / f.Weights[0] : 1 - i / (double)f.Tags.Length;
     }
     private static double Best(ShopItem f, IEnumerable<int> tags) => tags.Select(t => Share(f, t)).DefaultIfEmpty(0).Max();
-    private static double Noise(int seed, int id) { unchecked { var h = (uint)(seed * 73856093) ^ (uint)(id * 19349663); h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15; return h % 10000 / 10000.0; } }
+    internal static double Noise(int seed, int id) { unchecked { var h = (uint)(seed * 73856093) ^ (uint)(id * 19349663); h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15; return h % 10000 / 10000.0; } }
 
     public static double Fit(ShopItem f, Mood mood, Pace pace)
     {
@@ -157,14 +157,15 @@ public static class Picks
     }
 
     /// <summary>The user's own games for right now, from best to last.</summary>
-    public static List<Game> Tonight(IEnumerable<Game> games, IReadOnlyDictionary<int, ShopItem> facts, Mood mood, Pace pace, int seed, DateTime now) =>
-    [.. games.Select(g =>
+    public static List<Game> Tonight(IEnumerable<Game> games, IReadOnlyDictionary<int, ShopItem> facts, Mood mood, Pace pace, int seed, DateTime now, Func<Game, Stage?>? stage = null) =>
+    [.. games.Where(g => stage?.Invoke(g) != Stage.Finished).Select(g =>
         {
             var f = g.SteamId is { } id ? facts.GetValueOrDefault(id) : null;
             var s = f is null ? -0.1 : Fit(f, mood, pace) + 0.15 * (f.Positive - 70) / 30.0;
             if (g.Installed) s += 0.45;   // can start at once
             if (g.Minutes == 0) s += 0.1;
             if (g.LastPlayed is { } t && now - t < TimeSpan.FromDays(2)) s -= 0.35;   // that one is no surprise
+            s += stage?.Invoke(g) switch { Stage.Playing => 0.35, Stage.Later => 0.25, _ => 0 };
             return (g, s: s + 0.3 * Noise(seed, StableId(g.Id)));
         }).OrderByDescending(x => x.s).Select(x => x.g)];
     private static int StableId(string s) { var h = 17; foreach (var c in s) unchecked { h = h * 31 + c; } return h; }

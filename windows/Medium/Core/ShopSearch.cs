@@ -9,13 +9,16 @@ public enum ShopOrder { Best, Cheapest, Discount }
 /// <summary>What is looked for in the shop. The same rules stand in launcher/Sources/Medium/Model/Offers.swift.</summary>
 /// <param name="UpTo">In whole units of the user's money; 0 = free, null = any.</param>
 /// <param name="Tag">One of Steam's words for a kind of game. The other stores do not know it.</param>
-public sealed record ShopQuery(string Text = "", int? UpTo = null, bool Sale = false, ShopOrder Order = ShopOrder.Best, int? Tag = null)
+public sealed record ShopQuery(string Text = "", int? UpTo = null, bool Sale = false, ShopOrder Order = ShopOrder.Best, int? Tag = null, int Comfort = 0, global::Medium.Comfort.Tongue Tongue = global::Medium.Comfort.Tongue.Off)
 {
-    public bool Filters => UpTo is not null || Sale || Tag is not null;
+    /// <summary>Asks what only Steam tells about a game.</summary>
+    public bool Suited => Comfort != 0 || Tongue != global::Medium.Comfort.Tongue.Off;
+    public bool Suits(ShopItem i) => global::Medium.Comfort.Lets(GameFacts.Of(i), Comfort, Tongue, global::Medium.Comfort.OwnLanguage);
+    public bool Filters => UpTo is not null || Sale || Tag is not null || Suited;
     public bool Empty => string.IsNullOrWhiteSpace(Text) && !Filters;
     private static long Cents(ShopItem i) => i.Free ? 0 : i.Price?.Cents ?? long.MaxValue;
     /// <summary>The same filters for games that are already here.</summary>
-    public bool Lets(ShopItem i) => (UpTo is not { } m || Cents(i) <= m * 100L) && (!Sale || i.Price?.Discount > 0) && (Tag is not { } t || i.Tags.Contains(t));
+    public bool Lets(ShopItem i) => (UpTo is not { } m || Cents(i) <= m * 100L) && (!Sale || i.Price?.Discount > 0) && (Tag is not { } t || i.Tags.Contains(t)) && (!Suited || Suits(i));
     public IEnumerable<ShopItem> Sorted(IEnumerable<ShopItem> all) => Order switch
     {
         ShopOrder.Cheapest => all.OrderBy(Cents), ShopOrder.Discount => all.OrderByDescending(i => i.Price?.Discount ?? 0), _ => all
@@ -41,9 +44,9 @@ public static class ShopSearch
         var steam = SteamShop.Search(q, stop);
         await Rates.Refresh().ConfigureAwait(false);
         var address = Address(q, PriceRegion.Currency == "USD" ? 1 : Rates.PerDollar(PriceRegion.Currency));
-        var others = q.Tag is not null || address is null ? Task.FromResult<JsonNode?>(new JsonArray()) : Web.Json(address, 8, stop);
+        var others = q.Tag is not null || q.Suited || address is null ? Task.FromResult<JsonNode?>(new JsonArray()) : Web.Json(address, 8, stop);
         var limit = q.UpTo * 100L ?? long.MaxValue;
-        var a = (await steam.ConfigureAwait(false))?.Where(i => i.Price is not null || i.Free).Select(Of).Where(d => d.Cents <= limit).ToList();
+        var a = (await steam.ConfigureAwait(false))?.Where(i => (i.Price is not null || i.Free) && (!q.Suited || q.Suits(i))).Select(Of).Where(d => d.Cents <= limit).ToList();
         if (a is { Count: > 0 } && !others.IsCompleted) early?.Invoke(Front(Merge(a, [], q.Order), q.Text));
         var b = Parse(await others.ConfigureAwait(false), PriceRegion.Currency, PriceRegion.Currency == "USD" ? 1 : Rates.PerDollar(PriceRegion.Currency))?.Where(d => d.Cents <= limit && (!q.Sale || d.Discount > 0)).ToList();
         List<Store> missing = [];

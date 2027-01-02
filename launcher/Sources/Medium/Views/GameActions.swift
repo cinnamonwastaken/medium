@@ -152,6 +152,12 @@ extension AchievementProgress {
 func playedText(_ date: Date) -> String { L("Gespielt \(date.formatted(.relative(presentation: .named)))") }
 
 /// "2 Std." / "45 Min." / "Noch nie".
+/// To the minute, where an hour more or less matters.
+func exactTime(_ minutes: Int) -> String {
+    let (h, m) = minutes.quotientAndRemainder(dividingBy: 60)
+    return h == 0 ? L("\(m) Min.") : m == 0 ? L("\(h) Std.") : L("\(h) Std. \(m) Min.")
+}
+
 func playtimeText(_ minutes: Int) -> String {
     if minutes == 0 { return L("Noch nie") }
     return minutes >= 60 ? L("\(minutes / 60) Std.") : L("\(minutes) Min.")

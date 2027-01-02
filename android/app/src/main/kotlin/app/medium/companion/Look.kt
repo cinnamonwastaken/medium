@@ -49,6 +49,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
@@ -107,12 +108,13 @@ fun known(name: String) = runCatching { shape(name) }.isSuccess
 }
 
 /** Pressing makes a control a little smaller and gives a tick; no ripple, no frame. */
-@Composable fun Modifier.tap(label: String? = null, enabled: Boolean = true, act: () -> Unit): Modifier {
+@Composable fun Modifier.tap(label: String? = null, enabled: Boolean = true, long: (() -> Unit)? = null, act: () -> Unit): Modifier {
     var down by remember { mutableStateOf(false) }
     val s by animateFloatAsState(if (down) 0.95f else 1f, if (down) spring(1f, 4000f) else spring(0.6f, 900f), label = "press")
-    val feel = LocalHapticFeedback.current; val now by rememberUpdatedState(act)
-    return graphicsLayer { scaleX = s; scaleY = s }.semantics(mergeDescendants = true) { role = Role.Button; if (label != null) contentDescription = label; onClick { now(); true } }
-        .pointerInput(enabled) { if (enabled) detectTapGestures(onPress = { down = true; tryAwaitRelease(); down = false }, onTap = { feel.performHapticFeedback(HapticFeedbackType.ContextClick); now() }) }
+    val feel = LocalHapticFeedback.current; val now by rememberUpdatedState(act); val held by rememberUpdatedState(long)
+    val hold: ((Offset) -> Unit)? = if (long == null) null else ({ feel.performHapticFeedback(HapticFeedbackType.LongPress); held?.invoke() })
+    return graphicsLayer { scaleX = s; scaleY = s }.semantics(mergeDescendants = true) { role = Role.Button; if (label != null) contentDescription = label; onClick { now(); true }; if (long != null) onLongClick { held?.invoke(); true } }
+        .pointerInput(enabled, long != null) { if (enabled) detectTapGestures(onLongPress = hold, onPress = { down = true; tryAwaitRelease(); down = false }, onTap = { feel.performHapticFeedback(HapticFeedbackType.ContextClick); now() }) }
 }
 
 /** The one white button of a page. */

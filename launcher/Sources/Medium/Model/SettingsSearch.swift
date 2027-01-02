@@ -46,7 +46,7 @@ struct SettingEntry: Identifiable, Hashable, Sendable {
             r(.privacy, L("Wie Medium entsteht"), "KI", "AI", "Claude"), r(.privacy, L("Berichte an den Entwickler"), "Sentry", "Absturz", "Crash", "Telemetrie", "Daten", "Data"),
             r(.privacy, L("Fragen, wenn etwas schiefgeht"), "Absturz", "Crash"), r(.privacy, L("Feedback und Probleme"), "Fehler melden", "Report a bug"),
             r(.privacy, L("Alles im Einzelnen"), "Privacy Policy", "Datenschutzerklärung"),
-            r(.general, L("Sprache"), "Language", "Deutsch", "English"), r(.general, L("Preise"), "Land", "Country", "Währung", "Currency", "Euro", "Dollar"),
+            r(.general, L("Sprache"), "Language", "Deutsch", "English"), r(.general, L("Sprache in Spielen"), "Language", "Voices", "Subtitles", "Sprachausgabe", "Untertitel"), r(.general, L("Preise"), "Land", "Country", "Währung", "Currency", "Euro", "Dollar"),
             r(.general, L("Medium in der Menüleiste"), "Menu bar", "Icon"),
             r(.general, L("Nach Updates suchen"), "Version", "Aktualisieren"), r(.general, L("Neuigkeiten"), "Changelog", "What's New", "Version"),
             r(.general, L("Willkommensbildschirm"), "Einführung", "Introduction", "Tour"), r(.general, L("Mitwirkende und Lizenzen"), "Credits", "Open Source"),
@@ -64,6 +64,7 @@ struct SettingEntry: Identifiable, Hashable, Sendable {
                 r(.performance, L("Nach Updates neu abstimmen"), "Tuning"),
                 r(.performance, L("Fehlende Maus ausgleichen"), "Trackpad", "Mouse"),
                 r(.performance, L("Schnellmenü im Spiel"), "Overlay", "Quick menu", "Pause"),
+                r(.performance, L("Nach dem Spielen zusammenfassen"), "Recap", "Zusammenfassung", "Summary"),
                 r(.trackpad, L("Trackpad an Spiele anpassen"), "Gesten", "Gestures"),
                 r(.trackpad, L("Für alle Spiele übernehmen"), rare: true),
             ]

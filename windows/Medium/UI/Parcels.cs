@@ -1,3 +1,4 @@
+using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input.Platform;
@@ -109,7 +110,14 @@ public sealed class SendDialog : Dialog
         {
             var now = Now();
             if (await Pick.Place(now.FileName, "Medium Disc", ".medium") is not { } f) return;
-            try { await using (var to = await f.OpenWriteAsync()) { to.SetLength(0); await to.WriteAsync(System.Text.Encoding.UTF8.GetBytes(now.FileText)); } Seal(L("Gespeichert. Schick die Datei deinem Freund.", "Saved. Send the file to your friend.")); }
+            var bytes = System.Text.Encoding.UTF8.GetBytes(now.FileText);
+            try
+            {
+                // Beside the old file first, where there is a path: a write that fails leaves the old one whole.
+                if (f.TryGetLocalPath() is { } path) { if (!Paths.Save(path, bytes)) throw new IOException(); }
+                else { await using var to = await f.OpenWriteAsync(); await Paths.Overwrite(to, bytes); }
+                Seal(L("Gespeichert. Schick die Datei deinem Freund.", "Saved. Send the file to your friend."));
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { say.Text = L("Dort ließ sich nichts speichern.", "Could not save there."); }
         }
         Loses = () => copied ? null : (L("Teilen abbrechen?", "Stop sharing?"), L("Dein Paket geht verloren.", "Your package will be lost."));

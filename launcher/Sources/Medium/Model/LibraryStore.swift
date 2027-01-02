@@ -20,6 +20,18 @@ final class LibraryStore {
     var bottles: [Bottle] = []
     var collections: [GameCollection] = []
     var starred: Set<String> = []
+    /// Playing, finished, later (Marks.swift).
+    var stages: [String: String] = [:]
+    /// When each owned game was first seen in the account (Refund.swift).
+    var refundSeen: [String: Double]?
+    @ObservationIgnored var refundWatch: Task<Void, Never>?
+    /// Nearly finished games (AlmostDone.swift).
+    var almostDone: [AlmostDone.Entry] = []
+    @ObservationIgnored var almostRecords: [Int: AlmostDone.Record]?
+    @ObservationIgnored var almostAsked = (day: "", count: 0)
+    @ObservationIgnored var almostBusy = false
+    /// This week's card on the start page (SecondChance.swift).
+    var secondChance = SecondChance.State()
     /// Measured sessions per game, read when first asked for (LibraryStore+Play.swift).
     var sessions: [Game.ID: [PlaySession]] = [:]
     /// Why the last start failed, per game.
@@ -32,6 +44,11 @@ final class LibraryStore {
     var cooled: [Game.ID: Int] = [:]
     let free = FreeGames()
     let care = PlayCare()
+    /// Pictures taken in this round (GameShots.swift).
+    @ObservationIgnored var pictures: [Game.ID: [URL]] = [:]
+    /// The round that just ended, until its card was seen (Recap.swift).
+    var recap: Recap?
+    @ObservationIgnored var pauses: [Game.ID: Pauses] = [:]
     /// Frozen by the user (QuickMenu.swift).
     var paused: Set<Game.ID> = []
     var running: [Game.ID: Process] = [:]
@@ -197,6 +214,7 @@ final class LibraryStore {
             games = snap.games
             collections = snap.collections
             starred = snap.starred ?? []
+            stages = snap.stages ?? [:]
             bottles = snap.bottles.isEmpty ? [Bottle(name: "Standard")] : snap.bottles
             // A game without its bottle could never start: the first one takes it.
             for i in games.indices where !bottles.contains(where: { $0.id == games[i].bottleID }) { games[i].bottleID = bottles[0].id }
@@ -226,7 +244,7 @@ final class LibraryStore {
             try FileManager.default.createDirectory(at: Paths.profiles, withIntermediateDirectories: true)
             let enc = JSONEncoder()
             enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try enc.encode(LibrarySnapshot(games: games, bottles: bottles, collections: collections, starred: starred)).write(to: Paths.library, options: .atomic)
+            try enc.encode(LibrarySnapshot(games: games, bottles: bottles, collections: collections, starred: starred, stages: stages)).write(to: Paths.library, options: .atomic)
             for g in games where !g.isMacProgram {
                 // Every change of any game comes by here: only what is different goes to the disk.
                 let text = ProfileEnvironment.toml(g.profile, exeName: g.exeName), file = Paths.profiles.appending(path: "\(g.exeName).toml")
@@ -610,6 +628,7 @@ final class LibraryStore {
     }
 
     private func gameEnded(_ id: Game.ID, ran: TimeInterval, failed: String?, exitCode: Int32? = nil) async {
+        let end = Date.now, shots = pictures.removeValue(forKey: id) ?? [], idle = pauses.removeValue(forKey: id)?.length(end) ?? 0
         keepAwake()
         Trail.step(failed == nil ? .gameEnds : .crashed)
         lastExit[id] = exitCode
@@ -630,6 +649,7 @@ final class LibraryStore {
         // The driver's log is complete a moment after the game is gone.
         try? await Task.sleep(for: .seconds(3))
         await collectSessions()
+        if failed == nil { await makeRecap(id, ran: ran, paused: idle, ended: end, pictures: shots) }
     }
 
     /// Counts and watches a game that is found running.

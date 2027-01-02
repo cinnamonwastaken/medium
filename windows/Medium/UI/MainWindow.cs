@@ -230,7 +230,7 @@ public sealed class MainWindow : Window
         await Task.WhenAny(ready, Task.Delay(1500));
         _ = Prepare(700);
         _ = Task.Run(async () => { await Task.Delay(30000); Pictures.Tidy(); });
-        Updater.Watch(); Notice.WatchSales();
+        Updater.Watch(); Notice.WatchSales(); RecapCard.Follow(); RefundLine.Watch();
     }
     /// <summary>The opening makes way: for the introduction, which takes over its word, or for Home. From now on everything can be used.</summary>
     private void Open(Opening opening)
@@ -265,7 +265,10 @@ public sealed class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        // Alt+F4 and the taskbar, while a pop-up holds something that would be lost.
+        if (e is { CloseReason: WindowCloseReason.WindowClosing, IsProgrammatic: false } && Asks()) e.Cancel = true;
         base.OnClosing(e);
+        if (e.Cancel) return;
         Settings.Now.Maximized = settled == WindowState.Maximized;
         if (!BigPicture && WindowState == WindowState.Normal) { Settings.Now.Width = ClientSize.Width; Settings.Now.Height = ClientSize.Height; }
         if (!BigPicture && WindowState is WindowState.Normal or WindowState.Maximized) (Settings.Now.Left, Settings.Now.Top) = (Position.X, Position.Y);
@@ -439,6 +442,17 @@ public sealed class MainWindow : Window
         if (places.GetValueOrDefault(tab) == p) places.Remove(tab);
         return PlaceOf(tab);
     }
+    private Dialog? asking;
+    /// <summary>true: something would be lost, and the question is up.</summary>
+    private bool Asks()
+    {
+        if (asking is not null && over.Children.Contains(asking)) return true;
+        if (over.Children.OfType<Dialog>().Select(d => d.Lost).LastOrDefault(q => q is not null) is not { } q) return false;
+        asking = new Dialog(q.Title, Kit.T(q.Text, 14.5, FontWeight.Normal, 0.8, true), (Text.L("Weitermachen", "Keep Going"), null), (Text.L("Schließen", "Close"), Close));
+        Show(asking);
+        return true;
+    }
+    private void Quit() { if (!Asks()) Close(); }
     public bool GoBack()
     {
         if (over.Children.OfType<Dialog>().LastOrDefault() is { } d) { d.Close(); return true; }
@@ -551,6 +565,8 @@ public sealed class MainWindow : Window
     /// <summary>A game was asked for and is not on its way yet.</summary>
     public bool Launching => starts;
     /// <summary>Nothing is in the way of a pop-up that nobody asked for.</summary>
+    /// <summary>In front and with nothing in the way, also in Big Picture.</summary>
+    public bool Free => IsActive && WindowState != WindowState.Minimized && !over.Children.Any() && FocusManager?.GetFocusedElement() is not TextBox;
     public bool Quiet => !BigPicture && IsActive && WindowState != WindowState.Minimized && !over.Children.Any() && FocusManager?.GetFocusedElement() is not TextBox;
     public async void Play(Game g)
     {
@@ -624,7 +640,6 @@ public sealed class MainWindow : Window
         if (page is not null && page != home)
         {
             icons.Children.Add(Kit.Button(L("Zurück", "Back"), "chevron.left", Look.Bare, () => GoBack(), 13.5));
-            Add("house", L("Übersicht", "Home"), () => Place("home"));
         }
         if (page is not SearchPage) Add("magnifyingglass", L("Suchen", "Search"), () => Go(new SearchPage()));
         Add(BigPicture ? "arrow.down.right.and.arrow.up.left" : "gamecontroller", BigPicture ? L("Big Picture schließen", "Close Big Picture") : L("Big Picture", "Big Picture"), () => SetBigPicture(!BigPicture));
@@ -687,7 +702,7 @@ public sealed class MainWindow : Window
         }
         Add("M0,5.5 L11,5.5", L("Minimieren", "Minimize"), () => WindowState = WindowState.Minimized);
         Add(WindowState == WindowState.Maximized ? "M0.5,2.5 H8.5 V10.5 H0.5 Z M2.5,2.5 V0.5 H10.5 V8.5 H8.5" : "M0.5,0.5 H10.5 V10.5 H0.5 Z", WindowState == WindowState.Maximized ? L("Wiederherstellen", "Restore") : L("Maximieren", "Maximize"), () => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized);
-        Add("M0.5,0.5 L10.5,10.5 M10.5,0.5 L0.5,10.5", L("Schließen", "Close"), Close, true);
+        Add("M0.5,0.5 L10.5,10.5 M10.5,0.5 L0.5,10.5", L("Schließen", "Close"), Quit, true);
         row.Margin = new(8, 0, 0, 0);
         return row;
     }
@@ -806,6 +821,8 @@ public sealed class MainWindow : Window
     {
         if (e.Key == Key.F4 && e.KeyModifiers.HasFlag(KeyModifiers.Alt)) return;
         if (Covered()) { e.Handled = true; return; }
+        // Closes the pop-up in front, and nothing else, also while typing in it.
+        if (e.Key == Key.W && e.KeyModifiers.HasFlag(KeyModifiers.Control) && !e.KeyModifiers.HasFlag(KeyModifiers.Alt)) { e.Handled = true; Front?.Close(); return; }
         padUsed = false;
         var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
         var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);

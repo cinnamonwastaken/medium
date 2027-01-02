@@ -57,6 +57,41 @@ struct FavoriteButton: View {
     }
 }
 
+/// Beside the star: where the game stands. Shows the word once one is set.
+struct StageButton: View {
+    @Environment(LibraryStore.self) private var store
+    var entry: CatalogEntry
+    @State private var anchor = AnchorView.Box()
+
+    var body: some View {
+        let now = store.stage(of: entry)
+        let items = Stage.allCases.map { s in
+            ArtMenuItem(title: s.title, symbol: s.symbol, checked: s == now) { store.setStage(s == now ? nil : s, for: entry) }
+        }
+        Group {
+            if let now {
+                Button(now.title, icon: now.symbol) { ArtMenuPopup.show(items, below: anchor.view) }.buttonStyle(SoftButtonStyle())
+            } else {
+                ArtCircleButton(title: L("Markieren"), systemImage: "bookmark") { ArtMenuPopup.show(items, below: anchor.view) }
+            }
+        }
+        .background(AnchorView(box: anchor))
+    }
+}
+
+/// The same choice in a right click.
+struct StageMenu: View {
+    @Environment(LibraryStore.self) private var store
+    var entry: CatalogEntry
+    var body: some View {
+        Menu("Markieren") {
+            ForEach(Stage.allCases, id: \.self) { s in
+                Toggle(s.title, isOn: Binding { store.stage(of: entry) == s } set: { store.setStage($0 ? s : nil, for: entry) })
+            }
+        }
+    }
+}
+
 extension View {
     /// Asks before a collection goes.
     func collectionRemoval(_ asked: Binding<GameCollection?>, remove: @escaping (GameCollection) -> Void) -> some View {

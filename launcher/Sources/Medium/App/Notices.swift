@@ -71,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationWillFinishLaunching(_ n: Notification) {
         ArtworkCache.shared.restWhenAway()
+        WindowKeys.start()
         if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
     }
 
@@ -96,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store = Notices.store else { return .terminateNow }
         let loggingOut = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason)) != nil
+        if !loggingOut, WindowKeys.asksFirst() { return .terminateCancel }
         let allowed = mayQuit
         mayQuit = false   // one PIN, one try
         guard !allowed, !loggingOut, store.family.isOn, let g = store.games.first(where: { store.isRunning($0.id) || store.launching.contains($0.id) }) else {

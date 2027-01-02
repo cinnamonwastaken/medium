@@ -96,13 +96,27 @@ public sealed record ShopItem
     /// <summary>Steam's numbers for playing alone, together, against each other.</summary>
     public int[] Players { get; init; } = [];
     public string? Header { get; init; }
+    /// <summary>Steam's kind: 0 game, 1 demo, 4 add-on, 11 soundtrack.</summary>
+    public int Type { get; init; }
+    public bool Adult { get; init; }
+    /// <summary>Feature numbers and languages as the developer told Steam; null: no list.</summary>
+    public int[]? Features { get; init; }
+    public int[]? Menus { get; init; }
+    public int[]? Voiced { get; init; }
+    public int[]? Subbed { get; init; }
+    public string? Franchise { get; init; }
+    /// <summary>Developers and publishers.</summary>
+    public string[] Makers { get; init; } = [];
+    public int[] Demos { get; init; } = [];
+    /// <summary>The first time it came out anywhere.</summary>
+    public DateTime? First { get; init; }
     public string PriceText => Price?.Text ?? (Free ? Text.L("Kostenlos", "Free") : Soon ? Text.L("Erscheint bald", "Coming soon") : "");
     public Game Game => new() { Id = $"steam:{Id}", Name = Name, Store = Store.Steam, SteamId = Id, Owned = false, Link = $"steam://rungameid/{Id}" };
 }
 
-public sealed record Details(string About, string[] Genres, (string Small, string Full)[] Shots, string Released, string[] Developers, bool Workshop = false);
+public sealed record Details(string About, string[] Genres, (string Small, string Full)[] Shots, string Released, string[] Developers, bool Workshop = false, int[]? Dlc = null);
 public sealed record NewsItem(string Id, string Title, DateTime Date, bool Patch, string Text, string Link);
-public sealed record Achievement(string Name, string Detail, string? Icon, double Share, bool Unlocked, DateTime? When);
+public sealed record Achievement(string Name, string Detail, string? Icon, double Share, bool Unlocked, DateTime? When, bool Hidden = false);
 
 /// <summary>Steam's public shop: lists, prices, pictures, news.</summary>
 public static partial class SteamShop
@@ -169,7 +183,7 @@ public static partial class SteamShop
         : [.. Appid().Matches(html).Select(m => int.Parse(m.Groups[1].Value)).Distinct()];
 
     private static string Common => $"\"context\":{{\"language\":\"{Text.Steam}\",\"country_code\":\"{PriceRegion.Country}\",\"steam_realm\":1}},"
-        + "\"data_request\":{\"include_tag_count\":12,\"include_basic_info\":true,\"include_reviews\":true,\"include_platforms\":true,\"include_release\":true,\"include_assets\":true,\"include_all_purchase_options\":true}";
+        + "\"data_request\":{\"include_tag_count\":12,\"include_basic_info\":true,\"include_reviews\":true,\"include_platforms\":true,\"include_release\":true,\"include_assets\":true,\"include_all_purchase_options\":true,\"include_supported_languages\":true}";
 
     public static async Task<ShopItem[]?> Items(int[] ids)
     {
@@ -204,6 +218,7 @@ public static partial class SteamShop
     /// <summary>"27,99€" as every other store writes it: "27,99 €".</summary>
     private static string? Spaced(string? price) => price is null ? null : Euro().Replace(price, "$1\u00a0€");
 
+    private static int[] Numbers(JsonNode? list) => [.. list.List().Select(n => (int)(n.Int() ?? 0)).Where(n => n > 0).Distinct()];
     public static List<ShopItem> Parse(JsonNode? root)
     {
         var found = new List<ShopItem>();
@@ -228,11 +243,26 @@ public static partial class SteamShop
                 Shown = (r.At("type").Int() ?? 0) == 0 && !adult && (r.At("platforms", "windows") is not { } w || w.Yes()),
                 Tags = words.Length > 0 ? [.. words.Select(t => t.Id)] : [.. r.At("tagids").List().Select(t => (int)(t.Int() ?? 0)).Where(t => t > 0)],
                 Weights = [.. words.Select(t => t.Weight)], Players = [.. r.At("categories", "supported_player_categoryids").List().Select(t => (int)(t.Int() ?? 0))],
-                Header = SteamArt.Address(r, "header")
+                Header = SteamArt.Address(r, "header"),
+                Type = (int)(r.At("type").Int() ?? 0), Adult = adult,
+                Features = r.At("categories", "feature_categoryids") is JsonArray f ? Numbers(f) : null,
+                // Steam leaves out a zero and a no: a language without a number is English.
+                Menus = Spoken(r, "supported"), Voiced = Spoken(r, "full_audio"), Subbed = Spoken(r, "subtitles"),
+                // An entry can be a bare number.
+                Franchise = r.At("basic_info", "franchises").List().Select(x => x.At("name").Str()).FirstOrDefault(n => !string.IsNullOrEmpty(n)),
+                Makers = [.. r.At("basic_info", "developers").List().Concat(r.At("basic_info", "publishers").List()).Select(x => x.At("name").Str()).OfType<string>().Distinct()],
+                Demos = [.. r.At("related_items", "demos").List().Select(d => (int)(d.At("appid").Int() ?? 0)).Where(d => d > 0).Distinct()],
+                First = new[] { "original_steam_release_date", "original_release_date", "steam_release_date" }.Select(k => Time(r.At("release", k).Int())).Where(d => d is not null).Min()
             });
         }
         return found;
+
+        static int[]? Spoken(JsonNode item, string what) => item.At("supported_languages") is not JsonArray list ? null
+            : [.. list.List().Where(l => l.At(what).Yes()).Select(l => (int)(l.At("elanguage").Int() ?? 0)).Distinct()];
     }
+
+    /// <summary>The numbers of games Steam's search finds for a name.</summary>
+    public static Task<int[]?> Named(string term) => Kept($"named {term}", async () => Ids(await Twice(Results(("term", term))).ConfigureAwait(false)));
 
     // MARK: One game
 
@@ -250,7 +280,7 @@ public static partial class SteamShop
             [.. d.At("screenshots").List().Select(s => (s.At("path_thumbnail").Str() ?? "", s.At("path_full").Str() ?? "")).Where(s => Web.Https(s.Item1) && Web.Https(s.Item2))],
             d.At("release_date", "date").Str() ?? "", [.. d.At("developers").List().Select(x => x.Str() ?? "")],
             // Steam names it the same in every language.
-            d.At("categories").List().Any(c => c.At("description").Str()?.Contains("Workshop", StringComparison.OrdinalIgnoreCase) == true));
+            d.At("categories").List().Any(c => c.At("description").Str()?.Contains("Workshop", StringComparison.OrdinalIgnoreCase) == true), Numbers(d.At("dlc")));
     }
 
     public static Task<NewsItem[]?> News(int id) => Kept($"news {id}", async () =>
@@ -276,14 +306,16 @@ public static partial class SteamShop
 
     // MARK: Achievements
 
-    public static async Task<Achievement[]?> Achievements(int id)
+    /// <summary>`own`: only an answer that tells what the person has counts; Steam keeping that back is no "none".</summary>
+    public static async Task<Achievement[]?> Achievements(int id, bool own = false)
     {
         var all = await Web.Json(Web.Query("https://api.steampowered.com/IPlayerService/GetGameAchievements/v1/", ("appid", $"{id}"), ("language", Text.Steam))).ConfigureAwait(false);
         if (all is null) return null;
         JsonNode? mine = null;
         if (await SteamAccount.Token().ConfigureAwait(false) is { } t)
             mine = await SteamAccount.Asked("IPlayerService/GetUserAchievements", ("steamid", Settings.Now.SteamId), ("appid", $"{id}")).ConfigureAwait(false);
-        return ParseAchievements(all, mine, id);
+        var list = ParseAchievements(all, mine, id);
+        return own && mine is null && list.Length > 0 ? null : list;
     }
     public sealed record Compared(Achievement Item, bool Mine, bool Theirs);
     /// <summary>Both players' achievements in one game. null: Steam does not hand them out.</summary>
@@ -319,7 +351,7 @@ public static partial class SteamShop
             var has = own.TryGetValue(a.At("internal_key").Int() ?? 0, out var when);
             var icon = a.At(has || mine is null ? "icon" : "icon_gray").Str();
             return new Achievement(a.At("localized_name").Str() ?? "", a.At("hidden").Yes() && !has ? Text.L("Geheim", "Secret") : a.At("localized_desc").Str() ?? "",
-                string.IsNullOrEmpty(icon) ? null : $"https://shared.fastly.steamstatic.com/community_assets/images/apps/{id}/{icon}", a.At("player_percent_unlocked").Num() ?? 0, has, when);
+                string.IsNullOrEmpty(icon) ? null : $"https://shared.fastly.steamstatic.com/community_assets/images/apps/{id}/{icon}", a.At("player_percent_unlocked").Num() ?? 0, has, when, a.At("hidden").Yes());
         }).OrderByDescending(a => a.Unlocked).ThenByDescending(a => a.When ?? DateTime.MinValue).ThenByDescending(a => a.Share)];
     }
 }

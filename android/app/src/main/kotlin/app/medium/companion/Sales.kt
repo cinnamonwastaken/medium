@@ -24,7 +24,7 @@ class App : Application() {
         super.onCreate(); now = this
         // Windows games run in a process of their own; the rest of the app is not needed there.
         if (getProcessName().endsWith(":windows")) { Reports.load(); return }
-        Reports.load(); Shelf.load(); Here.load(); Collections.load(); Link.load(); Me.load()
+        Reports.load(); Shelf.load(); Here.load(); Collections.load(); Link.load(); Me.load(); Marks.load(); Seen.load(); AlmostDone.begin()
         Thread { Art.tidy(); Here.tidy() }.start()
     }
     companion object { lateinit var now: App; private set }
@@ -41,11 +41,31 @@ class Sales : JobService() {
                 for (i in fresh(now, Keep.told).take(6)) tell(i)
                 Keep.told = kept(found, Keep.told)
             }
+            refunds()
             jobFinished(p, found == null)
         }
         return true
     }
     override fun onStopJob(p: JobParameters): Boolean { work?.cancel(); return true }
+
+    /** Once per game, when the usual refund time runs out. Only with the yes given for messages. */
+    private suspend fun refunds() {
+        if (Shelf.mini || android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val now = System.currentTimeMillis() / 1000
+        val near = Me.games.mapNotNull { g -> val app = g.app ?: return@mapNotNull null
+            if ("$app" in Keep.warned) null else Refund.left(Seen.all[app] ?: 0, maxOf(g.min, Here.games.firstOrNull { it.app == app }?.min ?: 0), now)?.takeIf { it.soon }?.let { app to (g.name to it) } }
+        if (near.isEmpty()) return
+        val known = Steam.items(near.map { it.first })?.associateBy { it.app } ?: return
+        val m = getSystemService(NotificationManager::class.java)
+        m.createNotificationChannel(NotificationChannel("refund", t("Refund reminders", "Erinnerungen ans Zurückgeben"), NotificationManager.IMPORTANCE_DEFAULT))
+        for ((app, what) in near) {
+            if (known[app]?.free != false) continue
+            val (name, left) = what; val line = RefundWords.line(left)
+            val open = PendingIntent.getActivity(this, app, Intent(this, MainActivity::class.java).setData(Uri.parse("medium://game/$app")), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            m.notify("refund", app, Notification.Builder(this, "refund").setSmallIcon(R.drawable.ic_small).setContentTitle(name).setContentText(line).setStyle(Notification.BigTextStyle().bigText(line)).setContentIntent(open).setAutoCancel(true).build())
+            Keep.warned = Keep.warned + "$app"
+        }
+    }
 
     private fun tell(i: Item) {
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED && android.os.Build.VERSION.SDK_INT >= 33) return

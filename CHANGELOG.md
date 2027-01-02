@@ -2,9 +2,27 @@
 
 Written by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.
 
+## 1.18.0 (2027-01-02)
+
+- **Playing, finished, later**: Mark where you stand with a game. Home shows what you are playing, and finished games are no longer suggested.
+- **A card after playing**: How long you played and, where Medium knows them, your new achievements. You can switch it off in the settings.
+- **Series in order**: A game's page shows the other parts of its series, oldest first, and which ones you own.
+- **Add-ons and demos**: Add-ons stand on the game's page with their price. If there is a demo, you can try it from there.
+- **How long a refund is possible**: New Steam games show about how many days and how much playing time are left until a refund is normally no longer possible. Steam decides.
+- **Games that fit your life**: See and filter which games let you save anytime, need no quick reactions or let you turn off camera shake, and which ones speak your language.
+- **Almost done**: Games with most of their achievements, and the easiest one you are missing.
+- **A second chance**: Once a week Medium picks a well-liked game you own and hardly played.
+- **More in the quick menu** (Mac): Volume, pictures and friends, without leaving the game.
+- **Invitations without Steam's window** (Mac): Steam's own invitation window can't appear in games on the Mac. Medium's quick menu now shows your friends and sends the invitation.
+- **The Mac's shortcuts work everywhere** (Mac): ⌘W, ⌘M and ⌘Q now also work in full screen and with a pop-up open. In a game, ⌘Q asks first.
+- **A tidier library**: Three choices and one button for sorting and filtering, instead of a full row of them.
+
 ## 1.17.3 (2026-12-30)
 
 - **Videos in games** (Android): Games on the phone can now play their videos: the phone's own video chip decodes them. Before, that spot stayed empty, or the game did not go on.
+- **Controllers in more games** (Android): On the phone, many more games now recognise your controller, not only those made for Xbox controllers. In games that only know keyboard and mouse, its buttons become keys and its sticks move and look around.
+- **A mouse you can see** (Android): Games on the phone notice every movement at once, not only the next click, and show their pointer. In the menu during the game you can use the screen like a trackpad.
+- **Black windows** (Android): Launchers and simple 2D games could stay black, depending on the phone's graphics chip. That is fixed.
 - **The question about reports works again**: Seeing the introduction again, “Allow All” and “Don't Allow” did nothing. Now both keep your answer at once and lead on.
 - **Less memory** (Mac): In the same walk through Medium it now ends at 198 MB instead of 345. Pictures are held once instead of twice, and letters that turn no longer pile up.
 - **Less memory** (Windows): With 120 games it was 537 MB instead of 804 in our test. Only pictures near what you see are kept, and minimized Medium lets go of the large ones.

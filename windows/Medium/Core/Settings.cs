@@ -10,6 +10,10 @@ public sealed class Settings
     public string Language { get; set; } = "";
     /// <summary>Whose prices the shop shows; empty: Windows' own country.</summary>
     public string PriceCountry { get; set; } = "";
+    /// <summary>The language games should speak, by Steam's number; null: as Medium's.</summary>
+    public int? GameLanguage { get; set; }
+    /// <summary>A card after a round of play.</summary>
+    public bool Recap { get; set; } = true;
     /// <summary>The window with Steam's shop is as large as Medium's own.</summary>
     public bool ShopFills { get; set; }
     /// <summary>Only read: chosen before there were designs.</summary>

@@ -98,13 +98,13 @@ public sealed record PhoneFiles(string Root, List<(string Path, long Size, long 
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
     }
 
-    public async Task<byte[]?> Piece(int n, long at, int size)
+    public async Task<byte[]?> Piece(long n, long at, long size)
     {
         if (n < 0 || n >= List.Count || at < 0 || size is < 1 or > Most) return null;
         try
         {
-            using var h = File.OpenHandle(Path.Combine(Root, List[n].Path), options: FileOptions.Asynchronous);
-            var b = new byte[size]; var got = 0;
+            using var h = File.OpenHandle(Path.Combine(Root, List[(int)n].Path), options: FileOptions.Asynchronous);
+            var b = new byte[(int)size]; var got = 0;
             while (got < size) { var r = await RandomAccess.ReadAsync(h, b.AsMemory(got), at + got).ConfigureAwait(false); if (r == 0) break; got += r; }
             return got == size ? b : [];   // the file has changed: a short piece would shift everything after it
         }
@@ -226,7 +226,7 @@ public sealed class PhoneServer(int port = Wire.Port)
                 {
                     // A piece of a file: a zero byte, then the content.
                     if (l.Files is not { } files || m.At("n").Int() is not { } which || m.At("at").Int() is not { } at || m.At("size").Int() is not { } size) return;
-                    await l.Out.Writer.WriteAsync([0, .. await files.Piece((int)which, at, (int)size).ConfigureAwait(false) ?? []]).ConfigureAwait(false);
+                    await l.Out.Writer.WriteAsync([0, .. await files.Piece(which, at, size).ConfigureAwait(false) ?? []]).ConfigureAwait(false);
                     continue;
                 }
                 Message?.Invoke(l, m);

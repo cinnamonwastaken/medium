@@ -79,7 +79,7 @@ private enum CatalogSort: String, CaseIterable {
     }
 }
 
-private enum CatalogFilter: Hashable { case all, recent, favorites, problems, installed, bottle(Bottle.ID) }
+private enum CatalogFilter: Hashable { case all, recent, favorites, problems, installed, stage(Stage), bottle(Bottle.ID) }
 
 /// What a catalogue remembers while one of its games is open.
 @MainActor @Observable
@@ -93,6 +93,11 @@ private final class CatalogState {
     var signsIn = false
     var removing: Game?
     var collecting: CatalogEntry?
+    /// "Fits my life" and "Speaks my language"; Steam's facts for it, asked when first wanted.
+    var comfort = Comfort.Filter()
+    var facts: [Int: GameFacts] = [:]
+    var asking = false
+    var almost = false
     let selection = FlowSelection()
     /// How many posters stand side by side, for the arrow keys.
     @ObservationIgnored var columns = 1
@@ -148,6 +153,13 @@ private struct CatalogGames: View {
             }
         }
         .background { SelectionFollower(selection: state.selection, lines: lines, lights: mode != .covers) }
+        .task(id: state.comfort.isOn) {
+            guard state.comfort.isOn else { return }
+            state.asking = true
+            state.facts = await store.pickFacts()
+            state.asking = false
+        }
+        .sheet(isPresented: $state.almost) { AlmostDoneSheet() }
         .sheet(isPresented: $filling) { if let c = collection { FillCollectionSheet(id: c.id) } }
         .collectionRemoval($deleting) { c in nav.home(); store.removeCollection(c.id) }
         .alert("Sammlung umbenennen", isPresented: $renaming) {
@@ -166,12 +178,13 @@ private struct CatalogGames: View {
         if item == .steam { return store.steamEntries }
         // The library is everything the user has, installed or not.
         if item == .allGames, state.filter == .all || state.filter == .installed { return store.allEntries }
+        if case .stage(let s) = state.filter { return store.allEntries.filter { store.stage(of: $0) == s } }
         let place: Place = switch state.filter {
         case .recent: .recent
         case .favorites: .favorites
         case .problems: .problems
         case .bottle(let id): .bottle(id)
-        case .all, .installed: item
+        case .all, .installed, .stage: item
         }
         return store.entries(for: place)
     }
@@ -185,9 +198,11 @@ private struct CatalogGames: View {
         let steam = Dictionary(store.steamOwned.map { ($0.appID, $0) }, uniquingKeysWith: { a, _ in a })
         let text = state.text.trimmingCharacters(in: .whitespaces), sort = sort
         let counted = store.countedMinutes
+        let comfort = state.comfort, language = comfort.tongue == .off ? 0 : Comfort.ownLanguage
         var list: [CatalogLine] = []
         for e in source {
             if state.filter == .installed, !e.installed { continue }
+            if comfort.isOn, !comfort.lets(e.appID.flatMap { state.facts[$0] }, language: language) { continue }
             let game = e.gameID.flatMap { games[$0] }, app = e.appID.flatMap { steam[$0] }
             if !text.isEmpty, !e.name.localizedCaseInsensitiveContains(text), game?.exeName.localizedCaseInsensitiveContains(text) != true { continue }
             list.append(CatalogLine(entry: e, lastPlayed: [game?.lastPlayed, app?.lastPlayed].compactMap(\.self).max(), minutes: max(app?.playtimeMinutes ?? 0, counted[e.playKey] ?? 0)))
@@ -310,7 +325,7 @@ private struct CatalogGames: View {
             if !signedOut {
                 HStack(spacing: 22) {
                     ScrollView(.horizontal) { words }.scrollIndicators(.never).scrollClipDisabled()
-                        // Runs out softly before "Filtern" when a small window or large text leaves too little room.
+                        // Runs out softly before the menu when a small window or large text leaves too little room.
                         .mask {
                             HStack(spacing: 0) {
                                 Color.black.padding(.leading, -20)
@@ -318,13 +333,25 @@ private struct CatalogGames: View {
                             }
                             .padding(.vertical, -12)
                         }
-                    if all > 12 || !state.text.isEmpty { nameFilter }
-                    if !fixedOrder { sortMenu }
+                    if state.filtering { nameFilter }
+                    sortAndFilter(names: all > 12)
                     ChoiceChips(selection: Binding { mode } set: { m in withAnimation(.smooth(duration: 0.35)) { chosenMode = m } },
                                 choices: CatalogMode.allCases.map { ($0, $0.title) })
                         .fixedSize().accessibilityElement(children: .contain).accessibilityLabel("Ansicht")
                 }
                 .frame(height: 30)
+            }
+            if !filters.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        Text(filters.joined(separator: " · ")).font(.ui(14, .semibold)).fixedSize(horizontal: false, vertical: true)
+                        Button("Zurücksetzen") { state.comfort = .init(); if !isWord(state.filter) { state.filter = .all } }.buttonStyle(WordButtonStyle()).font(.ui(14)).fixedSize()
+                    }
+                    if state.comfort.isOn {
+                        Text(state.asking ? L("Medium fragt Steam nach deinen Spielen …") : L("Nur Spiele, bei denen Steam das angibt. Spiele ohne Angaben fehlen."))
+                            .font(.ui(13.5)).foregroundStyle(QuietStyle()).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
             if all > 0 { notice }
         }
@@ -343,6 +370,7 @@ private struct CatalogGames: View {
                 ArtMenuItem(title: L("Sammlung löschen …")) { deleting = c },
             ].filter { !store.family.isOn || $0.title != L("Teilen …") })
         } else if item == .allGames {
+            if !store.almostDone.isEmpty, !store.family.isOn { IconButton(title: L("Fast geschafft"), symbol: "trophy") { state.almost = true } }
             IconButton(title: L("Eine Windows-.exe zur Mediathek hinzufügen (⌘O)"), symbol: "plus") { nav.showAddGame = true }
         }
     }
@@ -378,10 +406,7 @@ private struct CatalogGames: View {
                 word(L("Alle"), .all); word(L("Installiert"), .installed)
             } else if item == .allGames {
                 word(L("Alle"), .all); word(L("Installiert"), .installed)
-                word(L("Zuletzt gespielt"), .recent)
                 word(L("Favoriten"), .favorites)
-                if state.filter == .problems || !store.games(for: .problems).isEmpty { word(L("Probleme"), .problems) }
-                if store.bottles.count > 1 { ForEach(store.bottles) { word($0.name, .bottle($0.id)) } }
             }
         }
         .frame(height: 30)
@@ -393,27 +418,19 @@ private struct CatalogGames: View {
             .accessibilityAddTraits(state.filter == f ? .isSelected : [])
     }
 
-    @ViewBuilder private var nameFilter: some View {
-        if state.filtering {
-            HStack(spacing: 6) {
-                TextField("Nach Name filtern", text: $state.text)
-                    .textFieldStyle(.plain).font(.ui(14)).frame(width: 150)
-                    .focused($focus, equals: .filter)
-                    .onSubmit { state.selection.id = nil; leaveFilter() }
-                    .onExitCommand { state.text = ""; state.filtering = false; leaveFilter() }
-                Button { state.text = ""; state.filtering = false; leaveFilter() } label: {
-                    Icon("xmark").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 26).contentShape(Rectangle())
-                }
-                .buttonStyle(WordButtonStyle()).accessibilityLabel("Filter löschen").help("Filter löschen")
+    private var nameFilter: some View {
+        HStack(spacing: 6) {
+            TextField("Nach Name filtern", text: $state.text)
+                .textFieldStyle(.plain).font(.ui(14)).frame(width: 150)
+                .focused($focus, equals: .filter)
+                .onSubmit { state.selection.id = nil; leaveFilter() }
+                .onExitCommand { state.text = ""; state.filtering = false; leaveFilter() }
+            Button { state.text = ""; state.filtering = false; leaveFilter() } label: {
+                Icon("xmark").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 26).contentShape(Rectangle())
             }
-            .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.25)).frame(height: 1) }
-        } else {
-            Button {
-                state.filtering = true
-                Task { focus = .filter }   // once the field is there
-            } label: { Text("Filtern").font(.ui(14)).contentShape(Rectangle()) }
-                .buttonStyle(WordButtonStyle())
+            .buttonStyle(WordButtonStyle()).accessibilityLabel("Filter löschen").help("Filter löschen")
         }
+        .overlay(alignment: .bottom) { Rectangle().fill(.white.opacity(0.25)).frame(height: 1) }
     }
 
     private func leaveFilter() {
@@ -421,21 +438,77 @@ private struct CatalogGames: View {
         state.refocus += 1
     }
 
-    private var sortMenu: some View {
-        Menu {
-            Picker("Sortieren", selection: Binding(get: { sort }, set: { chosenSort = $0 })) {
-                ForEach(CatalogSort.allCases, id: \.self) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.inline).labelsHidden()
-        } label: {
-            HStack(spacing: 5) {
-                Text(sort.title).font(.ui(14))
-                Icon("chevron.down").font(.system(size: 9, weight: .semibold))
-            }
-            .contentShape(Rectangle())
+    /// The three that stand as words; everything rarer is in the menu and shows as a line while it is on.
+    private func isWord(_ f: CatalogFilter) -> Bool { f == .all || f == .installed || f == .favorites }
+
+    private var filters: [String] {
+        var out: [String] = []
+        switch state.filter {
+        case .stage(let s): out.append(s.title)
+        case .recent: out.append(L("Zuletzt gespielt"))
+        case .problems: out.append(L("Probleme"))
+        case .bottle(let id): out.append(store.bottle(id)?.name ?? "")
+        case .all, .installed, .favorites: break
         }
-        .menuStyle(.button).buttonStyle(WordButtonStyle()).menuIndicator(.hidden).fixedSize()
-        .accessibilityLabel("Sortieren").accessibilityValue(sort.title).help("Sortieren")
+        out += Comfort.main.filter(state.comfort.features.contains).map(\.title)
+        switch state.comfort.tongue { case .off: break; case .any: out.append(L("In meiner Sprache")); case .voices: out.append(L("Mit Sprachausgabe")) }
+        return out
+    }
+
+    /// Only what has games.
+    private var groups: [(title: String, filter: CatalogFilter)] {
+        guard item == .allGames else { return [] }
+        var out = Stage.allCases.filter { s in state.filter == .stage(s) || store.stages.contains { $0.value == s.rawValue && store.entry(playKey: $0.key) != nil } }.map { ($0.title, CatalogFilter.stage($0)) }
+        if state.filter == .problems || !store.games(for: .problems).isEmpty { out.append((L("Probleme"), .problems)) }
+        if store.bottles.count > 1 { out += store.bottles.map { ($0.name, .bottle($0.id)) } }
+        return out
+    }
+
+    @ViewBuilder private func sortAndFilter(names: Bool) -> some View {
+        let comfort = item == .allGames || item == .steam, groups = groups
+        if !fixedOrder || comfort || names {
+            Menu {
+                if !fixedOrder {
+                    Picker("Sortieren", selection: Binding(get: { sort }, set: { chosenSort = $0 })) {
+                        ForEach(CatalogSort.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.inline)
+                }
+                if !groups.isEmpty {
+                    Section("Nur zeigen") {
+                        ForEach(groups, id: \.filter) { g in
+                            Toggle(g.title, isOn: Binding { state.filter == g.filter } set: { state.filter = $0 ? g.filter : .all })
+                        }
+                    }
+                }
+                if comfort {
+                    Section("Passt zu mir") {
+                        ForEach(Comfort.main, id: \.self) { f in
+                            Toggle(f.title, isOn: Binding { state.comfort.features.contains(f) } set: { on in
+                                if on { state.comfort.features.insert(f) } else { state.comfort.features.remove(f) }
+                            })
+                        }
+                    }
+                    Picker("Sprache", selection: $state.comfort.tongue) {
+                        Text("Egal").tag(Comfort.Filter.Tongue.off)
+                        Text("In meiner Sprache").tag(Comfort.Filter.Tongue.any)
+                        Text("Mit Sprachausgabe").tag(Comfort.Filter.Tongue.voices)
+                    }
+                    .pickerStyle(.inline)
+                }
+                if names {
+                    Divider()
+                    Button("Nach Name filtern") { state.filtering = true; Task { focus = .filter } }   // once the field is there
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Text(comfort || names ? L("Sortieren & Filtern") : L("Sortieren")).font(.ui(14))
+                    Icon("chevron.down").font(.system(size: 9, weight: .semibold))
+                }
+                .contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(WordButtonStyle(chosen: !filters.isEmpty)).menuIndicator(.hidden).fixedSize()
+        }
     }
 
     // MARK: Nothing to show
@@ -443,7 +516,7 @@ private struct CatalogGames: View {
     private var empty: some View {
         let look = emptyLook
         return VStack(spacing: 10) {
-            if loading {
+            if loading || state.asking {
                 ProgressView().controlSize(.small)
                 Text("Wird geladen …").foregroundStyle(QuietStyle())
             } else {
@@ -461,6 +534,8 @@ private struct CatalogGames: View {
     private struct EmptyLook { var title: String; var text: String; var button: String? = nil; var action: () -> Void = {} }
 
     private var emptyLook: EmptyLook {
+        if state.comfort.isOn { return EmptyLook(title: L("Nichts gefunden"), text: L("Mit diesen Filtern gibt es nichts."), button: L("Filter zurücksetzen")) { state.comfort = .init() } }
+        if case .stage = state.filter { return EmptyLook(title: L("Nichts gefunden"), text: L("Hier ist kein Spiel markiert.")) }
         if !state.text.isEmpty { return EmptyLook(title: L("Nichts gefunden"), text: L("Kein Spiel heißt so ähnlich wie „\(state.text)“.")) }
         if state.filter == .installed { return EmptyLook(title: L("Noch nichts installiert"), text: L("Installiere ein Spiel, dann erscheint es hier.")) }
         if item == .steam {
@@ -762,6 +837,7 @@ private struct EntryMenu: View {
             Divider()
             Button(store.isFavorite(entry) ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen") { store.toggleFavorite(entry) }
             CollectionMenu(entry: entry) { state.collecting = entry }
+            StageMenu(entry: entry)
         }
         if !store.family.isOn, let g = store.games.first(where: { $0.id == entry.gameID }) {
             Button("Im Finder zeigen") { NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: g.exePath)]) }

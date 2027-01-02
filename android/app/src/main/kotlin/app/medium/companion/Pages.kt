@@ -60,6 +60,8 @@ private val Bottom = 180.dp
 /** Behind buttons and the clock where art lies under them. */
 private val Dark = Color(0x99101116)
 
+/** To the minute, for one round. */
+fun span(min: Int) = if (min < 60 || min % 60 == 0) hours(min) else "${hours(min)} ${min % 60} min"
 fun hours(min: Int) = if (min < 60) "$min min" else "${"%,d".format(min / 60)} ${t("h", "Std.")}"
 fun ago(s: Long): String {
     val d = (System.currentTimeMillis() / 1000 - s) / 86400
@@ -87,12 +89,18 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
     fun roll() {
         val games = latest; if (games.size <= 2) return
         val i = games.indexOfFirst { it.id == at }.coerceAtLeast(0)
-        val ready = games.indices.filter { it != i && games[it].installed && !games[it].locked }
-        val n = ready.ifEmpty { games.indices.filter { it != i && !games[it].locked } }.randomOrNull() ?: return
+        val open = games.indices.filter { it != i && !games[it].locked && Marks.stage(games[it]) != Stage.Finished }
+        val ready = open.filter { games[it].installed }.ifEmpty { open }
+        val n = ready[Stages.draw(ready.map { Stages.bonus(Marks.stage(games[it])) }, Math.random()) ?: return]
         rolls++; jump.value = n
     }
     OnShake({ Nav.shakes && Nav.resumed && Nav.tab == Tab.Home && Nav.layers.isEmpty() && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Update.show && !Nav.disc && !Nav.tonight && !Nav.telling && !Nav.letter && !Nav.reports && Nav.leaving == null }) { roll() }
-    Column(Modifier.fillMaxSize().padding(bottom = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val offered by chance(games); val rows = homeRows(games, offered)
+    val scroll = rememberScrollState(); val scope = rememberCoroutineScope()
+    // The covers keep the whole screen; the rows come below them.
+    BoxWithConstraints(Modifier.fillMaxSize()) { val high = maxHeight
+    Column(if (rows.isEmpty()) Modifier.fillMaxSize() else Modifier.fillMaxSize().soft().verticalScroll(scroll)) {
+    Column(Modifier.fillMaxWidth().height(high).padding(bottom = 120.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Head("Medium", { Reach() }) {
             // One shape for the three, so that they don't lie on the picture like loose coins.
             Row(Modifier.clip(CircleShape).background(Dark).padding(horizontal = 4.dp)) {
@@ -111,8 +119,11 @@ private fun facts(g: Game) = listOfNotNull(if (Here.of(g) != null) t("On this ph
             Act(g, Modifier.widthIn(min = 168.dp))
             if (games.size > 2) Turned("dice", t("Pick for me", "Such mir was aus"), 52.dp, Soft, { tumble.value }, ::roll) else Spacer(Modifier.width(52.dp))
         }
+        if (rows.isNotEmpty()) Box(Modifier.padding(top = 4.dp).tap(t("More below", "Mehr darunter")) { scope.launch { scroll.animateScrollTo(scroll.maxValue) } }.size(48.dp, 28.dp), Alignment.Center) { Icon("chevron.down", 16.dp, Quiet) }
         Spacer(Modifier.height(if (Here.copying != null || Here.arrived != null) 78.dp else if (Shelf.running != null || Shelf.loading.isNotEmpty()) 66.dp else 0.dp))
     }
+    if (rows.isNotEmpty()) { HomeRowsPart(rows, games, offered); Spacer(Modifier.height(Bottom)) }
+    } }
 }
 
 /** Whether Medium on the computer is there. */
@@ -219,25 +230,36 @@ fun pasteCode() {
 // MARK: Library
 
 @Composable fun LibraryPage() {
-    var word by rememberSaveable { mutableStateOf("") }; var only by rememberSaveable { mutableIntStateOf(0) }
+    var word by rememberSaveable { mutableStateOf("") }; var only by rememberSaveable { mutableIntStateOf(0) }; var stage by rememberSaveable { mutableStateOf("") }
+    val wants = Nav.wants; val language = myLanguage()
+    // Only a filter needs Steam's words about every game.
+    val facts by produceState<Map<Int, Item>?>(null, wants.on, Shelf.games, Here.games, Me.games) { if (wants.on) value = Steam.items(Here.all().mapNotNull { it.app }).orEmpty().associateBy { it.app } }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { if (it != null) Here.add(it) }
     val shelf = Collections.all.firstOrNull { it.name == Nav.collection }
-    val games = remember(Shelf.games, Here.games, Me.games, word, only, shelf, Nav.order) { Here.all().filter { (if (shelf != null) shelf.has(it) else only == 0 || only == 1 && it.installed || only == 2 && Here.of(it) != null) && it.name.contains(word.trim(), true) }.let { l -> when (Nav.order) { 1 -> l.sortedBy { it.name.lowercase() }; 2 -> l.sortedByDescending { it.min }; else -> l } } }
+    val stages = Stage.entries.filter { s -> Here.all().any { Marks.stage(it) == s } }
+    if (stage.isNotEmpty() && stages.none { it.word == stage }) stage = ""
+    val games = remember(Shelf.games, Here.games, Me.games, word, only, shelf, Nav.order, stage, Marks.all, wants, facts, language) { Here.all().filter { g -> (if (shelf != null) shelf.has(g) else if (stage.isNotEmpty()) Marks.stage(g)?.word == stage else only == 0 || only == 1 && g.installed || only == 2 && Here.of(g) != null) && g.name.contains(word.trim(), true) && wants.takes(g.app?.let { facts?.get(it) }?.more, language) }.let { l -> when (Nav.order) { 1 -> l.sortedBy { it.name.lowercase() }; 2 -> l.sortedByDescending { it.min }; else -> l } } }
     Column(Modifier.fillMaxSize()) {
-        Head(t("Library", "Bibliothek")) { if (shelf != null) { Round("ellipsis", t("Change collection", "Sammlung ändern")) { Nav.sorting = shelf.name }; Spacer(Modifier.width(10.dp)) }; Round("slider.horizontal.3", t("Order", "Reihenfolge")) { Nav.ordering = true }; Spacer(Modifier.width(10.dp)); Round("folder.badge.plus", t("Add a game from this phone", "Spiel von diesem Handy hinzufügen")) { folder.launch(null) } }
+        Head(t("Library", "Bibliothek")) { if (shelf != null) { Round("ellipsis", t("Change collection", "Sammlung ändern")) { Nav.sorting = shelf.name }; Spacer(Modifier.width(10.dp)) }; Round("slider.horizontal.3", t("Order and filter", "Reihenfolge und Filter")) { Nav.ordering = true }; Spacer(Modifier.width(10.dp)); Round("folder.badge.plus", t("Add a game from this phone", "Spiel von diesem Handy hinzufügen")) { folder.launch(null) } }
         Field(word, t("Search your games", "In deinen Spielen suchen")) { word = it }
         // The own collections stand behind the fixed three.
-        val parts = listOf(t("All", "Alle"), t("Installed", "Installiert"), t("On this phone", "Auf diesem Handy")).mapIndexed { i, s -> "$i" to s } + Collections.all.map { "c" + it.name to it.name }
-        Choice(parts, if (shelf != null) "c" + shelf.name else "$only", Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), 15.sp) { if (it[0] == 'c') Nav.collection = it.drop(1) else { Nav.collection = null; only = it.toInt() } }
+        val parts = listOf(t("All", "Alle"), t("Installed", "Installiert"), t("On this phone", "Auf diesem Handy")).mapIndexed { i, s -> "$i" to s } + stages.map { "s" + it.word to stageWord(it) } + Collections.all.map { "c" + it.name to it.name } +
+            (if (Me.signedIn && AlmostDone.all.isNotEmpty()) listOf("a" to t("Almost done", "Fast geschafft")) else emptyList())
+        Choice(parts, if (shelf != null) "c" + shelf.name else if (stage.isNotEmpty()) "s$stage" else "$only", Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 4.dp), 15.sp) {
+            when (it[0]) { 'a' -> Nav.almost = true; 'c' -> { stage = ""; Nav.collection = it.drop(1) }; 's' -> { Nav.collection = null; stage = it.drop(1) }; else -> { Nav.collection = null; stage = ""; only = it.toInt() } }
+        }
+        if (wants.on) Words("Filter · " + LeftOut(), 13.sp, color = Quiet, modifier = Modifier.tap { Nav.ordering = true }.padding(horizontal = 20.dp, vertical = 8.dp))
+        if (wants.on && facts == null) { Empty(t("Looking …", "Schaue nach …")); return }
         if (games.isEmpty()) { when {
             word.isNotBlank() -> Nothing("magnifyingglass", t("No game fits", "Kein Spiel passt"), t("Try another word.", "Versuch es mit einem anderen Wort."))
+            wants.on -> Nothing("magnifyingglass", t("No game fits", "Kein Spiel passt"), LeftOut(), t("Remove filters", "Filter entfernen")) { Nav.wants = Wants() }
             shelf != null -> Nothing("folder", t("Nothing in here yet", "Hier ist noch nichts"), t("Open a game and press the folder to add it.", "Öffne ein Spiel und drück auf den Ordner, um es hineinzulegen."))
             Here.all().isEmpty() -> Nothing("square.grid.2x2", t("Your games stand here", "Hier stehen deine Spiele"), t("Sign in with Steam or connect a computer.", "Melde dich bei Steam an oder verbinde einen Computer."), t("Sign in with Steam", "Mit Steam anmelden")) { Nav.signing = true }
             only == 2 -> Nothing("tray.and.arrow.down", t("Play on this phone", "Spiel auf diesem Handy"), t("Windows games run here, too. Download one of your Steam games, bring one over from your computer, or add a folder.", "Windows-Spiele laufen auch hier. Lade eins deiner Steam-Spiele, hol eins von deinem Computer oder füge einen Ordner hinzu."), t("Add a folder", "Ordner hinzufügen")) { folder.launch(null) }
             else -> Nothing("tray.and.arrow.down", t("Nothing installed", "Nichts installiert"), t("Installed games show here.", "Installierte Spiele stehen hier."))
         }; return }
         LazyVerticalGrid(GridCells.Adaptive(104.dp), Modifier.fillMaxSize().fade(), contentPadding = PaddingValues(20.dp, 14.dp, 20.dp, Bottom), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(games, { it.id }) { g -> Case(g.app, g.name, Modifier.animateItem().tap(g.name) { Nav.open(g) }.fillMaxWidth().aspectRatio(2 / 3f).graphicsLayer { alpha = if (g.installed) 1f else 0.8f }, 360) }
+            items(games, { it.id }) { g -> Case(g.app, g.name, Modifier.animateItem().tap(g.name, long = { Nav.staging = Stages.key(g.app, g.id) to g.name }) { Nav.open(g) }.fillMaxWidth().aspectRatio(2 / 3f).graphicsLayer { alpha = if (g.installed) 1f else 0.8f }, 360) }
         }
     }
 }
@@ -264,8 +286,11 @@ fun Modifier.fade() = graphicsLayer { compositingStrategy = CompositingStrategy.
 
 /** The order of the library. */
 @Composable fun OrderSheet() = Sheet({ Nav.ordering = false }) {
-    Words(t("Order", "Reihenfolge"), 23.sp, 700)
+    Words(t("Order and filter", "Reihenfolge und Filter"), 23.sp, 700)
+    Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()), Arrangement.spacedBy(14.dp)) {
     Panel { for ((n, name) in listOf(t("Last played", "Zuletzt gespielt"), t("By name", "Nach Namen"), t("Most played", "Am meisten gespielt")).withIndex()) Setting(listOf("clock", "list.bullet", "flame")[n], name, end = if (Nav.order == n) "checkmark" else null) { Nav.order = n; Keep.order = n; Nav.ordering = false } }
+    FilterParts()
+    }
 }
 
 // MARK: Shop
@@ -273,8 +298,9 @@ fun Modifier.fade() = graphicsLayer { compositingStrategy = CompositingStrategy.
 @Composable fun ShopPage() {
     var part by rememberSaveable { mutableIntStateOf(0) }; var word by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-        Head("Shop") { if (part == 2) Bell() }
+        Head("Shop") { if (part == 2) { Bell(); Spacer(Modifier.width(10.dp)) }; if (part != 1 || word.isNotBlank()) Round("slider.horizontal.3", "Filter", ground = if (Nav.wants.on) Color.White.copy(0.3f) else Soft) { Nav.filtering = true } }
         Field(word, t("Search Steam", "Bei Steam suchen")) { word = it }
+        if (Nav.wants.on && (part != 1 || word.isNotBlank())) Words("Filter · " + LeftOut(), 13.sp, color = Quiet, modifier = Modifier.tap { Nav.filtering = true }.padding(horizontal = 20.dp, vertical = 6.dp))
         if (word.isBlank()) Choice(listOf(0 to t("Discover", "Entdecken"), 1 to t("Free now", "Gerade gratis"), 2 to t("Wishlist", "Wunschliste")), part, Modifier.padding(horizontal = 20.dp, vertical = 4.dp), 15.sp) { part = it }
         when { word.isNotBlank() -> Search(word.trim()); part == 0 -> Discover(); part == 1 -> Free(); else -> Wishes() }
     }
@@ -282,24 +308,26 @@ fun Modifier.fade() = graphicsLayer { compositingStrategy = CompositingStrategy.
 
 /** Asked again when the shop is opened after half an hour; what failed is asked again at once. */
 @Composable private fun <T : Any> ask(key: Any?, f: suspend () -> T?): State<Result<T>?> = produceState<Result<T>?>(null, key, Nav.fresh) { val new = f(); if (new == null && value?.isSuccess == true) return@produceState; value = new?.let { Result.success(it) } ?: Result.failure(Exception()) }
+/** The shop's lists, without what the filters leave out. */
+private fun fitting(all: List<Item>) = myLanguage().let { l -> all.filter { Nav.wants.takes(it.more, l) } }
 @Composable private fun Offline() = Empty(t("Steam is not reachable right now.", "Steam ist gerade nicht erreichbar."))
 
 @Composable private fun Search(word: String) {
     val found by produceState<Result<List<Item>>?>(null, word) { value = null; delay(350); value = Steam.search(word)?.let { Result.success(it) } ?: Result.failure(Exception()) }
     val f = found
-    when { f == null -> Empty(t("Searching …", "Suche …")); f.isFailure -> Offline(); f.getOrThrow().isEmpty() -> Empty(t("Nothing found.", "Nichts gefunden.")); else -> Wide(f.getOrThrow()) }
+    when { f == null -> Empty(t("Searching …", "Suche …")); f.isFailure -> Offline(); fitting(f.getOrThrow()).isEmpty() -> Empty(t("Nothing found.", "Nichts gefunden.")); else -> Wide(fitting(f.getOrThrow())) }
 }
 
 @Composable private fun Discover() {
     val top by ask("top") { Steam.row(Steam.Row.Top) }; val deals by ask("deals") { Steam.row(Steam.Row.Deals) }; val new by ask("new") { Steam.row(Steam.Row.New) }
-    val taste = Nav.taste; val you by ask(taste) { if (taste.empty) emptyList() else Picks.forYou(taste, Here.all().mapNotNull { it.app }.toSet()) }
+    val taste = Nav.taste; val you by ask(taste to Marks.all) { if (taste.empty) emptyList() else Picks.forYou(taste, Here.all().mapNotNull { it.app }.toSet() + Keep.never) { Marks.of(Stages.key(it, "")) } }
     if (listOf(top, deals, new).all { it?.isFailure == true }) return Offline()
     val rows = (if (taste.empty) emptyList() else listOf(t("For you", "Für dich") to you)) + listOf(t("On sale", "Im Angebot") to deals, t("Popular now", "Gerade beliebt") to top, t("New", "Neu") to new)
     LazyColumn(Modifier.fillMaxSize().fade(), contentPadding = PaddingValues(top = 14.dp, bottom = Bottom)) {
-        if (deals?.isFailure != true) item { Large(deals?.getOrNull()?.take(5)) }
+        if (deals?.isFailure != true) item { Large(deals?.getOrNull()?.let { fitting(it).take(5) }) }
         if (taste.empty) item { Panel(modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 26.dp)) { Setting("sparkles", t("Games picked for you", "Spiele für dich ausgesucht"), t("Tell Medium what you like to play.", "Sag Medium, was du gern spielst.")) { Nav.tasting = true } } }
         items(rows) { (name, list) ->
-            val all = list?.getOrNull()?.let { if (list === deals) it.drop(5) else it }
+            val all = list?.getOrNull()?.let { fitting(it) }?.let { if (list === deals) it.drop(5) else it }
             if (list == null || !all.isNullOrEmpty()) Column(Modifier.padding(bottom = 26.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Words(name, 20.sp, 700, modifier = Modifier.weight(1f).padding(vertical = 8.dp))
@@ -379,7 +407,7 @@ fun Modifier.fade() = graphicsLayer { compositingStrategy = CompositingStrategy.
     if (Shelf.wishes.isEmpty()) return Nothing("heart", t("No wishes yet", "Noch keine Wünsche"), t("Games you wish for on Steam or in Medium on your computer show here, with their prices.", "Hier stehen die Spiele, die du dir bei Steam oder in Medium am Computer wünschst, mit ihren Preisen."))
     val all by ask(Shelf.wishes) { Steam.items(Shelf.wishes) }
     val a = all ?: return Empty(t("Looking up prices …", "Schaue nach Preisen …"))
-    Wide((a.getOrNull() ?: return Offline()).sortedByDescending { it.price?.off ?: 0 })
+    Wide(fitting(a.getOrNull() ?: return Offline()).sortedByDescending { it.price?.off ?: 0 })
 }
 
 /** Tells about sales, once the user wants it. */
@@ -459,6 +487,7 @@ private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spi
     LaunchedEffect(p.app, Link.state) { val own = if (g != null && Me.has(p.app)) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Me.trophies(p.app!!) } else null
         if (own != null) Shelf.trophies[p.app!!] = own else if (g != null && p.app != null && Link.state == Link.State.Connected) Link.say("achievements") { put("app", p.app) } }
     val trophies = p.app?.let { Shelf.trophies[it] }.orEmpty(); var all by remember(p) { mutableStateOf(false) }
+    val stageKey = p.app?.let { Stages.key(it, "") } ?: g?.id
     val i = item
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 60.dp)) {
         item {
@@ -478,18 +507,23 @@ private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spi
                     Words(g?.name ?: i?.name ?: p.name, 29.sp, 700, modifier = Modifier.padding(horizontal = 24.dp), center = true, lines = 3)
                     val line = g?.let(::facts)?.ifEmpty { null } ?: i?.by.orEmpty()
                     if (line.isNotEmpty()) Words(line, 14.sp, color = Quiet, modifier = Modifier.padding(top = 4.dp), center = true)
+                    if (stageKey != null) Marks.of(stageKey)?.let { s -> Row(Modifier.padding(top = 6.dp).tap(stageWord(s)) { Nav.staging = stageKey to (g?.name ?: i?.name ?: p.name) }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) { Icon(stageIcon(s), 15.dp); Words(stageWord(s), 14.sp, 600) } }
                     Spacer(Modifier.height(18.dp))
-                    if (g != null) { Act(g, Modifier.widthIn(min = 180.dp)); Place(g) }
-                    else if (i != null) { Main(if (i.free) t("Get on Steam", "Bei Steam holen") else i.price?.let { t("Buy · ${it.now}", "Kaufen · ${it.now}") } ?: t("On Steam", "Bei Steam"), "bag", Modifier.widthIn(min = 180.dp)) { steamPage(i.app) }; if ((i.price?.off ?: 0) > 0) Box(Modifier.padding(top = 10.dp)) { Cost(i, 14) } }
+                    if (g != null) { Act(g, Modifier.widthIn(min = 180.dp)); i?.let { RefundLine(it, g) }; Place(g) }
+                    else if (i != null) { Main(if (i.free) t("Get on Steam", "Bei Steam holen") else i.price?.let { t("Buy · ${it.now}", "Kaufen · ${it.now}") } ?: t("On Steam", "Bei Steam"), "bag", Modifier.widthIn(min = 180.dp)) { steamPage(i.app) }; if ((i.price?.off ?: 0) > 0) Box(Modifier.padding(top = 10.dp)) { Cost(i, 14) }
+                        // The phone can only load a demo the account has already; else Steam's page hands it out.
+                        val demo = i.more.demos.firstOrNull()
+                        if (demo != null && !Shelf.mini) Box(Modifier.padding(top = 10.dp)) { Second(t("Try the demo", "Demo ausprobieren")) { if (Me.has(demo)) Nav.fetching = Game("steam:$demo", demo, "${i.name} Demo", 0, false, false, false, 0) else steamPage(demo) } } }
                     Shelf.running?.takeIf { it.id == g?.id && !it.starting }?.let { r -> Spacer(Modifier.height(12.dp)); Controls(r) }
                 }
-                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween) { Round("chevron.left", t("Back", "Zurück"), ground = Dark) { Nav.page = null }; Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { if (g != null && !g.locked) Round("folder", t("Collections", "Sammlungen"), ground = Dark) { Nav.shelving = g }; if (p.app != null) Round("arrow.up.forward", t("On Steam", "Bei Steam"), ground = Dark) { steamPage(p.app) } } }
+                Row(Modifier.fillMaxWidth().statusBarsPadding().padding(16.dp), Arrangement.SpaceBetween) { Round("chevron.left", t("Back", "Zurück"), ground = Dark) { Nav.page = null }; Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { if (stageKey != null && g?.locked != true) Round(Marks.of(stageKey)?.let { stageIcon(it) } ?: "bookmark", t("Playing, finished, later", "Gerade, durchgespielt, später"), ground = Dark) { Nav.staging = stageKey to (g?.name ?: i?.name ?: p.name) }; if (g != null && !g.locked) Round("folder", t("Collections", "Sammlungen"), ground = Dark) { Nav.shelving = g }; if (p.app != null) Round("arrow.up.forward", t("On Steam", "Bei Steam"), ground = Dark) { steamPage(p.app) } } }
             }
         }
         if (i != null && i.text.isNotEmpty()) item { Panel(modifier = Modifier.padding(horizontal = 16.dp).padding(top = 28.dp, bottom = 12.dp)) { Inside {
             Words(i.text, 15.sp)
             if (i.review.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) { Icon("hand.thumbsup", 18.dp, Quiet); Words(t("${i.review} · ${i.good} % positive", "${i.review} · ${i.good} % positiv"), 14.sp, color = Quiet) }
         } } }
+        if (i != null) item { FitsPart(i) }
         if (trophies.isNotEmpty()) {
             val done = trophies.count { it.done }; val shown = if (all) trophies else trophies.take(4); val more = !all && trophies.size > 4
             item {
@@ -509,7 +543,7 @@ private fun doing(f: Friend) = when (f.state) { 0 -> f.game ?: t("Playing", "Spi
             if (more) item { Box(Modifier.padding(horizontal = 16.dp).slab(false, true)) { Setting(null, t("Show all ${trophies.size}", "Alle ${trophies.size} zeigen"), end = "chevron.down") { all = true } } }
             item { Spacer(Modifier.height(12.dp)) }
         }
-        if (p.app != null) { if (g == null && i?.price != null) item { Lowest(p.app) }; item { NewsPart(p.app) } }
+        if (p.app != null) { if (!Shelf.mini) item { AddOnsPart(p.app) }; if (i != null) item { SeriesPart(i) }; if (g == null && i?.price != null) item { Lowest(p.app) }; item { NewsPart(p.app) } }
     }
 }
 /** A new value is glided to; only the drawing changes on the way. */

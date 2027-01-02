@@ -22,6 +22,7 @@ extension LibraryStore {
         shop.forgetAccount()
         steamOwned = []; steamFamily = []; steamAchievements = [:]; achievementLists = [:]; steamIsFresh = false; steamError = nil
         steamSignInExpired = false
+        forgetRefunds(); forgetAlmostDone()
         try? FileManager.default.removeItem(at: Paths.support.appending(path: "steam-owned.json"))
         try? FileManager.default.removeItem(at: Self.familyFile)
         Task { await ShopPage.forget() }   // the store window's own sign-in goes too
@@ -56,6 +57,8 @@ extension LibraryStore {
             steamIsFresh = true
             steamSignInExpired = false
             try? JSONEncoder().encode(steamOwned).write(to: Paths.support.appending(path: "steam-owned.json"), options: .atomic)
+            noteSeen(found)
+            fetchAlmostDoneLater()
         } catch where began != steamStamp {
         } catch {
             steamError = error.localizedDescription
@@ -117,6 +120,7 @@ extension LibraryStore {
 
     func loadSteamCache() {
         if steamFamily.isEmpty, let d = try? Data(contentsOf: Self.familyFile), let list = try? JSONDecoder().decode([SteamApp].self, from: d) { steamFamily = list }
+        loadAlmostDone()
         guard steamOwned.isEmpty, let d = try? Data(contentsOf: Paths.support.appending(path: "steam-owned.json")),
               let list = try? JSONDecoder().decode([SteamApp].self, from: d) else { return }
         steamOwned = list

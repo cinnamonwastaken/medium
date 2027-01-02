@@ -1,0 +1,153 @@
+From: Medium
+Subject: [PATCH] winemac.drv: The Mac's shortcuts in windows that are no game.
+
+Command-W, Command-M, Command-H and Command-Q do in Windows programs what they do everywhere on the Mac, and
+in Steam's windows Command also acts as Control (copy, paste). A program that draws with Metal or OpenGL, or
+holds the pointer, keeps its keys.
+
+diff -ruN a/dlls/winemac.drv/Makefile.in b/dlls/winemac.drv/Makefile.in
+--- a/dlls/winemac.drv/Makefile.in	2027-01-02 01:11:23
++++ b/dlls/winemac.drv/Makefile.in	2027-01-02 01:11:36
+@@ -20,6 +20,7 @@
+ SOURCES = \
+ 	dxmt.c \
+ 	frames.m \
++	shortcuts.m \
+ 	clipboard.c \
+ 	cocoa_app.m \
+ 	cocoa_clipboard.m \
+diff -ruN a/dlls/winemac.drv/cocoa_app.h b/dlls/winemac.drv/cocoa_app.h
+--- a/dlls/winemac.drv/cocoa_app.h	2027-01-02 01:11:23
++++ b/dlls/winemac.drv/cocoa_app.h	2027-01-02 01:11:36
+@@ -153,4 +153,6 @@
+ BOOL medium_trackpad_event(NSEvent *event, WineWindow *capture, BOOL cursor_hidden);
+ BOOL medium_trackpad_relative(BOOL cursor_hidden);
+ void medium_trackpad_synced(void);
++BOOL medium_shortcut(NSEvent *event, BOOL pointer_held);
++void medium_shortcuts_draws(void);
+ NSUInteger medium_trackpad_modifiers(NSUInteger flags);
+diff -ruN a/dlls/winemac.drv/cocoa_app.m b/dlls/winemac.drv/cocoa_app.m
+--- a/dlls/winemac.drv/cocoa_app.m	2027-01-02 01:11:23
++++ b/dlls/winemac.drv/cocoa_app.m	2027-01-02 01:11:36
+@@ -1792,6 +1792,7 @@
+         }
+         else if (type == NSEventTypeKeyDown)
+         {
++            if (medium_shortcut(anEvent, cursorHidden || self.clippingCursor)) return TRUE;
+             // -[NSApplication sendEvent:] seems to consume presses of the Help
+             // key (Insert key on PC keyboards), so we have to bypass it and
+             // send the event directly to the window.
+diff -ruN a/dlls/winemac.drv/cocoa_opengl.m b/dlls/winemac.drv/cocoa_opengl.m
+--- a/dlls/winemac.drv/cocoa_opengl.m	2027-01-02 01:11:23
++++ b/dlls/winemac.drv/cocoa_opengl.m	2027-01-02 01:11:36
+@@ -204,6 +204,7 @@
+ {
+ @autoreleasepool
+ {
++    medium_shortcuts_draws();
+     return [[WineOpenGLContext alloc] initWithCGLContextObj:cglctx];
+ }
+ }
+diff -ruN a/dlls/winemac.drv/cocoa_window.m b/dlls/winemac.drv/cocoa_window.m
+--- a/dlls/winemac.drv/cocoa_window.m	2027-01-02 01:11:23
++++ b/dlls/winemac.drv/cocoa_window.m	2027-01-02 01:11:36
+@@ -3581,6 +3581,7 @@
+ {
+     __block WineMetalView *metalView;
+ 
++    medium_shortcuts_draws();
+     OnMainThread(^{
+         metalView = [view newMetalViewWithDevice:device];
+     });
+diff -ruN a/dlls/winemac.drv/macdrv_main.c b/dlls/winemac.drv/macdrv_main.c
+--- a/dlls/winemac.drv/macdrv_main.c	2027-01-02 01:11:23
++++ b/dlls/winemac.drv/macdrv_main.c	2027-01-02 01:11:36
+@@ -420,6 +420,8 @@
+ extern void medium_frames_init(const char *exe);
+ /* Medium: playing with the trackpad (trackpad.m) */
+ extern void medium_trackpad_init(const char *exe);
++/* shortcuts.m */
++extern void medium_shortcuts_init(const char *exe);
+ 
+ static void init_frames(void)
+ {
+@@ -434,6 +436,7 @@
+     exe[len] = 0;
+     medium_frames_init(exe);
+     medium_trackpad_init(exe);
++    medium_shortcuts_init(exe);
+ }
+ 
+ static NTSTATUS macdrv_init(void *arg)
+diff -ruN a/dlls/winemac.drv/shortcuts.m b/dlls/winemac.drv/shortcuts.m
+--- a/dlls/winemac.drv/shortcuts.m	1970-01-01 01:00:00
++++ b/dlls/winemac.drv/shortcuts.m	2027-01-02 01:11:36
+@@ -0,0 +1,68 @@
++/*
++ * The Mac's own shortcuts in windows that are no game: Command-W closes the window, Command-M puts it into
++ * the Dock, Command-H hides the program, Command-Q ends it. In Steam's windows Command also acts as
++ * Control, so copying and pasting work as everywhere on the Mac.
++ *
++ * To Windows programs Command is Alt, and a game may use Alt with any of these letters. A program that draws
++ * with Metal or OpenGL therefore keeps them all, and so does one that hides the pointer; Medium itself takes
++ * care of Command-Q there. It does so for Steam too: ended from here, Steam's window would only come back.
++ *
++ * Written for Medium, LGPL 2.1 or later like Wine.
++ */
++
++#if 0
++#pragma makedep unix
++#endif
++
++#include "config.h"
++
++#import "cocoa_app.h"
++#import "cocoa_event.h"
++#import "cocoa_window.h"
++
++static BOOL draws, steam;
++
++/* exe: the program's file name, as UTF-8. Called once per process, before any window exists. */
++void medium_shortcuts_init(const char *exe)
++{
++    static const char *names[] = { "steam.exe", "steamwebhelper.exe", "steamwebhelper_real.exe" };
++    int i;
++
++    for (i = 0; i < 3; i++) if (exe && !strcasecmp(exe, names[i])) steam = YES;
++    if (steam) left_command_is_ctrl = right_command_is_ctrl = true;
++}
++
++void medium_shortcuts_draws(void)
++{
++    draws = YES;
++}
++
++/* TRUE: the key was for the Mac, the program never hears of it. */
++BOOL medium_shortcut(NSEvent *event, BOOL pointer_held)
++{
++    static const NSUInteger all = NSEventModifierFlagCommand | NSEventModifierFlagOption |
++                                  NSEventModifierFlagControl | NSEventModifierFlagShift;
++    WineWindow *window = (WineWindow *)event.window;
++    NSString *key;
++
++    if (draws && !steam) return FALSE;
++    if ((event.modifierFlags & all) != NSEventModifierFlagCommand) return FALSE;
++    if (![window isKindOfClass:[WineWindow class]] || pointer_held) return FALSE;
++    key = [event.charactersIgnoringModifiers lowercaseString];
++    if ([key isEqualToString:@"w"])
++    {
++        if (!event.isARepeat) [window windowShouldClose:nil];
++    }
++    else if ([key isEqualToString:@"m"])
++    {
++        if (!event.isARepeat && !window.isMiniaturized) [window miniaturize:nil];
++    }
++    else if ([key isEqualToString:@"h"]) [NSApp hide:nil];
++    else if ([key isEqualToString:@"q"])
++    {
++        if (event.isARepeat) return TRUE;
++        if (steam) [window windowShouldClose:nil]; else [NSApp terminate:nil];
++    }
++    else return FALSE;
++    return TRUE;
++}

@@ -234,6 +234,7 @@ public class Dialog : Panel
     /// <summary>What closing would lose, asked each time; null: nothing. Esc, a controller's B and a click beside the card then ask first.</summary>
     protected Func<(string Title, string Text)?>? Loses { get; set; }
     private bool meant;
+    internal virtual (string Title, string Text)? Lost => closing ? null : Loses?.Invoke();
     /// <summary>Closes it without a question.</summary>
     protected void Leave() { meant = true; Close(); }
     private bool closing;

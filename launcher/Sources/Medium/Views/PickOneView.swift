@@ -114,7 +114,7 @@ struct PickOneSheet: View {
 
     private func rank() {
         guard let facts else { return }
-        withAnimation(.smooth(duration: 0.3)) { list = wish.ranked(store.pickChoices.filter { c in !store.family.isOn || store.steamApp(c.appID).map { store.lock(store.entry($0)) == nil } == true }, facts: facts, seed: seed); at = 0 }
+        withAnimation(.smooth(duration: 0.3)) { list = wish.ranked(store.pickChoices.filter { c in !store.family.isOn || store.steamApp(c.appID).map { store.lock(store.entry($0)) == nil } == true }, facts: facts, seed: seed, stages: store.appStages); at = 0 }
     }
 
     /// The next best; after a dozen a new order.

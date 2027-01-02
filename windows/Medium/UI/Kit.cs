@@ -630,6 +630,8 @@ public sealed class Scroller : ScrollViewer
     public bool InCard { get; init; }
     /// <summary>Fades at the bottom too, for a page that ends above something.</summary>
     public bool FootFades { get; init; }
+    /// <summary>true: the wheel is not for this list right now.</summary>
+    public Func<PointerWheelEventArgs, bool>? Leaves { get; set; }
     private void MeltInCard()
     {
         double Step(double more) => Math.Clamp(Math.Round(more / 6) * 6, 0, 36);
@@ -658,6 +660,7 @@ public sealed class Scroller : ScrollViewer
     private (bool, bool, double) melted;
     private void Wheel(object? sender, PointerWheelEventArgs e)
     {
+        if (Leaves?.Invoke(e) == true) return;
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         var (x, y) = shift ? (e.Delta.Y, 0) : (e.Delta.X, e.Delta.Y);
         if (Sideways ? Math.Abs(x) <= Math.Abs(y) : Math.Abs(y) < Math.Abs(x)) return;

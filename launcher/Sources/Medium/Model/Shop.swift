@@ -14,6 +14,7 @@ final class Shop {
     private(set) var reports: [Int: SteamShop.LinuxReport] = [:]
     private(set) var offline = false
     @ObservationIgnored private var alikes: [Int: [ShopItem]] = [:]
+    @ObservationIgnored private var series: [Int: [ShopItem]] = [:]
     @ObservationIgnored private var asked: [String: Date] = [:]
     /// Both count up so that an answer still under way knows it is too late.
     @ObservationIgnored private(set) var signOuts = 0
@@ -66,7 +67,7 @@ final class Shop {
     /// Another country: every price is asked for anew, and the lowest one seen was in other money.
     func forgetPrices() {
         priceChanges += 1
-        lists = [:]; topics = [:]; items = [:]; alikes = [:]; asked = asked.filter { $0.key == "friends" }
+        lists = [:]; topics = [:]; items = [:]; alikes = [:]; series = [:]; asked = asked.filter { $0.key == "friends" }
         prices = [:]; wished = []; quiet = true; save()
     }
 
@@ -126,6 +127,22 @@ final class Shop {
             .map { ($0, PickEngine.likeness(mine, PickEngine.vector($0.facts))) }.sorted { $0.1 > $1.1 }.prefix(16).map(\.0)
         alikes[key] = list
         return list
+    }
+
+    /// What Steam's search finds for the game's series; Series.members sorts it out. Empty when it names none.
+    func seriesFound(_ item: ShopItem) async -> [ShopItem] {
+        if let hit = series[item.appID] { return hit }
+        var terms = [Series.stem(item.name), item.facts.franchise].compactMap { $0 }
+        if terms.count == 2, Series.franchise(terms[0]) == Series.franchise(terms[1]) { terms.removeLast() }
+        guard !terms.isEmpty else { return [] }
+        var found: [ShopItem] = []
+        for term in terms {
+            guard let some = await SteamShop.named(term) else { return found }   // no answer: asked again next time
+            found += some
+        }
+        remember(found)
+        series[item.appID] = found
+        return found
     }
 
     @discardableResult

@@ -182,6 +182,9 @@ public class WineActivity extends androidx.activity.ComponentActivity implements
         if (id != null && minutes > 0)
             try ( java.io.FileWriter w = new java.io.FileWriter( new File( getFilesDir(), "played" ), true )) { w.write( id + " " + minutes + "\n" ); }
             catch ( IOException e ) { Log.w( LOGTAG, "playing time not noted", e ); }
+        // The card after a game: five minutes or more, and it did not end in a message about trouble.
+        if (id != null && glass != null && glass.getTrouble() == null && began != 0 && System.currentTimeMillis() - began - stoodStill >= 300000)
+            app.medium.companion.Recap.INSTANCE.note( this, id, String.valueOf( getIntent().getStringExtra( EXTRA_NAME )), getIntent().getIntExtra( EXTRA_APP, 0 ), (int) minutes );
         new Thread( () -> { stopWine(); runOnUiThread( () -> { finishAndRemoveTask(); app.medium.companion.Reports.INSTANCE.closes(); android.os.Process.killProcess( android.os.Process.myPid() ); } ); } ).start();
     }
 

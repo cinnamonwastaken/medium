@@ -2,7 +2,7 @@ import SwiftUI
 
 /// A stop for the up and down keys on the start page.
 enum HomeRow: Hashable {
-    case showcase, loading, picks, picked(PickRow.Kind), favorites, collection(GameCollection.ID), library, mostPlayed, steam, store(GameStore), problems, actions, junior(String)
+    case showcase, loading, playing, secondChance, later, almost, picks, picked(PickRow.Kind), favorites, collection(GameCollection.ID), library, mostPlayed, steam, store(GameStore), problems, actions, junior(String)
 }
 
 /// One row of covers on the start page.
@@ -29,6 +29,14 @@ extension LibraryStore {
         }
         for section in homeOrder.shown {
             switch section {
+            case .playing:
+                add(.playing, L("Spiele ich gerade"), staged(.playing).sorted { (lastPlayed($0) ?? .distantPast) > (lastPlayed($1) ?? .distantPast) }, nil)
+            case .secondChance:
+                if let e = secondEntry { list.append(HomeShelf(id: .secondChance, entries: [e])) }
+            case .later:
+                add(.later, L("Für später"), staged(.later).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, nil)
+            case .almost:
+                add(.almost, L("Fast geschafft"), almostEntries, nil)
             case .picks:
                 if PicksShelf.hasContent(self, inviteHidden: UserDefaults.standard.bool(forKey: Preferences.Key.hidesPicksInvite)) { list.append(HomeShelf(id: .picks)) }
                 for p in pickRows.prefix(2) { add(.picked(p.kind), p.title, p.entries, nil) }
@@ -54,6 +62,20 @@ extension LibraryStore {
         return list
     }
 
+    func staged(_ s: Stage) -> [CatalogEntry] {
+        stages.compactMap { key, word in word == s.rawValue ? entry(playKey: key) : nil }
+    }
+    var secondEntry: CatalogEntry? {
+        secondChance.week == SecondChance.week(.now) ? secondChance.appID.flatMap(steamApp).map(entry) : nil
+    }
+    var almostEntries: [CatalogEntry] {
+        almostDone.compactMap { a in
+            guard var e = steamApp(a.appID).map(entry) else { return nil }
+            e.detail = L("\(a.record.unlocked) von \(a.record.total) Erfolgen")
+            return e
+        }
+    }
+
     /// The same rows for the keys.
     var homeRows: [HomeRow] {
         (steamDownloads.isEmpty ? [] : [.loading]) + homeShelves.map(\.id)
@@ -70,6 +92,7 @@ struct HomeShelves: View {
     @State private var deleting: GameCollection?
     @State private var filling: GameCollection?
     @State private var newName = ""
+    @State private var showsAlmost = false
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 34) {
@@ -79,6 +102,11 @@ struct HomeShelves: View {
             }
         }
         .sheet(item: $filling) { FillCollectionSheet(id: $0.id) }
+        .sheet(isPresented: $showsAlmost) { AlmostDoneSheet() }
+        .task(id: "\(store.steamOwned.count) \(store.homeOrder.shown.contains(.secondChance))") {
+            guard store.homeOrder.shown.contains(.secondChance), await Calm.after(3, idle: 2) else { return }
+            await store.lookForSecondChance()
+        }
         .collectionRemoval($deleting) { store.removeCollection($0.id) }
         .alert("Sammlung umbenennen", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { c in
             TextField("Name", text: $newName)
@@ -90,6 +118,10 @@ struct HomeShelves: View {
     @ViewBuilder private func shelf(_ s: HomeShelf) -> some View {
         if s.id == .picks {
             PicksShelf()
+        } else if s.id == .secondChance, let e = s.entries.first {
+            SecondChanceCard(entry: e)
+        } else if s.id == .almost {
+            PosterShelf(title: s.title, entries: s.entries, all: { showsAlmost = true }) { nav.open($0) } menu: { GameMenu(entry: $0, asks: asks) }
         } else if case .collection(let id) = s.id {
             if s.entries.isEmpty { emptyCollection(s, id) } else { covers(s).overlay(alignment: .topLeading) { collectionTitle(s.title, id) } }
         } else {
@@ -256,7 +288,7 @@ struct HomeActions: View {
 }
 
 /// A row that takes the focus as a whole, like a shelf: left and right choose, Return opens.
-private struct ArrowRow<ID: Hashable, Content: View>: View {
+struct ArrowRow<ID: Hashable, Content: View>: View {
     var ids: [ID]
     var act: (ID) -> Void
     /// Gets the chosen one while the row has the focus.

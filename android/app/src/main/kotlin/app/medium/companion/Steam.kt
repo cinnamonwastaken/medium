@@ -19,7 +19,7 @@ data class Price(val now: String, val before: String?, val off: Int, val ends: L
 data class Item(val app: Int, val name: String, val price: Price?, val free: Boolean, val soon: Boolean, val text: String, val by: String, val review: String, val good: Int, val shown: Boolean,
                 val cover: List<String>, val hero: List<String>, val header: List<String>,
                 /** Steam's words for it, the most used first, how often each was given, and for how many players it is. */
-                val tags: List<Int> = emptyList(), val weights: List<Double> = emptyList(), val players: List<Int> = emptyList(), val reviews: Int = 0)
+                val tags: List<Int> = emptyList(), val weights: List<Double> = emptyList(), val players: List<Int> = emptyList(), val reviews: Int = 0, val more: More = More())
 data class Gift(val shop: String, val name: String, val picture: String?, val link: String, val before: String?, val ends: Long)
 
 /** Steam's public shop answers and CheapShark's list of giveaways: no account, no key. The Mac and the Windows edition ask the same. */
@@ -63,7 +63,7 @@ object Steam {
         all.sortedBy { ids.indexOf(it.app) }
     }
 
-    private fun wanted() = JSONObject().put("include_tag_count", 12).put("include_basic_info", true).put("include_reviews", true).put("include_platforms", true).put("include_release", true).put("include_assets", true).put("include_all_purchase_options", true)
+    private fun wanted() = JSONObject().put("include_tag_count", 12).put("include_basic_info", true).put("include_reviews", true).put("include_platforms", true).put("include_release", true).put("include_assets", true).put("include_all_purchase_options", true).put("include_supported_languages", true)
 
     /** Well-liked games with one of Steam's words. */
     suspend fun tagged(tag: Int) = kept("tag $tag", 240) {
@@ -92,7 +92,8 @@ object Steam {
                 basic?.optJSONArray("developers")?.optJSONObject(0)?.optString("name").orEmpty(), review?.optString("review_score_label").orEmpty(), review?.optInt("percent_positive") ?: 0,
                 o.optInt("type") == 0 && !adult && o.optJSONObject("platforms")?.optBoolean("windows", true) != false,
                 pictures("library_capsule", "library_600x900.jpg"), pictures("library_hero", "library_hero.jpg"), pictures("header", "header.jpg"),
-                words.map { it.first }, words.map { it.second }, players, review?.optInt("review_count") ?: 0)
+                words.map { it.first }, words.map { it.second }, players, review?.optInt("review_count") ?: 0,
+                runCatching { More.of(Updates.Json(o.toString()).all() as Map<*, *>) }.getOrDefault(More()).copy(adult = adult))
         }
     }
 
@@ -128,6 +129,19 @@ object Steam {
         ids(ask(results(when (r) { Row.Top -> "filter=topsellers"; Row.Deals -> "specials=1"; Row.New -> "filter=popularnew&sort_by=Released_DESC" })))?.let { items(it.take(30)) }?.filter { it.shown }
     }
     suspend fun search(term: String) = kept("search $term") { ids(ask(results("term=" + q(term))))?.let { items(it.take(24)) }?.filter { it.shown } }
+
+    /** Every game Steam finds under a name, for the series. */
+    suspend fun named(term: String) = kept("series $term", 240) { ids(ask(results("term=" + q(term))))?.let { items(it.take(40)) }?.filter { it.shown } }
+
+    /** null: Steam does not answer. */
+    suspend fun addOns(app: Int): List<Item>? = kept("dlc $app", 240) {
+        val numbers = ask("https://store.steampowered.com/api/appdetails?appids=$app&cc=$land&l=$lang")?.let { a -> runCatching { dlc(a, app) }.getOrNull() }
+        if (numbers == null) null else if (numbers.isEmpty()) emptyList<Item>() else items(numbers.take(60))
+    }
+    private fun dlc(answer: String, app: Int): List<Int> {
+        val a = JSONObject(answer).getJSONObject("$app").optJSONObject("data")?.optJSONArray("dlc") ?: return emptyList()
+        return List(a.length()) { a.optInt(it) }.filter { it > 0 }
+    }
 
     suspend fun gifts(): List<Gift>? = kept("gifts", 60) {
         val s = ids(ask(results("maxprice=free&specials=1")))?.let { if (it.isEmpty()) emptyList() else items(it) }?.filter { it.shown && it.price?.off == 100 }

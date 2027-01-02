@@ -21,6 +21,8 @@ public static class Text
     public static string Played(int minutes) => minutes < 60
         ? L($"{minutes} Min. gespielt", $"{minutes} min played")
         : L($"{Number(minutes / 60.0)} Std. gespielt", $"{Number(minutes / 60.0)} h played");
+    /// <summary>To the minute, for one round.</summary>
+    public static string Round(int minutes) => minutes < 60 || minutes % 60 == 0 ? Played(minutes) : L($"{minutes / 60} Std. {minutes % 60} Min. gespielt", $"{minutes / 60} h {minutes % 60} min played");
     private static string Number(double hours) => hours >= 10 ? hours.ToString("N0", Culture) : hours.ToString("0.#", Culture);
 
     public static string Ago(DateTime then, DateTime now)
@@ -80,6 +82,13 @@ public static class Paths
             return true;
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log.Write("save", e.Message); return false; }
+    }
+    /// <summary>For a file without a path of its own: nothing is cut off before all of the new content is written.</summary>
+    internal static async Task Overwrite(Stream to, byte[] data)
+    {
+        if (to.CanSeek) to.Position = 0;
+        await to.WriteAsync(data); await to.FlushAsync();
+        if (to.CanSeek) to.SetLength(data.Length);
     }
     /// <summary>Files that exist but could not be read. They hold what the user did, so they are set aside before anything takes their place.</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> unread = new();

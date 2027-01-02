@@ -70,7 +70,8 @@ public static class Panels
 
     /// <summary>A row that opens what belongs to it right below.</summary>
     public static StackPanel Fold(string title, string value, Func<Control> inside, string? detail = null, bool starts = false) => Fold(title, Value(value), inside, detail, starts);
-    private static StackPanel Fold(string title, TextBlock value, Func<Control> inside, string? detail, bool starts = false)
+    /// <summary>`value` belongs to the caller, who changes its words.</summary>
+    public static StackPanel Fold(string title, TextBlock value, Func<Control> inside, string? detail, bool starts = false)
     {
         var place = new Panel { IsVisible = false }; var arrow = Arrow(); var open = false; var all = new StackPanel(); var keeps = Quiet;
         void Turn(bool on, bool moves)

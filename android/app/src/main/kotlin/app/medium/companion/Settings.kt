@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.semantics
@@ -50,6 +51,8 @@ private fun computer() = Link.home.let { home ->
     else Point(if (home.platform == "windows") "display" else "macwindow", home.name, if (Link.state == Link.State.Connected) t("Connected", "Verbunden") else t("Not reachable right now", "Gerade nicht erreichbar"), also = "computer mac pc disconnect trennen") { Nav.leaving = "home" }
 }
 private fun taste() = Point("heart", t("Your taste", "Dein Geschmack"), Nav.taste.genres.map { TasteWords.title(it) }.take(3).joinToString(", "), also = "genre taste geschmack for you für dich recommendations empfehlungen shop") { Nav.tasting = true }
+private fun rounds() = Point("timer", t("Card after a game", "Karte nach dem Spielen"), t("What you played on this phone", "Was du auf diesem Handy gespielt hast"), on = Nav.recap, also = "recap session rückblick") { Nav.recap = !Nav.recap; Keep.recap = Nav.recap }
+private fun tongue() = Point("globe", t("Game language", "Sprache der Spiele"), value = Comfort.languageName(myLanguage()), also = "language sprache subtitles untertitel voices stimmen") { Nav.choosing = true }
 private fun looks() = listOf(
     Point("arrow.clockwise", t("Discs turn", "Discs drehen sich"), on = Nav.discs, also = "animation bewegung motion battery akku disc") { Nav.discs = !Nav.discs; Keep.discs = Nav.discs },
     Point("dice", t("Shake to pick a game", "Schütteln wählt ein Spiel"), t("On Home, instead of the dice", "Auf Home, statt des Würfels"), on = Nav.shakes, also = "random zufall shake schütteln") { Nav.shakes = !Nav.shakes; Keep.shakes = Nav.shakes },
@@ -81,7 +84,7 @@ private fun reports() = Point("checkmark.shield", t("Error reports", "Fehlerberi
                 Tile("iphone.gen3.radiowaves.left.and.right", if (size == 0L) t("Empty", "Leer") else Here.size(size), t("On this phone", "Auf diesem Handy"), Here.games.maxByOrNull { it.bytes }?.app) { Nav.sub = "storage" }
                 if (hours > 0) Tile("clock", "%,d".format(hours), t("Hours played", "Stunden gespielt"), games.maxByOrNull { it.min }?.app) { Nav.sub = "numbers" }
             }
-            Rows(listOf(Point("slider.horizontal.3", t("Look and feel", "Aussehen und Gefühl")) { Nav.sub = "look" }, taste(), sales))
+            Rows(listOf(Point("slider.horizontal.3", t("Look and feel", "Aussehen und Gefühl")) { Nav.sub = "look" }, taste(), sales, rounds(), tongue()))
             Rows(listOf(write(), reports(), Point("info.circle", t("About Medium", "Über Medium"), if (Update.found != null) t("Update to ${Update.found?.version}", "Auf ${Update.found?.version} aktualisieren") else "", if (Update.found != null) "" else Update.version) { Nav.sub = "about" }))
         } else {
             val found = listOf(
@@ -90,7 +93,7 @@ private fun reports() = Point("checkmark.shield", t("Error reports", "Fehlerberi
                     Point("iphone.gen3.radiowaves.left.and.right", t("On this phone", "Auf diesem Handy"), value = if (size == 0L) t("Empty", "Leer") else Here.size(size), also = "storage speicher space platz") { Nav.sub = "storage" },
                     if (hours > 0) Point("clock", t("Your games in numbers", "Deine Spiele in Zahlen"), also = "statistics statistik hours stunden played gespielt") { Nav.sub = "numbers" } else null,
                     Point("folder.badge.plus", t("Add a game's folder", "Ordner eines Spiels hinzufügen"), also = "folder import importieren storage speicher") { Nav.sub = "storage" }),
-                "Shop" to listOf(taste(), sales), t("Look and feel", "Aussehen und Gefühl") to looks(), t("Help and privacy", "Hilfe und Datenschutz") to listOf(write(), reports()), t("About Medium", "Über Medium") to updates() + about()
+                "Shop" to listOf(taste(), sales), t("Look and feel", "Aussehen und Gefühl") to looks() + listOf(rounds(), tongue(), Point("house", t("Rows on Home", "Reihen auf Home"), also = "home order reihenfolge playing later almost second chance") { Nav.sub = "look" }), t("Help and privacy", "Hilfe und Datenschutz") to listOf(write(), reports()), t("About Medium", "Über Medium") to updates() + about()
             ).map { (name, all) -> name to all.filter { answers(word, name, it.title, it.text, it.also) } }.filter { it.second.isNotEmpty() }
             for ((name, all) in found) key(name) { Column(Modifier.padding(top = 8.dp)) { Title(name); Rows(all) { if (it.on == null) focus.clearFocus() } } }
             if (found.isEmpty()) Words(t("Nothing found.", "Nichts gefunden."), 15.sp, color = Quiet, center = true, modifier = Modifier.fillMaxWidth().padding(vertical = 30.dp))
@@ -102,6 +105,12 @@ private fun reports() = Point("checkmark.shield", t("Error reports", "Fehlerberi
 @Composable fun LookPage() = Page2(t("Look and feel", "Aussehen und Gefühl"), { Nav.sub = null }) {
     Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 6.dp), Alignment.Center) { Disc(Nav.art, 208.dp, Nav.discs) }
     Rows(looks())
+    Panel(t("Rows on Home", "Reihen auf Home")) { for ((n, row) in Nav.rows.withIndex()) key(row) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) { Setting(null, rowName(row), on = row !in Nav.rowsOff) { Nav.rowsOff = if (row in Nav.rowsOff) Nav.rowsOff - row else Nav.rowsOff + row; Keep.rowsOff = Nav.rowsOff } }
+            if (n > 0) Round("chevron.down", t("Move ${rowName(row)} up", "${rowName(row)} nach oben"), modifier = Modifier.graphicsLayer { rotationZ = 180f }, ground = Color.Transparent) { Nav.rows = HomeRows.move(Nav.rows, row, -1); Keep.rows = Nav.rows } else Spacer(Modifier.width(46.dp))
+        }
+    } }
 }
 
 /** Medium itself: which version, what is new, how it is made and whom it stands on. */

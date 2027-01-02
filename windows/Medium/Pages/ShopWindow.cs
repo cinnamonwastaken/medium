@@ -145,6 +145,7 @@ public sealed class ShopWindow : Dialog
 
     /// <summary>A click beside it is no way out of a purchase.</summary>
     protected override void Beside() { }
+    internal override (string Title, string Text)? Lost => step == ShopStep.Payment && !sure ? (L("Beim Bezahlen schließen?", "Close while paying?"), L("Ist die Zahlung gerade unterwegs, geht sie vielleicht nicht durch.", "If the payment is on its way right now, it may not go through.")) : null;
     public override void Close()
     {
         if (step == ShopStep.Payment && !sure)

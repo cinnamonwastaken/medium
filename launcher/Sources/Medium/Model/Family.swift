@@ -116,6 +116,7 @@ import LocalAuthentication
             rules = r
         } else if UserDefaults.standard.bool(forKey: Self.flag) {
             rules.on = true; rules.age = 0; isDamaged = true
+            Paths.keepCopy(of: Self.file)
         }
         if let data = try? Data(contentsOf: Self.agesFile), let a = try? JSONDecoder().decode([Int: AgeRating].self, from: data) { ages = a }
     }
@@ -128,6 +129,7 @@ import LocalAuthentication
         r.extra = r.extra.filter { $0.key >= PlayLog.day(now) }
         guard r != rules else { return }
         rules = r
+        guard !isDamaged else { return }   // a child's wish must not write empty rules over the parents' own
         UserDefaults.standard.set(r.on, forKey: Self.flag)
         try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
         try? JSONEncoder().encode(r).write(to: Self.file, options: .atomic)

@@ -25,6 +25,20 @@ struct GameFacts: Codable, Hashable, Sendable {
     /// Valve tested it on SteamOS or the Steam Deck and it runs.
     var runsOnLinux: Bool? = nil
     var fetched = Date.distantPast
+    // All optional: older files have none of them.
+    /// Steam's kind: 0 game, 1 demo, 4 add-on, 11 soundtrack.
+    var type: Int? = nil
+    /// Developers and publishers.
+    var makers: [String]? = nil
+    /// The first time it came out anywhere.
+    var firstReleased: Date? = nil
+    /// Feature categories (Comfort.swift).
+    var features: [Int]? = nil
+    /// Languages by Steam's numbers: menus, subtitles, voices. nil: Steam gave no list.
+    var menus: [Int]? = nil
+    var subbed: [Int]? = nil
+    var voiced: [Int]? = nil
+    var demos: [Int]? = nil
 
     struct Tag: Codable, Hashable, Sendable { var id: Int; var weight: Double }
 
@@ -33,8 +47,11 @@ struct GameFacts: Codable, Hashable, Sendable {
     /// Sexual content. Many big role-playing games carry the nudity tag further down their list; only the
     /// first eight tags count.
     var isAdult: Bool {
-        !Set(descriptors).isDisjoint(with: [3, 4]) || tags.prefix(8).contains { [12095, 6650, 9130].contains($0.id) }
+        isAdultOnly || tags.prefix(8).contains { [12095, 6650, 9130].contains($0.id) }
     }
+
+    /// Steam's own word for it, without the tags of players.
+    var isAdultOnly: Bool { !Set(descriptors).isDisjoint(with: [3, 4]) }
 
     /// Played against others online, and either only that or known not to run on Linux: nearly always
     /// anti-cheat that Wine cannot satisfy.
@@ -75,7 +92,7 @@ enum SteamFacts {
     private static var common: String {
         let german = Preferences.steamLanguage == "german"
         return #""context":{"language":"\#(german ? "german" : "english")","country_code":"\#(german ? "DE" : "US")","steam_realm":1},"#
-            + #""data_request":{"include_tag_count":16,"include_basic_info":true,"include_reviews":true,"include_platforms":true}"#
+            + #""data_request":{"include_tag_count":16,"include_basic_info":true,"include_reviews":true,"include_platforms":true,"include_supported_languages":true}"#
     }
 
     private static func ask(_ service: String, _ json: String) async -> [GameFacts]? {
@@ -109,7 +126,24 @@ enum SteamFacts {
             f.runsOnLinux = (platforms?["steam_os_compat_category"] as? Int).map { $0 >= 2 } ?? (platforms?["steam_deck_compat_category"] as? Int).map { $0 >= 2 }
             f.vrOnly = (platforms?["vr_support"] as? [String: Any])?["vrhmd_only"] as? Bool == true
             let info = item["basic_info"] as? [String: Any]
-            f.franchise = (info?["franchises"] as? [[String: Any]])?.first?["name"] as? String
+            // An entry can be a bare number.
+            f.franchise = (info?["franchises"] as? [Any])?.lazy.compactMap { ($0 as? [String: Any])?["name"] as? String }.first
+            f.type = item["type"] as? Int
+            let makers = ["developers", "publishers"].flatMap { (info?[$0] as? [[String: Any]] ?? []).compactMap { $0["name"] as? String } }
+            f.makers = makers.isEmpty ? nil : makers
+            let release = item["release"] as? [String: Any]
+            f.firstReleased = ["original_steam_release_date", "original_release_date", "steam_release_date"]
+                .compactMap { release?[$0] as? Double }.filter { $0 > 0 }.min().map { Date(timeIntervalSince1970: $0) }
+            f.features = categories?["feature_categoryids"] as? [Int]
+            if let spoken = item["supported_languages"] as? [[String: Any]] {
+                func with(_ key: String) -> [Int] { spoken.compactMap { $0[key] as? Bool == true ? $0["elanguage"] as? Int ?? 0 : nil } }
+                f.menus = with("supported"); f.subbed = with("subtitles"); f.voiced = with("full_audio")
+            }
+            var demos: [Int] = []
+            for d in (item["related_items"] as? [String: Any])?["demos"] as? [[String: Any]] ?? [] {
+                if let a = d["appid"] as? Int, a > 0, !demos.contains(a) { demos.append(a) }
+            }
+            f.demos = demos.isEmpty ? nil : demos
             return f
         }
     }
@@ -332,12 +366,13 @@ enum PickEngine {
     // MARK: Choosing
 
     /// About half owned, half new, taking turns; one side fills up what the other lacks.
-    static func choose(_ candidates: [Candidate], taste: Taste, sources: [PickSource], facts: [Int: GameFacts], day: Int, limit: Int = count) -> [SavedPick] {
+    static func choose(_ candidates: [Candidate], taste: Taste, sources: [PickSource], facts: [Int: GameFacts], day: Int, stages: [Int: Stage] = [:], limit: Int = count) -> [SavedPick] {
         let known = sources.compactMap { s in facts[s.appID].flatMap { $0.isGame && !$0.isAdult ? (s, vector($0)) : nil } }
         var seen = Set<Int>()
         let fit = candidates.sorted { ($0.owned ? 0 : 1, $0.facts.appID) < ($1.owned ? 0 : 1, $1.facts.appID) }
-            .filter { $0.facts.isSuitable(owned: $0.owned) && !taste.liked.contains($0.facts.appID) && !taste.unwanted.contains($0.facts.appID) && seen.insert($0.facts.appID).inserted }
+            .filter { $0.facts.isSuitable(owned: $0.owned) && !taste.liked.contains($0.facts.appID) && !taste.unwanted.contains($0.facts.appID) && stages[$0.facts.appID] != .finished && seen.insert($0.facts.appID).inserted }
             .compactMap { score($0, taste: taste, sources: known, day: day) }
+            .map { s in var s = s; s.score += stages[s.c.facts.appID]?.bonus ?? 0; return s }
             .sorted { ($0.score, $1.c.facts.appID) > ($1.score, $0.c.facts.appID) }
 
         var used: [Why: Int] = [:], franchises = Set<String>()
@@ -381,15 +416,16 @@ enum PickEngine {
 
     /// The rows below the first one. Each has its own rule; a game stands in one row only.
     static func rows(_ candidates: [Candidate], steam: [SteamApp], taste: Taste, sources: [PickSource], facts: [Int: GameFacts],
-                     used first: [SavedPick], day: Int, now: Date) -> [SavedRow] {
+                     used first: [SavedPick], day: Int, now: Date, stages: [Int: Stage] = [:]) -> [SavedRow] {
         var used = Set(first.prefix(8).map(\.appID))
-        let fit = candidates.filter { $0.facts.isSuitable(owned: $0.owned) && !taste.liked.contains($0.facts.appID) && !taste.unwanted.contains($0.facts.appID) }
+        let fit = candidates.filter { $0.facts.isSuitable(owned: $0.owned) && !taste.liked.contains($0.facts.appID) && !taste.unwanted.contains($0.facts.appID) && stages[$0.facts.appID] != .finished }
         let minutes = Dictionary(steam.map { ($0.appID, $0) }, uniquingKeysWith: { a, _ in a })
         var out: [SavedRow] = []
 
         func add(_ kind: PickRow.Kind, _ list: [(Candidate, Double)], least: Int = 5, reason: (Candidate) -> String) {
             var seen = Set<Int>()
             let best = list.filter { !used.contains($0.0.facts.appID) && seen.insert($0.0.facts.appID).inserted }
+                .map { ($0.0, $0.1 + (stages[$0.0.facts.appID]?.bonus ?? 0)) }
                 .sorted { ($0.1, $1.0.facts.appID) > ($1.1, $0.0.facts.appID) }.prefix(14)
             guard best.count >= least else { return }
             used.formUnion(best.map(\.0.facts.appID))
@@ -418,7 +454,7 @@ enum PickEngine {
         // Started, never finished: an hour to ten, and at least two months ago.
         let begun = steam.filter { a in (60...600).contains(a.playtimeMinutes) && (a.lastPlayed.map { now.timeIntervalSince($0) > 60 * 86_400 } ?? false) }
         add(.unfinished, begun.compactMap { a in
-            guard let f = facts[a.appID], f.isGame, !f.isAdult else { return nil }
+            guard let f = facts[a.appID], f.isGame, !f.isAdult, stages[a.appID] != .finished else { return nil }
             return (Candidate(facts: f, owned: true), Double(f.percentPositive) / 100 + 0.4 * noise(day, a.appID))
         }, least: 3) { c in L("\(playtimeText(minutes[c.facts.appID]?.playtimeMinutes ?? 0)) gespielt") }
         add(.short, fit.map { ($0, best($0.facts, paceTags(.short))) }.filter { $0.1 > 0.45 }.map { ($0.0, $0.1 + 0.4 * fits($0.0)) }, reason: praise)
@@ -427,6 +463,18 @@ enum PickEngine {
         }
         add(.backlog, fit.filter(\.owned).map { ($0, fits($0) + Double($0.facts.percentPositive) / 100) }, reason: praise)
         return out
+    }
+
+    /// Owned games for the weekly second chance, the best fit first. The reason is a game the user plays where
+    /// there is one; else nil.
+    static func ranked(_ games: [GameFacts], taste: Taste, sources: [PickSource], facts: [Int: GameFacts], week: Int) -> [(appID: Int, reason: String?)] {
+        let known = sources.compactMap { s in facts[s.appID].map { (s, vector($0)) } }
+        return games.map { f -> (Int, Double, String?) in
+            guard let s = score(Candidate(facts: f, owned: true), taste: taste, sources: known, day: week) else { return (f.appID, noise(week, f.appID) * 0.1, nil) }
+            let game = s.whys.filter { if case .game = $0.why { $0.amount >= 0.25 } else { false } }.max { $0.amount < $1.amount }
+            return (f.appID, s.score, game.map { text($0.why, taste) })
+        }
+        .sorted { ($0.1, $1.0) > ($1.1, $0.0) }.map { (appID: $0.0, reason: $0.2) }
     }
 
     /// Among the reasons that weigh about as much as the best one, the one given least so far.
@@ -550,6 +598,7 @@ final class SteamPicks {
         var favorites: Set<Int>
         var day: Int
         var key: String
+        var stages: [Int: Stage]
 
         /// Nothing is known about the user: no suggestions.
         var isEmpty: Bool { taste.isEmpty && favorites.isEmpty && !steam.contains { $0.playtimeMinutes >= 120 } }
@@ -624,7 +673,8 @@ final class SteamPicks {
     private func entries(_ picks: [SavedPick], _ store: LibraryStore) -> [CatalogEntry] {
         let steam = Dictionary(store.steamCatalog.map { ($0.appID, $0) }, uniquingKeysWith: { a, _ in a })
         let library = Set(store.games.compactMap(\.steamAppID))
-        return picks.filter { !store.taste.unwanted.contains($0.appID) }.compactMap { p in
+        let stages = store.appStages
+        return picks.filter { !store.taste.unwanted.contains($0.appID) && stages[$0.appID] != .finished }.compactMap { p in
             var e: CatalogEntry
             if let app = steam[p.appID] {
                 // Bought or installed since: no longer a suggestion from the store.
@@ -651,11 +701,12 @@ final class SteamPicks {
         let parts = [t.genres.map(\.rawValue).sorted().joined(separator: ","), t.company.rawValue, t.pace.rawValue, t.mood.rawValue,
                      t.input?.rawValue ?? "", "rows1", t.tags.sorted().description, t.liked.sorted().description + (t.unwanted.isEmpty ? "" : "-" + t.unwanted.sorted().description), favorites.sorted().description,
                      store.steamCatalog.map(\.appID).sorted().description,
+                     store.stages.sorted { $0.key < $1.key }.description,
                      Preferences.steamLanguage]
         return Input(taste: t, steam: store.steamCatalog,
                      playedApps: Dictionary(played.compactMap { g in g.steamAppID.flatMap { a in g.lastPlayed.map { (a, $0) } } }, uniquingKeysWith: max),
                      libraryNames: store.games.map(\.name),
-                     favorites: favorites, day: day, key: fingerprint(parts.joined(separator: "|")))
+                     favorites: favorites, day: day, key: fingerprint(parts.joined(separator: "|")), stages: store.appStages)
     }
 
     /// Short and the same after a restart (FNV-1a), so the file holds no answers in words.
@@ -717,8 +768,8 @@ final class SteamPicks {
                 candidates.append(.init(facts: x, owned: false))
             }
         }
-        f.picks = PickEngine.choose(candidates, taste: i.taste, sources: sources, facts: f.facts, day: i.day)
-        f.rows = PickEngine.rows(candidates, steam: i.steam, taste: i.taste, sources: sources, facts: f.facts, used: f.picks, day: i.day, now: now)
+        f.picks = PickEngine.choose(candidates, taste: i.taste, sources: sources, facts: f.facts, day: i.day, stages: i.stages)
+        f.rows = PickEngine.rows(candidates, steam: i.steam, taste: i.taste, sources: sources, facts: f.facts, used: f.picks, day: i.day, now: now, stages: i.stages)
         f.key = i.key
         f.day = i.day
 

@@ -22,6 +22,7 @@ private struct LeavingGuard: ViewModifier {
             .onChange(of: loses, initial: true) { now.loses = loses }
             .interactiveDismissDisabled(loses)
             .background { ClicksBeside { leave() } }
+            .holdsQuitting(loses) { asks = true }
             .confirmationDialog(title, isPresented: $asks) {
                 Button("Verwerfen", role: .destructive) { dismiss() }
                 Button("Weitermachen", role: .cancel) {}

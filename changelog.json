@@ -1,6 +1,148 @@
 {
  "versions": [
   {
+   "version": "1.18.0",
+   "date": "2027-01-02",
+   "items": [
+    {
+     "icon": "checkmark",
+     "en": [
+      "Playing, finished, later",
+      "Mark where you stand with a game. Home shows what you are playing, and finished games are no longer suggested."
+     ],
+     "de": [
+      "Spiele ich gerade, durchgespielt, für später",
+      "Merk dir, wie weit du mit einem Spiel bist. Die Startseite zeigt, was du gerade spielst, und Durchgespieltes wird nicht mehr vorgeschlagen."
+     ]
+    },
+    {
+     "icon": "clock",
+     "en": [
+      "A card after playing",
+      "How long you played and, where Medium knows them, your new achievements. You can switch it off in the settings."
+     ],
+     "de": [
+      "Eine Karte nach dem Spielen",
+      "Wie lange du gespielt hast und, wo Medium sie kennt, deine neuen Erfolge. In den Einstellungen lässt sie sich abschalten."
+     ]
+    },
+    {
+     "icon": "square.stack.3d.up",
+     "en": [
+      "Series in order",
+      "A game's page shows the other parts of its series, oldest first, and which ones you own."
+     ],
+     "de": [
+      "Reihen in der richtigen Reihenfolge",
+      "Die Seite eines Spiels zeigt die anderen Teile seiner Reihe, den ältesten zuerst, und welche dir gehören."
+     ]
+    },
+    {
+     "icon": "plus",
+     "en": [
+      "Add-ons and demos",
+      "Add-ons stand on the game's page with their price. If there is a demo, you can try it from there."
+     ],
+     "de": [
+      "Erweiterungen und Demos",
+      "Erweiterungen stehen mit Preis auf der Seite des Spiels. Gibt es eine Demo, kannst du sie dort ausprobieren."
+     ]
+    },
+    {
+     "icon": "bag",
+     "en": [
+      "How long a refund is possible",
+      "New Steam games show about how many days and how much playing time are left until a refund is normally no longer possible. Steam decides."
+     ],
+     "de": [
+      "Wie lange eine Rückgabe geht",
+      "Neue Steam-Spiele zeigen ungefähr, wie viele Tage und wie viel Spielzeit bleiben, bis eine Rückgabe normalerweise nicht mehr geht. Steam entscheidet."
+     ]
+    },
+    {
+     "icon": "heart",
+     "en": [
+      "Games that fit your life",
+      "See and filter which games let you save anytime, need no quick reactions or let you turn off camera shake, and which ones speak your language."
+     ],
+     "de": [
+      "Spiele, die in dein Leben passen",
+      "Sieh und filtere, welche Spiele du jederzeit speichern kannst, welche keine schnellen Reaktionen brauchen, wo sich Kamerawackeln abschalten lässt und welche deine Sprache sprechen."
+     ]
+    },
+    {
+     "icon": "trophy",
+     "en": [
+      "Almost done",
+      "Games with most of their achievements, and the easiest one you are missing."
+     ],
+     "de": [
+      "Fast geschafft",
+      "Spiele, in denen du die meisten Erfolge hast, und der leichteste, der dir noch fehlt."
+     ]
+    },
+    {
+     "icon": "arrow.clockwise",
+     "en": [
+      "A second chance",
+      "Once a week Medium picks a well-liked game you own and hardly played."
+     ],
+     "de": [
+      "Zweite Chance",
+      "Einmal in der Woche sucht Medium ein beliebtes Spiel heraus, das dir gehört und das du kaum gespielt hast."
+     ]
+    },
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "More in the quick menu",
+      "Volume, pictures and friends, without leaving the game."
+     ],
+     "de": [
+      "Mehr im Schnellmenü",
+      "Lautstärke, Bilder und Freunde, ohne das Spiel zu verlassen."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "person.2",
+     "en": [
+      "Invitations without Steam's window",
+      "Steam's own invitation window can't appear in games on the Mac. Medium's quick menu now shows your friends and sends the invitation."
+     ],
+     "de": [
+      "Einladen ohne Steams Fenster",
+      "Steams eigenes Einladungsfenster kann in Spielen auf dem Mac nicht erscheinen. Jetzt zeigt Mediums Schnellmenü deine Freunde und verschickt die Einladung."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "gearshape",
+     "en": [
+      "The Mac's shortcuts work everywhere",
+      "⌘W, ⌘M and ⌘Q now also work in full screen and with a pop-up open. In a game, ⌘Q asks first."
+     ],
+     "de": [
+      "Die Kurzbefehle des Mac gehen überall",
+      "⌘W, ⌘M und ⌘Q gehen jetzt auch im Vollbild und wenn ein Fenster offen ist. Im Spiel fragt ⌘Q vorher nach."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "slider.horizontal.3",
+     "en": [
+      "A tidier library",
+      "Three choices and one button for sorting and filtering, instead of a full row of them."
+     ],
+     "de": [
+      "Eine aufgeräumte Mediathek",
+      "Drei Möglichkeiten und ein Knopf zum Sortieren und Filtern statt einer ganzen Leiste."
+     ],
+     "phone": false
+    }
+   ]
+  },
+  {
    "version": "1.17.3",
    "date": "2026-12-30",
    "items": [

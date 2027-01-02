@@ -52,7 +52,7 @@ object Picks {
     /** How much of a word a game has, 0…1, measured against its most used one. */
     fun share(f: Item, tag: Int): Double { val i = f.tags.indexOf(tag); return if (i < 0) 0.0 else if (f.weights.size == f.tags.size && f.weights[0] > 0) f.weights[i] / f.weights[0] else 1 - i / f.tags.size.toDouble() }
     private fun best(f: Item, tags: List<Int>) = tags.maxOfOrNull { share(f, it) } ?: 0.0
-    private fun noise(seed: Int, id: Int): Double { var h = (seed * 73856093) xor (id * 19349663); h = h xor (h ushr 13); h *= 0x5bd1e995; h = h xor (h ushr 15); return (h.toUInt() % 10000u).toInt() / 10000.0 }
+    internal fun noise(seed: Int, id: Int): Double { var h = (seed * 73856093) xor (id * 19349663); h = h xor (h ushr 13); h *= 0x5bd1e995; h = h xor (h ushr 15); return (h.toUInt() % 10000u).toInt() / 10000.0 }
 
     fun score(f: Item, t: Taste, day: Int): Double? {
         val genres = t.genres.map { g -> TasteWords.tags(g).let { maxOf(share(f, it[0]), 0.8 * best(f, it.drop(1))) } }.sortedDescending(); val fine = t.tags.map { 0.9 * share(f, it) }.sortedDescending()
@@ -66,15 +66,16 @@ object Picks {
         if (t.company == Company.Alone && f.players.isNotEmpty() && 2 !in f.players) s -= 0.8
         return s + 0.2 * (f.good - 70) / 30.0 + 0.03 * min(6.0, log10(maxOf(1, f.reviews).toDouble())) + 0.12 * noise(day, f.app)
     }
-    fun choose(all: List<Item>, t: Taste, day: Int, count: Int = 24) = all.distinctBy { it.app }.mapNotNull { i -> score(i, t, day)?.let { i to it } }.sortedByDescending { it.second }.take(count).map { it.first }
+    /** `stage`: finished games never come up, marked ones come sooner. */
+    fun choose(all: List<Item>, t: Taste, day: Int, count: Int = 24, stage: (Int) -> Stage? = { null }) = all.distinctBy { it.app }.filter { stage(it.app) != Stage.Finished }.mapNotNull { i -> score(i, t, day)?.let { i to it + Stages.bonus(stage(i.app)) } }.sortedByDescending { it.second }.take(count).map { it.first }
 
     val today get() = Calendar.getInstance().let { ((it.timeInMillis + TimeZone.getDefault().getOffset(it.timeInMillis)) / 86_400_000).toInt() }
     /** null = Steam does not answer. What the user owns stays out. */
-    suspend fun forYou(t: Taste, own: Set<Int>): List<Item>? {
+    suspend fun forYou(t: Taste, own: Set<Int>, stage: (Int) -> Stage? = { null }): List<Item>? {
         if (t.empty) return emptyList(); val day = today
         val words = (t.genres.sortedBy { noise(day, it.ordinal) }.take(4).map { TasteWords.tags(it)[0] } + t.tags.sortedBy { noise(day, it) }.take(3)).distinct()
         val found = words.mapNotNull { Steam.tagged(it) }; if (found.isEmpty()) return null
-        return choose(found.flatten().filter { it.app !in own }, t, day)
+        return choose(found.flatten().filter { it.app !in own }, t, day, stage = stage)
     }
 
     private fun fit(f: Item, mood: Mood, pace: Pace): Double {
@@ -82,11 +83,11 @@ object Picks {
         if (mood == Mood.Relaxed) s -= 0.6 * best(f, listOf(4026, 1667, 29482)); if (pace == Pace.Short) s -= 0.3 * best(f, TasteWords.tags(Pace.Long)); return s
     }
     /** The user's own games for right now, from best to last. */
-    fun tonight(games: List<Game>, facts: Map<Int, Item>, mood: Mood, pace: Pace, seed: Int, now: Long): List<Game> = games.filter { !it.locked }.map { g ->
+    fun tonight(games: List<Game>, facts: Map<Int, Item>, mood: Mood, pace: Pace, seed: Int, now: Long, stage: (Game) -> Stage? = { null }): List<Game> = games.filter { !it.locked && stage(it) != Stage.Finished }.map { g ->
         val f = g.app?.let { facts[it] }; var s = if (f == null) -0.1 else fit(f, mood, pace) + 0.15 * (f.good - 70) / 30.0
         if (g.installed) s += 0.45   // can start at once
         if (g.min == 0) s += 0.1
         if (g.last > 0 && now - g.last < 2 * 86400) s -= 0.35   // that one is no surprise
-        g to s + 0.3 * noise(seed, g.id.hashCode())
+        g to s + Stages.bonus(stage(g)) + 0.3 * noise(seed, g.id.hashCode())
     }.sortedByDescending { it.second }.map { it.first }
 }

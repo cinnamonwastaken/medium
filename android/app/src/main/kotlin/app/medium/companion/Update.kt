@@ -112,7 +112,7 @@ object Updates {
     }
 
     /** Just enough of JSON for one small file, so that it can be tested without a phone. */
-    private class Json(val s: String) {
+    internal class Json(val s: String) {
         var i = 0; var deep = 0
         fun all(): Any? = value().also { space(); require(i == s.length) }
         private fun space() { while (i < s.length && s[i] in " \t\r\n") i++ }

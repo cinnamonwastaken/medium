@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds two of Wine's files for Medium's Rosetta backend, from WineHQ's wine-11.23 source plus seven
+# Builds two of Wine's files for Medium's Rosetta backend, from WineHQ's wine-11.23 source plus nine
 # patches: the x86-64 macOS display driver (winemac.so) and wow64cpu.dll (a Windows DLL), which
 # switches between 32-bit and 64-bit code:
 #   0001  wine-staging's no-flicker patch (the only staging patch to winemac.drv; Gcenx's
@@ -13,6 +13,8 @@
 #   0006  wow64cpu.dll checks every switch between 32-bit and 64-bit code and repeats it when Rosetta
 #         missed it. Without it 32-bit games crash (0xC0000005), mostly while Direct3D 9 starts OpenGL.
 #   0007  Frames stay in step with the display (DXMT switches that off), unless C:\medium\sync\<exe> says 0.
+#   0008  The Mac's own shortcuts (Command-W, -M, -H, -Q) in windows that are no game; copy and paste in Steam.
+#   0009  A picture of the game's next frame when Medium asks for one (C:\medium\shot\<exe>.want).
 # The result replaces lib/wine/x86_64-unix/winemac.so in ~/Library/Application Support/Medium/Rosetta
 # (RosettaRuntime.installDriver). It is an x86-64 Mach-O, run by Rosetta like the Wine it belongs to.
 # wow64cpu.dll replaces the one in lib/wine/x86_64-windows (RosettaRuntime.installModeSwitch).

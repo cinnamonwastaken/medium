@@ -65,7 +65,7 @@ struct FriendSheet: View {
             let found = await store.profile(of: friend)
             withAnimation(.smooth(duration: 0.3)) {
                 profile = found; loaded = true
-                shared = FriendProfile.shared(store.steamOwned, found?.games ?? [])
+                shared = FriendProfile.shared(store.steamOwned + store.steamFamily, found?.games ?? [])
             }
         }
     }
@@ -98,8 +98,9 @@ struct FriendSheet: View {
             HStack(alignment: .top, spacing: 34) {
                 if let l = profile?.level { fact("\(l)", L("Level")) }
                 if let g = profile?.games {
-                    fact(g.count.formatted(), L("Spiele"))
-                    fact((g.reduce(0) { $0 + $1.playtimeMinutes } / 60).formatted(), L("Stunden"))
+                    fact(g.count.formatted(), g.count == 1 ? L("Spiel") : L("Spiele"))
+                    let hours = g.reduce(0) { $0 + $1.playtimeMinutes } / 60
+                    fact(hours.formatted(), hours == 1 ? L("Stunde") : L("Stunden"))
                 }
                 if !shared.isEmpty { fact(shared.count.formatted(), L("Gemeinsam")) }
             }

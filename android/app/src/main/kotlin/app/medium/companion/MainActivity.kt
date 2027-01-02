@@ -98,6 +98,19 @@ object Nav {
     /** Whether Medium is in front, and whether the blank disc is out. */
     var resumed by mutableStateOf(false)
     var disc by mutableStateOf(false)
+    /** A game whose stage is being chosen (key and name), the filters, every language of a game, the language of games. */
+    var staging by mutableStateOf<Pair<String, String>?>(null)
+    var filtering by mutableStateOf(false)
+    var wants by mutableStateOf(Wants())
+    var tongues by mutableStateOf<Item?>(null)
+    var choosing by mutableStateOf(false)
+    var language by mutableIntStateOf(Keep.language)
+    var recap by mutableStateOf(Keep.recap)
+    /** Home's rows below the covers, and "Almost done". `chanceTurn` moves on when the second chance is to be looked at again. */
+    var rows by mutableStateOf(Keep.rows)
+    var rowsOff by mutableStateOf(Keep.rowsOff)
+    var almost by mutableStateOf(false)
+    var chanceTurn by mutableIntStateOf(0)
     /** The sheets: Steam's sign-in, a computer's code, the question before a download. */
     var signing by mutableStateOf(false)
     var connecting by mutableStateOf(false)
@@ -133,7 +146,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() { super.onStart(); Here.load(); Link.start(); Me.front(true) }
     override fun onStop() { super.onStop(); Link.stop(); Me.front(false) }
 
-    override fun onResume() { super.onResume(); Nav.resumed = true; Update.front(true) }
+    override fun onResume() { super.onResume(); Nav.resumed = true; Update.front(true); Recap.look() }
     override fun onPause() { super.onPause(); Nav.resumed = false; Update.front(false) }
 
     private fun follow(i: Intent) {
@@ -163,15 +176,16 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
             Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) { Column(Modifier.padding(horizontal = 20.dp).widthIn(max = 480.dp)) { Strip() }; Places() }
         }
         // A game's page rises over everything, and sinks again; what was opened last lies on top.
-        Over("page", Nav.page) { GamePage(it) }
+        Over("page", Nav.page) { key(it) { GamePage(it) } }
         Over("friend", Nav.friend) { FriendPage(it) }
         Over("activity", if (Nav.activity) true else null) { ActivityPage() }
         Over("settings", if (Nav.settings) true else null) { SettingsPage() }
         Over("sub", Nav.sub) { when (it) { "storage" -> StoragePage(); "numbers" -> NumbersPage(); "look" -> LookPage(); else -> AboutPage() } }
+        Over("almost", if (Nav.almost) true else null) { AlmostPage() }
         Over("taste", if (Nav.tasting) true else null) { TastePage() }
         Over("licences", if (Nav.licences) true else null) { LicencePage() }
         BackHandler(Nav.tab != Tab.Home || Nav.layers.isNotEmpty()) {
-            when (Nav.layers.maxByOrNull { it.value }?.key) { "licences" -> Nav.licences = false; "taste" -> Nav.tasting = false; "sub" -> Nav.sub = null; "settings" -> Nav.settings = false; "page" -> Nav.page = null; "friend" -> Nav.friend = null; "activity" -> Nav.activity = false; else -> Nav.tab = Tab.Home }
+            when (Nav.layers.maxByOrNull { it.value }?.key) { "licences" -> Nav.licences = false; "taste" -> Nav.tasting = false; "sub" -> Nav.sub = null; "settings" -> Nav.settings = false; "page" -> Nav.page = null; "friend" -> Nav.friend = null; "activity" -> Nav.activity = false; "almost" -> Nav.almost = false; else -> Nav.tab = Tab.Home }
         }
         // Pages lie at growing heights; these belong above all of them.
         Box(Modifier.fillMaxSize().zIndex(1e6f)) {
@@ -184,12 +198,18 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         if (Nav.tonight) TonightSheet()
         if (Nav.ordering) OrderSheet()
         Nav.tuning?.let { GameSheet(it) }
+        Nav.staging?.let { (key, name) -> StageSheet(key, name) }
+        if (Nav.filtering) FilterSheet()
+        Nav.tongues?.let { TongueSheet(it) }
+        if (Nav.choosing) LanguageSheet()
         Nav.leaving?.let { LeaveSheet(it) }
         MainActivity.asked?.let { PairQuestion(it) }
         // Medium's own update waits until no other sheet is up.
         if (Update.show && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Nav.letter) UpdateSheet()
         var settled by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(20_000); settled = true }
         if (settled && Reports.ask && !Update.show && !Nav.letter && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) ReportSheet {}
+        // The card after a game waits for everything else, above all for a question about a report.
+        Recap.waiting?.let { e -> if (!Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null && !Update.show && !Nav.letter && !Nav.reports && !Nav.telling && Reports.offer == null && !(settled && Reports.ask)) RecapSheet(e) }
         if (Nav.letter && !Nav.playing && !Nav.signing && !Nav.connecting && Nav.fetching == null && MainActivity.asked == null) LetterSheet { Nav.letter = false }
         if (Nav.telling) ProblemSheet { Nav.telling = false }
         else if (Nav.reports) ReportSheet(true) { Nav.reports = false }
@@ -198,6 +218,7 @@ fun steamPage(app: Int) = web("https://store.steampowered.com/app/$app")
         if (Nav.disc) DiscEgg()
         }
         LaunchedEffect(Unit) { delay(1200); if (!App.now.getSharedPreferences("medium", android.content.Context.MODE_PRIVATE).getBoolean("letter", false)) Nav.letter = true }
+        LaunchedEffect(Unit) { delay(15_000); while (true) { if (Nav.resumed && !Nav.playing) AlmostDone.step(); delay(20_000) } }
         // At every start, then once an hour.
         LaunchedEffect(Unit) { delay(2000); while (true) { Update.tick(); delay(600_000) } }
     }

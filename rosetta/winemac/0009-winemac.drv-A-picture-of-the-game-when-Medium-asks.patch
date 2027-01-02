@@ -1,0 +1,149 @@
+From: Medium
+Subject: [PATCH] winemac.drv: A picture of the game when Medium asks for one.
+
+C:\medium\shot\<exe>.want holds a name; the next frame is saved as C:\medium\shot\<name>.png. It is read back
+from the game's own drawable, so nothing else on the screen is in it and no permission is needed.
+
+diff -ruN a/dlls/winemac.drv/Makefile.in b/dlls/winemac.drv/Makefile.in
+--- a/dlls/winemac.drv/Makefile.in	2027-01-02 01:11:36
++++ b/dlls/winemac.drv/Makefile.in	2027-01-02 01:14:16
+@@ -7,6 +7,7 @@
+ 	-framework Accelerate \
+ 	-framework AppKit \
+ 	-framework Carbon \
++	-framework CoreImage \
+ 	-framework Foundation \
+ 	-framework IOKit \
+ 	-framework IOSurface \
+diff -ruN a/dlls/winemac.drv/frames.m b/dlls/winemac.drv/frames.m
+--- a/dlls/winemac.drv/frames.m	2027-01-02 01:11:36
++++ b/dlls/winemac.drv/frames.m	2027-01-02 01:18:19
+@@ -13,15 +13,21 @@
+  * game; in full screen each frame then appears whenever it is ready, torn and at uneven times, and a
+  * game without a limit draws far more frames than the display can show. Here it stays on, unless the file
+  * C:\\medium\\sync\\<exe> holds a 0.
++ *
++ * And it takes a picture of the game when Medium asks for one: C:\\medium\\shot\\<exe>.want holds a name of
++ * letters, digits and hyphens, and the next frame goes to C:\\medium\\shot\\<name>.png. Only the game's own
++ * frame: nothing else on the screen is in it, so macOS has no permission to ask for.
+  */
+ 
+ #if 0
+ #pragma makedep unix
+ #endif
+ 
++#import <CoreImage/CoreImage.h>
+ #import <Foundation/Foundation.h>
+ #import <Metal/Metal.h>
+ #import <QuartzCore/QuartzCore.h>
++#include <ctype.h>
+ #include <fcntl.h>
+ #include <objc/runtime.h>
+ #include <os/lock.h>
+@@ -50,6 +56,74 @@
+ static BOOL in_step = YES;
+ static void (*original_set_sync)(CAMetalLayer *, SEL, BOOL);
+ 
++static char shot_path[PATH_MAX], shot_name[64];
++static BOOL shot_waits, shot_kept, shot_only;
++
++/* Called with the lock held. */
++static void read_shot(void)
++{
++    char text[sizeof(shot_name)];
++    int file, i;
++    ssize_t len;
++
++    if (shot_waits || (file = open(shot_path, O_RDONLY | O_CLOEXEC)) < 0) return;
++    len = read(file, text, sizeof(text) - 1);
++    close(file);
++    unlink(shot_path);
++    for (i = 0; i < len && (isalnum((unsigned char)text[i]) || text[i] == '-'); i++) shot_name[i] = text[i];
++    shot_name[i] = 0;
++    shot_waits = i > 0;
++}
++
++static void save_shot(id<MTLTexture> texture, NSString *name)
++{
++@autoreleasepool
++{
++    BOOL linear = texture.pixelFormat == MTLPixelFormatBGRA8Unorm_sRGB || texture.pixelFormat == MTLPixelFormatRGBA8Unorm_sRGB ||
++                  texture.pixelFormat == MTLPixelFormatRGBA16Float;
++    CGColorSpaceRef from = CGColorSpaceCreateWithName(linear ? kCGColorSpaceLinearSRGB : kCGColorSpaceSRGB);
++    CGColorSpaceRef to = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++    /* Games leave anything in the alpha channel, and Core Image makes what is see-through black: read as solid. */
++    id<MTLTexture> solid = [texture newTextureViewWithPixelFormat:texture.pixelFormat textureType:texture.textureType levels:NSMakeRange(0, 1) slices:NSMakeRange(0, 1)
++                                                          swizzle:MTLTextureSwizzleChannelsMake(MTLTextureSwizzleRed, MTLTextureSwizzleGreen, MTLTextureSwizzleBlue, MTLTextureSwizzleOne)];
++    CIImage *image = [CIImage imageWithMTLTexture:solid ? solid : texture options:@{kCIImageColorSpace: (id)from}];
++    NSString *dir = [[NSString stringWithUTF8String:shot_path] stringByDeletingLastPathComponent];
++    NSString *part = [dir stringByAppendingPathComponent:[name stringByAppendingString:@".part"]];
++
++    /* Metal counts rows from the top, Core Image from the bottom. */
++    image = [image imageByApplyingOrientation:kCGImagePropertyOrientationDownMirrored];
++    if ([[CIContext contextWithMTLDevice:texture.device] writePNGRepresentationOfImage:image toURL:[NSURL fileURLWithPath:part]
++                                                                                format:kCIFormatRGBA8 colorSpace:to options:@{} error:NULL])
++        rename(part.fileSystemRepresentation, [dir stringByAppendingPathComponent:[name stringByAppendingString:@".png"]].fileSystemRepresentation);
++    [solid release];
++    CGColorSpaceRelease(from);
++    CGColorSpaceRelease(to);
++}
++}
++
++/* Frames can normally not be read back: the layer hands out readable ones until the picture is taken. */
++static void open_layer(CAMetalLayer *self)
++{
++    if (!shot_waits || shot_kept || (__bridge const void *)self != paced_layer) return;
++    shot_kept = YES;
++    shot_only = self.framebufferOnly;
++    self.framebufferOnly = NO;
++}
++
++static void take_shot(CAMetalLayer *self, id<CAMetalDrawable> drawable)
++{
++    NSString *name;
++
++    if (!shot_waits || !shot_kept || !drawable || (__bridge const void *)self != paced_layer || drawable.texture.framebufferOnly) return;
++    name = [NSString stringWithUTF8String:shot_name];
++    /* Held until it is saved: a drawable somebody holds is not drawn into again. */
++    [drawable addPresentedHandler:^(id<MTLDrawable> d) {
++        dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ save_shot([(id<CAMetalDrawable>)d texture], name); });
++    }];
++    self.framebufferOnly = shot_only;
++    shot_waits = shot_kept = NO;
++}
++
+ static BOOL wants_step(void)
+ {
+     char c = '1';
+@@ -134,6 +208,7 @@
+ 
+         limit_checked = now;
+         read_limit();
++        read_shot();
+         turned = step != in_step;
+         in_step = step;
+     }
+@@ -167,9 +242,13 @@
+ 
+ static id next_drawable(CAMetalLayer *self, SEL sel)
+ {
++    id drawable;
++
+     pace(self);
+-    if (!recording) return original_next_drawable(self, sel);
+-    return record(self, original_next_drawable(self, sel));
++    open_layer(self);
++    drawable = original_next_drawable(self, sel);
++    take_shot(self, drawable);
++    return recording ? record(self, drawable) : drawable;
+ }
+ 
+ /* exe: the program's file name, as UTF-8. Called once per process, before any window exists. */
+@@ -184,6 +263,7 @@
+     recording = !access(dir, W_OK);
+     if (snprintf(limit_path, sizeof(limit_path), "%s/drive_c/medium/limit/%s", prefix, exe) >= (int)sizeof(limit_path)) return;
+     if (snprintf(sync_path, sizeof(sync_path), "%s/drive_c/medium/sync/%s", prefix, exe) >= (int)sizeof(sync_path)) return;
++    if (snprintf(shot_path, sizeof(shot_path), "%s/drive_c/medium/shot/%s.want", prefix, exe) >= (int)sizeof(shot_path)) return;
+     in_step = wants_step();
+     if (snprintf(path, sizeof(path), "%s/%s-%ld-%d.frames", dir, exe, (long)time(NULL), getpid()) >= (int)sizeof(path)) return;
+     if (!(m = class_getInstanceMethod([CAMetalLayer class], @selector(nextDrawable)))) return;

@@ -440,7 +440,7 @@ public sealed class Tonight : Dialog
     }
     private void Rank()
     {
-        list = Picks.Tonight(Library.Now.Games.Where(g => g.Installed || g is { Store: Store.Steam, Owned: true }), facts ?? [], mood, pace, seed, DateTime.Now); at = 0; Paint();
+        list = Picks.Tonight(Library.Now.Games.Where(g => g.Installed || g is { Store: Store.Steam, Owned: true }), facts ?? [], mood, pace, seed, DateTime.Now, Library.Now.StageOf); at = 0; Paint();
     }
     private void Paint()
     {

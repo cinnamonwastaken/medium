@@ -103,6 +103,7 @@ public sealed class GamePage : Page
             buttons.Children.Add(white);
             buttons.Children.Add(Kit.IconButton(lib.IsFavorite(game) ? "heart.fill" : "heart", lib.IsFavorite(game) ? L("Kein Favorit mehr", "Remove from Favorites") : L("Zu Favoriten hinzufügen", "Add to Favorites"), () => { beat = !lib.IsFavorite(game); lib.Favorite(game); }));
             Beat();
+            buttons.Children.Add(StageChoice.Button(game));
         }
         else if (game.SteamId is { } id)
         {
@@ -110,6 +111,7 @@ public sealed class GamePage : Page
             white = item is { Free: true, Price: null } ? Kit.Worded(L("Kostenlos spielen", "Play for Free"), "tray.and.arrow.down", Look.White, () => Launcher.Install(game), 15)
                 : Kit.Worded(price == "" || item!.Soon ? L("Bei Steam ansehen", "View on Steam") : L("Kaufen", "Buy") + " · " + price, "bag", Look.White, () => ShopWindow.Open(game), 15);
             buttons.Children.Add(white);
+            if (item is { Demos: [var demo, ..] }) buttons.Children.Add(Kit.Button(L("Demo ausprobieren", "Try the Demo"), "play.fill", Look.Soft, () => Launcher.Install(new Game { Id = $"steam:{demo}", Name = game.Name, Store = Store.Steam, SteamId = demo }), 14).With(t => t.Height = 38));
             if (item?.Price is { Discount: > 0 } p) buttons.Children.Add(Kit.Row(7, Tiles.Percent(p.Discount), p.Before is null ? null : Tiles.Old(p.Before)).Margin(2, 0, 4, 0));
             buttons.Children.Add(Kit.IconButton(lib.IsWished(id) ? "heart.fill" : "heart", lib.IsWished(id) ? L("Von der Wunschliste nehmen", "Remove from Wishlist") : L("Auf die Wunschliste", "Add to Wishlist"), () => { beat = !lib.IsWished(id); if (beat) Case?.Lift(); lib.Wish(id); Paint(); }));
             Beat();
@@ -207,7 +209,8 @@ public sealed class GamePage : Page
         var about = SteamShop.About(id); var news = SteamShop.News(id); var trophies = SteamShop.Achievements(id);
         // Everything that arrives waits until the page stands.
         var one = await SteamShop.One(id); await Window.Calm();
-        if (one is [var found]) { item = found; Paint(); }
+        if (one is [var found]) { item = found; FactStore.Now.Keep([found], DateTime.Now); Paint(); }
+        var found_ = item;
         var a = await about; await Window.Calm();
         var words = a?.About is { Length: > 0 } s ? s : item?.Summary ?? "";
         var top = new Grid { ColumnDefinitions = new("*,48,270") };
@@ -215,6 +218,7 @@ public sealed class GamePage : Page
         var facts = Facts(a); Grid.SetColumn(facts, 2);
         top.Children.Add(text); top.Children.Add(facts);
         body.Children.Add(top.Appear());
+        if (found_ is not null) Extras(found_);
         if (!game.Owned && item?.Price is { } price) _ = Worth(id, price);
         if (a?.Shots is { Length: > 0 } shots)
         {
@@ -235,6 +239,26 @@ public sealed class GamePage : Page
             }
             body.Children.Add(Part(L("Neuigkeiten", "News"), col));
         }
+    }
+    /// <summary>Refund, comfort, language, add-ons and the series. The slow ones keep their place and fill it when Steam answers.</summary>
+    private void Extras(ShopItem found)
+    {
+        if (RefundClock.Now.For(game, found, DateTime.Now) is { } clock) body.Children.Add(RefundLine.For(game, clock));
+        if (Suits.Part(found) is { } suits) body.Children.Add(suits);
+        var addons = new Panel { IsVisible = false }; var series = new Panel { IsVisible = false };
+        body.Children.Add(addons); body.Children.Add(series);
+        _ = More(found, addons); _ = Parts(found, series);
+    }
+    private async Task More(ShopItem found, Panel into)
+    {
+        if (game.Store != Store.Steam || found.Type != 0 || await SteamShop.About(found.Id) is not { Dlc: { Length: > 0 } ids }) return;
+        if (await SteamShop.Items([.. ids.Take(100)]) is not { } items || AddOns.Order(items) is not { Count: > 0 } all) return;
+        await Window.Calm(); into.Children.Add(AddOns.Part(all).Appear()); into.IsVisible = true;
+    }
+    private async Task Parts(ShopItem found, Panel into)
+    {
+        if (await Series.Find(found, id => Library.Now.Steam(id) is { Owned: true }) is not { Count: > 1 } list) return;
+        await Window.Calm(); into.Children.Add(SeriesPart.Of(list, found.Id).Appear()); into.IsVisible = true;
     }
     /// <summary>A look into the game's Workshop; it comes when Steam answers and holds nothing else up.</summary>
     private async Task Players(int id, int at)

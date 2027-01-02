@@ -67,6 +67,8 @@ struct SteamStoreDetails: Codable, Hashable {
     var genres: [String]
     var nativeMac: Bool
     var media: ShopMedia?
+    /// App numbers of the add-ons and soundtracks.
+    var dlc: [Int]? = nil
 
     /// "DirectX: Version 12" → 12. nil if the store text names none.
     var directXVersion: Int? {
@@ -110,7 +112,7 @@ enum SteamWebAPI {
         }
         c.queryItems = [
             auth, .init(name: "steamid", value: steamID),
-            .init(name: "include_appinfo", value: "1"), .init(name: "include_played_free_games", value: "1"),
+            .init(name: "include_appinfo", value: "1"), .init(name: "include_played_free_games", value: "1"), .init(name: "skip_unvetted_apps", value: "0"),
             .init(name: "format", value: "json"),
         ]
         let (data, resp) = try await privateSession.data(from: c.url!)   // the address carries the token: nothing of it on disk
@@ -160,7 +162,8 @@ enum SteamWebAPI {
             categories: names("categories"),
             genres: names("genres"),
             nativeMac: ((d["platforms"] as? [String: Any])?["mac"] as? Bool) ?? false,
-            media: ShopMedia(d))
+            media: ShopMedia(d),
+            dlc: d["dlc"] as? [Int])
     }
 
     static func stripHTML(_ s: String) -> String {

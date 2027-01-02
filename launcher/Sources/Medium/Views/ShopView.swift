@@ -440,6 +440,7 @@ struct SteamShopSheet: View {
         .presentationBackground { SheetSurface() }
         .background { RoundSheet(radius: Self.inner + Self.gap) }
         .interactiveDismissDisabled(step == .payment)
+        .holdsQuitting(step == .payment) { asksToLeave = true }
         .sheet(isPresented: $explains) { BuyingHelp() }
         .confirmationDialog("Beim Bezahlen schließen?", isPresented: $asksToLeave) {
             Button("Schließen", role: .destructive) { dismiss() }

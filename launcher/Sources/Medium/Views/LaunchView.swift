@@ -20,6 +20,8 @@ struct LaunchView: View {
     @State private var art: NSImage?
     @State private var logo: NSImage?
     @FocusState private var focused: Bool
+    /// How the friends are reached, said the first few times.
+    @State private var tellsInviting = false
 
     var body: some View {
         GeometryReader { g in
@@ -65,6 +67,7 @@ struct LaunchView: View {
                         } else { ProgressView().controlSize(.small).tint(.white) }
                         Text(note).font(.ui(16)).foregroundStyle(.white.opacity(0.85)).contentTransition(.opacity)
                     }
+                    if tellsInviting { Text("Freunde einladen: ⌥⌘G im Spiel").font(.ui(13)).foregroundStyle(.white.opacity(0.6)) }
                     if store.slowStarts.contains(game.id) {
                         HStack(spacing: 12) {
                             if !store.family.isOn { Button("Steam zeigen") { Couch.shared.steamAsks = true; Task { await store.showSteam(for: game.id) }; close() }.buttonStyle(PrimaryCapsuleButtonStyle()) }
@@ -95,13 +98,21 @@ struct LaunchView: View {
             return store.slowStarts.contains(game.id) ? .ignored : .handled   // the two buttons take the keys then
         }
         .onExitCommand { close() }
-        .onAppear { focused = true; takePad() }
+        .onAppear { focused = true; takePad(); sayInviting() }
         .onChange(of: store.slowStarts) { takePad() }
         .onDisappear { PadInput.shared.overlay = nil }
         .task { await run() }
         .accessibilityElement(children: store.slowStarts.contains(game.id) ? .contain : .ignore)
         .accessibilityLabel(L("\(game.name) startet"))
         .accessibilityAction(.escape) { close() }
+    }
+
+    private func sayInviting() {
+        let seen = UserDefaults.standard.integer(forKey: InviteHint.key)
+        guard InviteHint.shows(seen: seen, canInvite: store.canInvite(to: game), quickMenu: Preferences.quickMenu && store.usesRosetta, mini: store.family.isOn),
+              store.hasSteamSignIn else { return }
+        UserDefaults.standard.set(seen + 1, forKey: InviteHint.key)
+        tellsInviting = true
     }
 
     /// With two buttons on the page: A shows Steam, X gives up, B goes back as always.
@@ -148,6 +159,11 @@ struct LaunchView: View {
         } catch { return }
         withAnimation(.smooth(duration: reduceMotion ? 0.3 : 0.85)) { open = true }
     }
+}
+
+enum InviteHint {
+    static let key = "inviteHintSeen"
+    static func shows(seen: Int, canInvite: Bool, quickMenu: Bool, mini: Bool) -> Bool { seen < 3 && canInvite && quickMenu && !mini }
 }
 
 /// The game's picture opens out of the case over the whole window and drifts on a little while the game loads.

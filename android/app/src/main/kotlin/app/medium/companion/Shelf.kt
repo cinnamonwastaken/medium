@@ -28,12 +28,14 @@ fun t(en: String, de: String) = if (Locale.getDefault().language == "de") de els
 fun JSONArray.strings() = List(length()) { optString(it) }
 fun JSONArray.objects() = List(length()) { optJSONObject(it) }.filterNotNull()
 fun JSONObject.text(k: String): String? = if (isNull(k)) null else optString(k).ifEmpty { null }
+/** A new file beside the old one, then the swap: a phone that loses its power keeps one of the two whole. */
+fun writeWhole(file: File, text: String) { val new = File(file.path + ".new"); new.writeText(text); if (!new.renameTo(file)) throw java.io.IOException("rename") }
 
 /** `min`: played minutes, `last`: seconds since 1970. */
 data class Game(val id: String, val app: Int?, val name: String, val min: Int, val installed: Boolean, val favorite: Boolean, val locked: Boolean, val last: Long)
 /** state: 0 playing, 1 online, 2 away, 3 offline. */
 data class Friend(val id: String, val name: String, val state: Int, val avatar: String?, val game: String?, val app: Int?, val seen: Long)
-data class Trophy(val name: String, val detail: String, val icon: String?, val share: Double, val done: Boolean, val at: Long)
+data class Trophy(val name: String, val detail: String, val icon: String?, val share: Double, val done: Boolean, val at: Long, val hidden: Boolean = false)
 data class Loading(val app: Int, val name: String, val title: String, val part: Float, val speed: Double, val paused: Boolean)
 data class Running(val id: String, val app: Int?, val name: String, val paused: Boolean, val starting: Boolean)
 
@@ -58,6 +60,8 @@ object Shelf {
     val trophies = mutableStateMapOf<Int, List<Trophy>>()
     var loading by mutableStateOf<List<Loading>>(emptyList()); private set
     var running by mutableStateOf<Running?>(null); private set
+    /** The phone has no mode for children of its own: locked games say that the computer's is on. */
+    val mini get() = games.any { it.locked }
     var note by mutableStateOf<String?>(null)
     private val file get() = File(App.now.filesDir, "library.json")
 
@@ -80,7 +84,7 @@ object Shelf {
 
     fun take(m: JSONObject) {
         when (m.optString("t")) {
-            "library" -> { games(m); runCatching { file.writeText(m.toString()) } }
+            "library" -> { games(m); runCatching { writeWhole(file, m.toString()) } }
             "wishes" -> { val w = m.getJSONArray("apps").let { a -> List(a.length()) { a.optInt(it) } }.filter { it > 0 }; Keep.wishes(w); ui { wishes = w } }
             "friends" -> {
                 val f = m.getJSONArray("list").objects().map { Friend(it.getString("id"), it.getString("name"), it.optInt("state", 3), it.text("avatar"), it.text("game"), it.optInt("app").takeIf { a -> a > 0 }, it.optDouble("seen", 0.0).toLong()) }
@@ -145,4 +149,16 @@ object Keep {
     /** The library's order: 0 last played, 1 by name, 2 most played. */
     var order: Int get() = p.getInt("order", 0); set(v) = p.edit().putInt("order", v).apply()
     var buzz: Boolean get() = p.getBoolean("buzz", true); set(v) = p.edit().putBoolean("buzz", v).apply()
+    /** The card after a game. */
+    var recap: Boolean get() = p.getBoolean("recap", true); set(v) = p.edit().putBoolean("recap", v).apply()
+    /** The games' language; -1: the system's. */
+    var language: Int get() = p.getInt("language", -1); set(v) = p.edit().putInt("language", v).apply()
+    var rows: List<String> get() = HomeRows.order(p.getString("rows", "")!!.split(",")); set(v) = p.edit().putString("rows", v.joinToString(",")).apply()
+    var rowsOff: Set<String> get() = p.getStringSet("rowsOff", emptySet())!!; set(v) = p.edit().putStringSet("rowsOff", v).apply()
+    /** "Never again" of the second chance. */
+    var never: Set<Int> get() = p.getStringSet("never", emptySet())!!.mapNotNull { it.toIntOrNull() }.toSet(); set(v) = p.edit().putStringSet("never", v.map { "$it" }.toSet()).apply()
+    /** The week's second chance: week, game, and the ones passed over, as numbers. */
+    var chance: List<Int> get() = p.getString("chance", "")!!.split(",").mapNotNull { it.toIntOrNull() }; set(v) = p.edit().putString("chance", v.joinToString(",")).apply()
+    /** Games already warned about their refund time. */
+    var warned: Set<String> get() = p.getStringSet("warned", emptySet())!!; set(v) = p.edit().putStringSet("warned", v).apply()
 }

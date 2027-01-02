@@ -24,6 +24,7 @@ struct GameMenu: View {
         if entry.owned {
             Button(store.isFavorite(entry) ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen") { store.toggleFavorite(entry) }
             CollectionMenu(entry: entry) { asks.collecting = entry }
+            StageMenu(entry: entry)
         } else if let id = entry.appID {
             Button("Nicht mehr vorschlagen") { store.dislike(id) }
         }

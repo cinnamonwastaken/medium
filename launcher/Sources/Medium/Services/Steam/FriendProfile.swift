@@ -14,7 +14,7 @@ struct FriendProfile: Sendable {
         var id: Int { appID }
     }
 
-    /// Games both have, the ones both spent time on first.
+    /// Games both can play, lent ones too, the ones both spent time on first.
     static func shared(_ mine: [SteamApp], _ theirs: [SteamApp]) -> [Shared] {
         let own = Dictionary(mine.map { ($0.appID, $0) }, uniquingKeysWith: { a, _ in a })
         return theirs.compactMap { t in own[t.appID].map { Shared(appID: t.appID, name: $0.name, mine: $0.playtimeMinutes, theirs: t.playtimeMinutes) } }
@@ -26,7 +26,7 @@ extension SteamWebAPI {
     /// nil: Steam could not be asked, which is not the same as a friend who shows no games.
     static func profile(_ cred: Credential, of id: String) async -> FriendProfile? {
         async let level = try? call("IPlayerService/GetSteamLevel/v1", cred, ["steamid": id])
-        async let games = try? call("IPlayerService/GetOwnedGames/v1", cred, ["steamid": id, "include_appinfo": "1", "include_played_free_games": "1"])
+        async let games = try? call("IPlayerService/GetOwnedGames/v1", cred, ["steamid": id, "include_appinfo": "1", "include_played_free_games": "1", "skip_unvetted_apps": "0"])
         guard let owned = await games else { return nil }
         return FriendProfile(level: ((await level)?["response"] as? [String: Any])?["player_level"] as? Int, games: parseGames(owned))
     }

@@ -161,6 +161,14 @@ public static class Shots
                 case "engine": Console.WriteLine($"engine: {ShopWeb.Available}"); System.IO.File.WriteAllText(rest, ShopWeb.Available.ToString()); break;
                 case "down": foreach (var v in w.GetVisualDescendants().OfType<Scroller>().Where(x => x.InCard)) v.Offset = v.Offset.WithY(double.Parse(rest)); break;
                 case "buy": w.Show(new ShopWindow(w.Page!.Subject!, rest)); break;
+                case "almost": w.Go(new AlmostPage()); break;
+                case "recap":   // recap steam:620 [new]: the card after a round, with made-up achievements if asked for
+                {
+                    var s = rest.Split(' '); var at = DateTime.Now;
+                    List<Achievement> got = s.Length > 1 ? [.. new[] { "Lunacy", "Still Alive", "Pit Boss", "Party of Three", "Schrödinger’s Catch" }.Select(n => new Achievement(n, "A made-up description of how it was earned.", null, 20, true, at))] : [];
+                    w.Show(new RecapCard(Library.Now[s[0]]!, new Recap(s[0], at.AddMinutes(-83), at, TimeSpan.FromMinutes(83)) { Achievements = got })); break;
+                }
+                case "stagemenu": StageChoice.Show(w.Page!.Subject!); break;
                 case "menu": GameMenu.Show(w.Page!.Subject!); break;
                 case "reports": w.Show(new ReportQuestion()); break;
                 case "face": w.Show(new Designer(Library.Now[rest]!, side: Designer.Side.Front)); break;

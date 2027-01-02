@@ -36,10 +36,27 @@ final class FullScreen: NSObject {
         NotificationCenter.default.addObserver(self, selector: #selector(adapt), name: NSWindow.didChangeScreenNotification, object: w)
         NotificationCenter.default.addObserver(self, selector: #selector(screensChanged), name: NSApplication.didChangeScreenParametersNotification, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(closed), name: NSWindow.willCloseNotification, object: w)
+        NotificationCenter.default.addObserver(self, selector: #selector(away), name: NSWindow.didMiniaturizeNotification, object: w)
+        for n in [NSWindow.didBecomeKeyNotification, NSWindow.didDeminiaturizeNotification] { NotificationCenter.default.addObserver(self, selector: #selector(back), name: n, object: w) }
+        NotificationCenter.default.addObserver(self, selector: #selector(back), name: NSApplication.didBecomeActiveNotification, object: nil)
         adapt()
     }
 
-    @objc private func closed() { Notices.store?.windowClosed() }
+    @objc private func closed() { away(); Notices.store?.windowClosed() }
+
+    private static let hidden: NSApplication.PresentationOptions = [.autoHideMenuBar, .autoHideDock]
+    /// In the Dock or closed while it filled the screen: without the Dock nobody would find it again.
+    @objc private func away() { if isOn { NSApp.presentationOptions = [] } }
+    /// A moment later: while the window still comes out of the Dock macOS forgets the wish again.
+    @objc private func back() {
+        guard isOn else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard isOn, let w = window, w.isVisible, !w.isMiniaturized else { return }
+            NSApp.presentationOptions = []
+            NSApp.presentationOptions = Self.hidden
+        }
+    }
 
     @objc private func adapt() {
         guard let w = window, !isOn, let screen = w.screen else { return }
@@ -73,7 +90,7 @@ final class FullScreen: NSObject {
         before = (w.frame, w.styleMask)
         covered = screen.frame
         isOn = true; strip = screen.safeAreaInsets.top
-        NSApp.presentationOptions = [.autoHideMenuBar, .autoHideDock]
+        NSApp.presentationOptions = Self.hidden
         w.styleMask = [.borderless, .resizable, .fullSizeContentView, .miniaturizable, .closable]
         w.isMovable = false
         w.setFrame(screen.frame, display: true, animate: !Accessible.lessMotion)

@@ -54,12 +54,18 @@ public sealed class ShopPage : Page
         if (!filters) return;
         void Line(string name, Control what)
         {
-            var g = new Grid { ColumnDefinitions = new("104,*"), Children = { Kit.T(name, 13.5, FontWeight.Medium, 0.62).With(t => t.VerticalAlignment = VerticalAlignment.Center), what } };
+            var g = new Grid { ColumnDefinitions = new("250,*"), Children = { Kit.T(name, 13.5, FontWeight.Medium, 0.62).With(t => t.VerticalAlignment = VerticalAlignment.Center), what } };
             Grid.SetColumn(what, 1); filterRows.Children.Add(g);
         }
         Line(L("Preis", "Price"), Kit.Choice<int>([(-1, L("Jeder Preis", "Any price")), (0, L("Kostenlos", "Free")), .. limits.Select(n => (n, L($"bis {Whole(n)}", $"up to {Whole(n)}")))], query.UpTo ?? -1, v => Ask(query with { UpTo = v < 0 ? null : v })));
         Line(L("Reihenfolge", "Order"), Kit.Choice<ShopOrder>([(ShopOrder.Best, L("Beste Treffer", "Best match")), (ShopOrder.Cheapest, L("Günstigste zuerst", "Cheapest first")), (ShopOrder.Discount, L("Größter Rabatt", "Biggest discount"))], query.Order, v => Ask(query with { Order = v })));
         Line(L("Art", "Kind"), Kit.Choice<int>([(0, L("Alles", "Everything")), .. Enum.GetValues<Genre>().Select(g => (g.Tags()[0], g.Title()))], query.Tag ?? 0, v => Ask(query with { Tag = v == 0 ? null : v })).With(b => { b.Background = null; b.Padding = new(3, 0); }));   // no box: its last line would be half empty
+        for (var i = 0; i < Comfort.Main; i++)
+        {
+            var bit = 1 << i;
+            Line(Comfort.Title(Comfort.Features[i].Id), Kit.Switch((query.Comfort & bit) != 0, on => Ask(query with { Comfort = on ? query.Comfort | bit : query.Comfort & ~bit })).With(t => { t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new(-4, 0); }));
+        }
+        Line(L("In meiner Sprache", "In my language"), Kit.Choice<Comfort.Tongue>([(Comfort.Tongue.Off, L("Egal", "Any")), (Comfort.Tongue.Any, Comfort.Name(Comfort.OwnLanguage)), (Comfort.Tongue.Voices, L("Mit Sprachausgabe", "With voices"))], query.Tongue, v => Ask(query with { Tongue = v })));
         Line(L("Nur im Angebot", "Only on sale"), Kit.Switch(query.Sale, on => Ask(query with { Sale = on })).With(t => { t.HorizontalAlignment = HorizontalAlignment.Left; t.Margin = new(-4, 0); }));
     }
     /// <summary>While results stand below, no part of the shop is lit up.</summary>
@@ -89,7 +95,7 @@ public sealed class ShopPage : Page
         if (found.Missing.Count > 0) filled = default;
         if (found.Deals.Count > 0) { await Lay(mine, q, found.Deals, found.Missing); return; }
         Clear();
-        body.Children.Add(Note(found.Missing.Contains(Store.Steam) && (found.Missing.Count == 3 || q.Tag is not null) ? L("Die Shops antworten gerade nicht.", "The stores are not answering right now.") : q.Filters ? L("Mit diesen Filtern gibt es nichts.", "Nothing matches these filters.") : L("Nichts gefunden.", "Nothing found.")));
+        body.Children.Add(Note(found.Missing.Contains(Store.Steam) && (found.Missing.Count == 3 || q.Tag is not null || q.Suited) ? L("Die Shops antworten gerade nicht.", "The stores are not answering right now.") : q.Filters ? L("Mit diesen Filtern gibt es nichts.", "Nothing matches these filters.") : L("Nichts gefunden.", "Nothing found.")));
         if (q.Filters) body.Children.Add(Kit.Button(L("Filter zurücksetzen", "Reset Filters"), null, Look.Soft, () => { query = new(query.Text); Rows(); Ask(query); }).Margin(48, 0));
     }
     private int laid;
@@ -98,7 +104,8 @@ public sealed class ShopPage : Page
     {
         var now = ++laid;
         Clear();
-        var says = q.Tag is not null ? L("Nur von Steam: Die anderen Shops verraten nicht, was für ein Spiel es ist.", "From Steam only: the other stores don’t say what kind of game it is.")
+        var says = q.Suited ? L("Nur von Steam, und nur Spiele, zu denen Steam etwas sagt.", "From Steam only, and only games Steam says something about.")
+            : q.Tag is not null ? L("Nur von Steam: Die anderen Shops verraten nicht, was für ein Spiel es ist.", "From Steam only: the other stores don’t say what kind of game it is.")
             : missing is null ? L("Epic Games und GOG antworten noch …", "Epic Games and GOG are still answering…")
             : L("Von Steam, Epic Games und GOG (über CheapShark). Preise mit ≈ sind aus Dollar umgerechnet und können abweichen.", "From Steam, Epic Games and GOG (through CheapShark). Prices marked ≈ are converted from dollars and may differ.");
         body.Children.Add(Kit.Col(4, q.Empty ? Kit.T(L("Gerade im Angebot", "On Sale Now"), 19, FontWeight.Bold) : null, Kit.T(says, 13.5, FontWeight.Medium, 0.6, true)).Margin(48, 0));

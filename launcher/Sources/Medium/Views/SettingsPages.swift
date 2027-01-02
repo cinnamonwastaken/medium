@@ -70,6 +70,8 @@ private struct CareSettings: View {
     @AppStorage(Preferences.Care.updates.rawValue) private var updates = true
     @AppStorage(Preferences.Care.controls.rawValue) private var controls = true
     @AppStorage(Preferences.Key.quickMenu) private var quickMenu = true
+    @AppStorage(Preferences.Key.recap) private var recap = true
+    @Environment(LibraryStore.self) private var store
 
     var body: some View {
         SettingsCard(L("Macht Medium von selbst")) {
@@ -80,6 +82,9 @@ private struct CareSettings: View {
             SettingsToggle(title: L("Nach Updates neu abstimmen"), text: L("Wenn ein Spiel seitdem unruhiger läuft."), isOn: $updates)
             SettingsToggle(title: L("Fehlende Maus ausgleichen"), text: L("Wählt eine passende Trackpad-Belegung, wenn keine Maus da ist."), isOn: $controls)
             SettingsToggle(title: L("Schnellmenü im Spiel"), text: L("⌥⌘G, oder View und Menu am Controller kurz halten."), isOn: $quickMenu)
+                // Without this the keys would stay taken until the game ends.
+                .onChange(of: quickMenu) { QuickMenu.shared.update(store) }
+            SettingsToggle(title: L("Nach dem Spielen zusammenfassen"), isOn: $recap)
         }
     }
 }
@@ -854,6 +859,7 @@ struct GeneralSettings: View {
     @AppStorage(Discord.key) private var discord = false
     @State private var language = Preferences.language
     @AppStorage(PriceRegion.key) private var priceCountry = ""
+    @AppStorage(Comfort.languageKey) private var gameLanguage = ""
     @State private var writes = false
     @Environment(LibraryStore.self) private var store
     @Environment(Navigation.self) private var nav
@@ -866,6 +872,9 @@ struct GeneralSettings: View {
                            choices: Preferences.Language.allCases.map { ($0, $0.title) })
             SettingsPicker(title: L("Preise"), text: L("Für welches Land der Shop Preise zeigt. Kaufen kannst du nur im Land deines Steam-Kontos."), selection: $priceCountry,
                            choices: [("", L("Wie macOS (\(PriceRegion.name(PriceRegion.home)))"))] + PriceRegion.choices.map { ($0, PriceRegion.name($0)) })
+            SettingsPicker(title: L("Sprache in Spielen"), text: L("Nach dieser Sprache sehen Spielseiten, Shop und Mediathek."), selection: $gameLanguage,
+                           choices: [("", L("Automatisch (\(Comfort.name(Comfort.own(chosen: nil, medium: Preferences.language, system: Locale.preferredLanguages))))"))]
+                               + Comfort.languages.keys.sorted { Comfort.name($0).localizedStandardCompare(Comfort.name($1)) == .orderedAscending }.map { (String($0), Comfort.name($0)) })
             SettingsToggle(title: L("Medium in der Menüleiste"), text: L("Spiele starten, ohne Medium vorher zu öffnen."), isOn: $menuBar)
             if !Discord.app.isEmpty, !store.family.isOn {
                 SettingsToggle(title: L("Auf Discord zeigen, was du spielst"), text: L("Name, Bild und Spielzeit, solange das Spiel läuft und Discord offen ist."), isOn: $discord)

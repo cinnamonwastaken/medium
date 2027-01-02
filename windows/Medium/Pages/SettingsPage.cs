@@ -337,10 +337,17 @@ public sealed class SettingsPage : Page
         Add(Introduction.Speed());
         Add(Panels.Card(L("Beim Spielen", "While You Play"),
             Panels.Link(L("Spielmodus von Windows", "Windows Game Mode"), Boost.GameMode ? L("An", "On") : L("Aus", "Off"), () => Opener.Open(Opener.GameMode), L("Mit ihm stört Windows beim Spielen weniger. Öffnet die Einstellungen von Windows.", "With it Windows gets in the way less while you play. Opens Windows’ settings.")),
+            Panels.Toggle(L("Rückblick nach dem Spielen", "Recap after playing"), S.Recap, on => { S.Recap = on; Settings.Save(false); }, L("Nach mindestens fünf Minuten: Spielzeit und neue Erfolge.", "After at least five minutes: time played and new achievements.")),
             Panels.Toggle(L("Beim Spielen minimieren", "Minimize while playing"), S.Minimize, on => { S.Minimize = on; Settings.Save(false); }, L("Medium kommt zurück, wenn das Spiel endet.", "Medium comes back when the game ends.")),
             Discord.App == "" ? null : Panels.Toggle(L("Auf Discord zeigen, was du spielst", "Show what you play on Discord"), S.DiscordStatus, on => { S.DiscordStatus = on; Settings.Save(false); Discord.Look(); }, L("Name, Bild und Spielzeit, solange das Spiel läuft und Discord offen ist.", "Its name, picture and play time, while it runs and Discord is open."))));
         Add(Panels.Card(L("Steuerung", "Controls"), Panels.Link(Called("pad"), Window.Pad.Connected ? L("Verbunden", "Connected") : L("Nicht verbunden", "Not connected"), () => Step("pad"))));
         Add(Panels.Out(Kit.T(L("Spiele mit Schutz vor Schummeln wie Easy Anti-Cheat und BattlEye fasst Medium nicht an.", "Medium leaves games with anti-cheat protection such as Easy Anti-Cheat and BattlEye alone."), 13, FontWeight.Normal, 0.6, true)));
+    }
+
+    private void GameLanguages()
+    {
+        (string, string, Action) Row(int? id, string name) => (S.GameLanguage == id ? "checkmark" : "", name, () => { Set(() => S.GameLanguage = id); Show(false); });
+        Window.Show(Dialog.Menu(L("Sprache der Spiele", "Language of games"), [Row(null, L("Wie Medium", "Same as Medium")), .. Comfort.Languages.Select(l => (Id: l.Id, Name: Comfort.Name(l.Id))).OrderBy(l => l.Name).Select(l => Row(l.Id, l.Name))]));
     }
 
     private void Controls()
@@ -364,7 +371,8 @@ public sealed class SettingsPage : Page
         Add(Panels.Card(null,
             Panels.Choice<string>(L("Sprache", "Language"), [("", L("Wie Windows", "Same as Windows")), ("de", "Deutsch"), ("en", "English")], S.Language, l => Set(() => { S.Language = l; Text.Use(l); SteamShop.Forget(); Offers.Forget(); })),
             Panels.Link(L("Preise", "Prices"), S.PriceCountry == "" ? L($"Wie Windows ({PriceRegion.Name(Web.Country)})", $"Same as Windows ({PriceRegion.Name(Web.Country)})") : PriceRegion.Name(S.PriceCountry), Countries, L("Für welches Land der Shop Preise zeigt. Kaufen kannst du nur im Land deines Steam-Kontos.", "Which country’s prices the shop shows. You can only buy in the country of your Steam account.")),
-            Panels.Toggle(L("Bei Angeboten Bescheid sagen", "Tell me about sales"), S.TellSales, on => { S.TellSales = on; Settings.Save(false); }, L("Wenn etwas von deiner Wunschliste günstiger wird, solange Medium offen ist.", "When something on your wishlist gets cheaper, while Medium is open."))));
+            Panels.Link(L("Sprache der Spiele", "Language of games"), S.GameLanguage is { } spoken ? Comfort.Name(spoken) : L($"Wie Medium ({Comfort.Name(Comfort.OwnLanguage)})", $"Same as Medium ({Comfort.Name(Comfort.OwnLanguage)})"), GameLanguages, L("In welcher Sprache du spielen willst. Danach richten sich Spielseite und Filter.", "The language you want to play in. Game pages and filters follow it.")),
+            Panels.Toggle(L("Bei Angeboten Bescheid sagen", "Tell me about sales"), S.TellSales, on => { S.TellSales = on; Settings.Save(false); }, L("Wenn etwas von deiner Wunschliste günstiger wird oder eine Rückgabefrist ausläuft, solange Medium offen ist.", "When something on your wishlist gets cheaper or a refund period runs out, while Medium is open."))));
         Versions();
         Add(Panels.Card(L("Hilfe und Kontakt", "Help and Contact"),
             Panels.Link(L("Hilfe", "Help"), "", () => Step("help"), L("Wie Kaufen, Preise und die Anmeldung im Shop funktionieren.", "How buying, prices and signing in to the shop work.")),

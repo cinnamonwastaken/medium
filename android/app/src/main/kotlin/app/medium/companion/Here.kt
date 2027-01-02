@@ -175,7 +175,7 @@ object Here {
                         val d = l.piece(); if (d.size - 1 != minOf(PIECE.toLong(), f.size - at).toInt()) throw IOException("file changed"); o.write(d, 1, d.size - 1); at += d.size - 1; done += d.size - 1; tell(g.id, g.name, done, total)
                     }
                 }
-                f.to.delete(); if (!part.renameTo(f.to)) throw IOException("rename")
+                swap(part, f.to)
             }
             val exe = m.optString("exe").ifEmpty { Programs.best(files.map { it.to.relativeTo(root.canonicalFile).path to it.size }, g.name) ?: throw Trouble(t("Medium found no Windows program in this game.", "Medium hat in diesem Spiel kein Windows-Programm gefunden.")) }.let { inside(root, it).relativeTo(root.canonicalFile).path }
             set { l -> l.filter { it.id != id } + Own(id, g.name, g.app, exe, m.optString("args"), total, g.id) }; notes.delete()
@@ -183,6 +183,8 @@ object Here {
         ui { Shelf.note = t("${g.name} is on this phone now.", "${g.name} ist jetzt auf diesem Handy.") }
     }
     private const val PIECE = 1 shl 20
+    /** In one step: there is never a moment without the file that was there. */
+    fun swap(new: File, to: File) { java.nio.file.Files.move(new.toPath(), to.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE) }
     /** Names come from another computer: they stay inside the game's folder. */
     fun inside(root: File, path: String): File { val f = File(root, path.replace('\\', '/')).canonicalFile; if (!f.path.startsWith(root.canonicalPath + "/")) throw IOException("bad path"); return f }
 

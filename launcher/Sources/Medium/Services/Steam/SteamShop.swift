@@ -81,6 +81,16 @@ enum SteamShop {
         return await items(ids) ?? []
     }
 
+    /// Games Steam's search finds for a name. nil = no answer.
+    static func named(_ term: String) async -> [ShopItem]? {
+        var c = URLComponents(string: "https://store.steampowered.com/search/results/")!
+        c.queryItems = [("term", term), ("start", "0"), ("count", "50"), ("category1", "998"), ("infinite", "1"),
+                        ("cc", country), ("l", Preferences.steamLanguage)].map { URLQueryItem(name: $0.0, value: $0.1) }
+        guard let url = c.url, let (data, resp) = try? await SteamWebAPI.session.data(from: url), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let ids = parseList(data) else { return nil }
+        return ids.isEmpty ? [] : await items(ids)
+    }
+
     static func parseList(_ data: Data) -> [Int]? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let html = root["results_html"] as? String else { return nil }
         var seen: Set<Int> = []
@@ -111,7 +121,7 @@ enum SteamShop {
 
     private static var common: String {
         #""context":{"language":"\#(Preferences.steamLanguage)","country_code":"\#(country)","steam_realm":1},"#
-            + #""data_request":{"include_tag_count":16,"include_basic_info":true,"include_reviews":true,"include_platforms":true,"include_release":true,"include_all_purchase_options":true}"#
+            + #""data_request":{"include_tag_count":16,"include_basic_info":true,"include_reviews":true,"include_platforms":true,"include_release":true,"include_all_purchase_options":true,"include_supported_languages":true}"#
     }
 
     private static func ask(_ service: String, _ json: String) async -> [ShopItem]? {

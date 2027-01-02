@@ -53,7 +53,7 @@ object Me {
             try {
                 cm = Cm().connect(); asking = cm
                 val b = Login.begin(cm, account, password, "Medium (${android.os.Build.MODEL})")   // the phone's model, not the name its owner gave it
-                var client = b.num(1); val request = b.bytes(2); val every = Float.fromBits(b.int(3)).coerceIn(2f, 10f); val end = System.currentTimeMillis() + 10 * 60_000
+                var client = b.num(1); val request = b.bytes(2); val every = Login.pause(Float.fromBits(b.int(3))); val end = System.currentTimeMillis() + 10 * 60_000
                 val ways = b.all(4).map { it.int(1) }
                 if (ways.isNotEmpty() && ways.none { it in 1..5 }) throw SteamNo(0, "no way")
                 code = if (3 in ways) 3 else if (2 in ways) 2 else 0; app = 4 in ways; attempt = client to b.num(5)
@@ -124,8 +124,10 @@ object Me {
     fun refresh() {
         if (token == null || ended || System.currentTimeMillis() - asked < 600_000) return; asked = System.currentTimeMillis()
         Thread({
-            val all = ask { c -> owned(c, c.steamId) }
+            var who = 0L
+            val all = ask { c -> who = c.steamId; owned(c, who) }
             if (all == null) { asked = 0; return@Thread }
+            Seen.take(who, all.mapNotNull { it.app })
             runCatching { val f = File(file.path + ".new"); f.writeText(JSONArray(all.map { JSONObject().put("app", it.app).put("name", it.name).put("min", it.min).put("last", it.last) }).toString()); f.renameTo(file) }
             ui { if (signedIn) games = all }
             val wishes = ask { c -> c.call("Wishlist.GetWishlist#1", Put().fix64(1, c.steamId)).all(1).map { it.int(1) to it.int(2) }.filter { it.first > 0 }.sortedBy { if (it.second > 0) it.second else Int.MAX_VALUE }.map { it.first } }
@@ -155,13 +157,15 @@ object Me {
         val all = c.call("Player.GetGameAchievements#1", Put().num(1, app).put(2, Steam.lang)).all(1).filter { !it.yes(12) }
         val mine = try { c.call("Player.GetUserAchievements#1", Put().num(1, c.steamId).num(2, app)).all(1).associateBy { it.int(1) } } catch (_: SteamNo) { emptyMap() }   // never started
         all.map { a -> val m = mine[a.int(8)]; val got = m?.yes(2) == true
-            Trophy(a.text(2).ifEmpty { a.text(1) }, a.text(3), a.text(if (got) 4 else 5).ifEmpty { null }?.let { "https://shared.fastly.steamstatic.com/community_assets/images/apps/$app/$it" }, a.text(7).toDoubleOrNull() ?: 0.0, got, m?.num(3) ?: 0) }
+            Trophy(a.text(2).ifEmpty { a.text(1) }, a.text(3), a.text(if (got) 4 else 5).ifEmpty { null }?.let { "https://shared.fastly.steamstatic.com/community_assets/images/apps/$app/$it" }, a.text(7).toDoubleOrNull() ?: 0.0, got, m?.num(3) ?: 0, a.yes(6)) }
             .sortedWith(compareByDescending<Trophy> { it.done }.thenByDescending { it.at }.thenByDescending { it.share })
     }
 }
 
 /** Steam's sign-in with name and password. */
 object Login {
+    /** Seconds between two looks. A strange answer (not a number) must not make the loop ask without a pause. */
+    fun pause(asked: Float) = if (asked.isNaN()) 5f else asked.coerceIn(2f, 10f)
     /** The password as Steam wants it: locked with the key it hands out for this one time. */
     fun lock(password: String, mod: String, exp: String): String {
         val key = java.security.KeyFactory.getInstance("RSA").generatePublic(java.security.spec.RSAPublicKeySpec(java.math.BigInteger(mod, 16), java.math.BigInteger(exp, 16)))

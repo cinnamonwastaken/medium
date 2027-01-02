@@ -42,7 +42,7 @@ struct SteamDownload: Identifiable, Hashable {
         if total > 0 {
             parts.append(L("\(min(done, total).formatted(.byteCount(style: .file))) von \(total.formatted(.byteCount(style: .file)))"))
         }
-        if speed > 50_000 {
+        if speed > 50_000, speed < 1e12 {
             parts.append(L("\(Int64(speed).formatted(.byteCount(style: .file))) pro Sekunde"))
             let left = Double(max(total - done, 0)) / speed
             if total > 0, left > 5 {

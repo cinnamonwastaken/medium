@@ -34,8 +34,8 @@ for v in versions:
         if i.get("only") not in (None, "mac", "windows", "android"): wrong.append(f"{v['version']}: only {i['only']}?")
         for l in ("en", "de"):
             if len(i.get(l, [])) != 2 or not all(i[l]): wrong.append(f"{v['version']}: {l} is missing in {i}")
-        for d in ("launcher/Resources/Icons", "windows/Medium/Assets/Icons"):
-            if not (ROOT / d / (i["icon"] + ".svg")).exists(): wrong.append(f"{v['version']}: {d} has no {i['icon']}.svg")
+        for on, d in (("mac", "launcher/Resources/Icons"), ("windows", "windows/Medium/Assets/Icons")):
+            if i.get("only") in (None, on) and not (ROOT / d / (i["icon"] + ".svg")).exists(): wrong.append(f"{v['version']}: {d} has no {i['icon']}.svg")
 if wrong: sys.exit("changelog.json: " + "\nchangelog.json: ".join(wrong))
 
 text = "# What is new in Medium\n\nWritten by `ci/changelog.py` from `changelog.json`. The Android app counts its versions by itself; its news stand in the releases.\n"

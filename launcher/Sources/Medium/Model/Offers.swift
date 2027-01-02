@@ -48,10 +48,12 @@ enum Offers {
         var tag: Int?
         /// Only what should run well on this Mac.
         var runs = false
+        /// "Fits my life" and "Speaks my language".
+        var comfort = Comfort.Filter()
         enum Order: String, CaseIterable, Sendable { case best, cheapest, discount }
         var cheapest: Bool { order == .cheapest }
         /// Only Steam can answer this.
-        var steamOnly: Bool { tag != nil || runs }
+        var steamOnly: Bool { tag != nil || runs || comfort.isOn }
         var filters: Bool { upTo != nil || sale || steamOnly }
         var isEmpty: Bool { text.allSatisfy(\.isWhitespace) && !filters }
 
@@ -59,7 +61,7 @@ enum Offers {
         func lets(_ i: ShopItem) -> Bool {
             let cents = i.isFree ? 0 : i.price?.cents
             return (upTo.map { m in cents.map { $0 <= m * 100 } ?? false } ?? true) && (!sale || (i.price?.discount ?? 0) > 0)
-                && (tag.map { t in i.facts.tags.contains { $0.id == t } } ?? true) && (!runs || RunRating.quick(i) >= .good)
+                && (tag.map { t in i.facts.tags.contains { $0.id == t } } ?? true) && (!runs || RunRating.quick(i) >= .good) && comfort.lets(i.facts)
         }
         func sorted(_ all: [ShopItem]) -> [ShopItem] {
             func cents(_ i: ShopItem) -> Int { i.isFree ? 0 : i.price?.cents ?? .max }
@@ -146,7 +148,7 @@ enum Offers {
 
     private static func ids(_ q: Query) async -> [Int]? {
         var c = URLComponents(string: "https://store.steampowered.com/search/results/")!
-        var items = [("start", "0"), ("count", "50"), ("category1", "998"), ("infinite", "1"), ("cc", SteamShop.country), ("l", Preferences.steamLanguage)]
+        var items = [("start", "0"), ("count", q.comfort.isOn ? "100" : "50"), ("category1", "998"), ("infinite", "1"), ("cc", SteamShop.country), ("l", Preferences.steamLanguage)]
         let term = q.text.trimmingCharacters(in: .whitespaces)
         if !term.isEmpty { items.append(("term", term)) }
         if let m = q.upTo { items.append(("maxprice", m == 0 ? "free" : String(m))) }
@@ -160,7 +162,7 @@ enum Offers {
     /// nil = no answer.
     private static func onSteam(_ q: Query) async -> [Offer]? {
         guard let ids = await ids(q) else { return nil }
-        return ids.isEmpty ? [] : await SteamShop.items(ids)?.filter { $0.isShown && !$0.comingSoon && (!q.runs || RunRating.quick($0) >= .good) }.compactMap(offer)
+        return ids.isEmpty ? [] : await SteamShop.items(ids)?.filter { $0.isShown && !$0.comingSoon && (!q.runs || RunRating.quick($0) >= .good) && q.comfort.lets($0.facts) }.compactMap(offer)
     }
 
     private static func freeOnSteam() async -> [Offer]? {
