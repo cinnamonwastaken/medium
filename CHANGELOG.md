@@ -16,6 +16,12 @@ Written by `ci/changelog.py` from `changelog.json`. The Android app counts its v
 - **Invitations without Steam's window** (Mac): Steam's own invitation window can't appear in games on the Mac. Medium's quick menu now shows your friends and sends the invitation.
 - **The Mac's shortcuts work everywhere** (Mac): ⌘W, ⌘M and ⌘Q now also work in full screen and with a pop-up open. In a game, ⌘Q asks first.
 - **A tidier library**: Three choices and one button for sorting and filtering, instead of a full row of them.
+- **Fixed: missing shared games**: On a friend's page, games from your Steam family and some small games were left out. Those small games were missing from your own library too. _Thanks to everyone who reported this._
+- **Fixed: Minecraft from the Microsoft Store** (Windows): Medium did not notice that it had started and reported an error after three minutes. _Thanks to everyone who reported this._
+- **Fixed: Medium Mini's settings** (Mac): If their file was damaged, a child asking for more time could overwrite the PIN and the limits.
+- **Smaller fixes** (Mac): A strange download speed from Steam could stop Medium on the Downloads page, and a friend with one game had “1 Games”.
+- **Smaller fixes** (Windows): Closing Medium no longer throws away what you were doing in a pop-up without asking. If saving a shared file fails, the old file is no longer emptied. After a change of country, the free games no longer show the old currency. Wrong numbers from a paired phone are refused.
+- **Smaller fixes** (Android): A game copied from your computer could lose a file if the copying stopped at the wrong moment. If the phone lost its power while saving, your library could be empty until it reached your computer again. A strange answer while signing in to Steam could make Medium ask without a pause.
 
 ## 1.17.3 (2026-12-30)
 

@@ -139,6 +139,80 @@
       "Drei Möglichkeiten und ein Knopf zum Sortieren und Filtern statt einer ganzen Leiste."
      ],
      "phone": false
+    },
+    {
+     "icon": "person.2",
+     "en": [
+      "Fixed: missing shared games",
+      "On a friend's page, games from your Steam family and some small games were left out. Those small games were missing from your own library too."
+     ],
+     "de": [
+      "Behoben: fehlende gemeinsame Spiele",
+      "Auf der Seite eines Freundes fehlten Spiele aus deiner Steam-Familie und manche kleinen Spiele. Diese kleinen Spiele fehlten auch in deiner eigenen Mediathek."
+     ],
+     "reported": true,
+     "phone": false
+    },
+    {
+     "icon": "gamecontroller",
+     "en": [
+      "Fixed: Minecraft from the Microsoft Store",
+      "Medium did not notice that it had started and reported an error after three minutes."
+     ],
+     "de": [
+      "Behoben: Minecraft aus dem Microsoft Store",
+      "Medium merkte nicht, dass es gestartet war, und meldete nach drei Minuten einen Fehler."
+     ],
+     "reported": true,
+     "only": "windows"
+    },
+    {
+     "icon": "lock.fill",
+     "en": [
+      "Fixed: Medium Mini's settings",
+      "If their file was damaged, a child asking for more time could overwrite the PIN and the limits."
+     ],
+     "de": [
+      "Behoben: Einstellungen von Medium Mini",
+      "War ihre Datei beschädigt, konnte ein Kind mit der Bitte um mehr Spielzeit die PIN und die Grenzen überschreiben."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "checkmark",
+     "en": [
+      "Smaller fixes",
+      "A strange download speed from Steam could stop Medium on the Downloads page, and a friend with one game had “1 Games”."
+     ],
+     "de": [
+      "Kleinere Fehler",
+      "Eine unsinnige Download-Geschwindigkeit von Steam konnte Medium auf der Download-Seite beenden, und ein Freund mit einem Spiel hatte „1 Spiele“."
+     ],
+     "only": "mac"
+    },
+    {
+     "icon": "checkmark",
+     "en": [
+      "Smaller fixes",
+      "Closing Medium no longer throws away what you were doing in a pop-up without asking. If saving a shared file fails, the old file is no longer emptied. After a change of country, the free games no longer show the old currency. Wrong numbers from a paired phone are refused."
+     ],
+     "de": [
+      "Kleinere Fehler",
+      "Beim Schließen verwirft Medium nicht mehr ungefragt, was du in einem Fenster gerade gemacht hast. Scheitert das Speichern einer geteilten Datei, wird die alte nicht mehr geleert. Nach einem Wechsel des Landes zeigen die Gratis-Spiele nicht mehr die alte Währung. Falsche Zahlen von einem verbundenen Handy werden abgelehnt."
+     ],
+     "only": "windows"
+    },
+    {
+     "icon": "checkmark",
+     "en": [
+      "Smaller fixes",
+      "A game copied from your computer could lose a file if the copying stopped at the wrong moment. If the phone lost its power while saving, your library could be empty until it reached your computer again. A strange answer while signing in to Steam could make Medium ask without a pause."
+     ],
+     "de": [
+      "Kleinere Fehler",
+      "Ein vom Computer kopiertes Spiel konnte eine Datei verlieren, wenn das Kopieren im falschen Moment abbrach. Ging das Handy beim Speichern aus, konnte die Mediathek leer sein, bis es deinen Computer wieder erreichte. Eine seltsame Antwort beim Anmelden bei Steam konnte Medium ohne Pause nachfragen lassen."
+     ],
+     "only": "android"
     }
    ]
   },
